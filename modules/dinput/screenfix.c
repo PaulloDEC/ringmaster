@@ -350,6 +350,21 @@ static void log_display_state(void)
     logf_("screenfix: renderer windowed=%lu, requested %lux%lu at %lu-bit",
           (unsigned long)windowed, (unsigned long)w, (unsigned long)h, (unsigned long)bpp);
     void *dd = *(void **)(g_renBase + REN113_DDRAW);
+    void *bbs = *(void **)(g_renBase + REN113_BACKBUFFER);
+    void *probe[2] = { dd ? VT(dd, 0x18) : NULL, bbs ? VT(bbs, 0x14) : NULL };
+    const char *what[2] = { "DirectDraw CreateSurface", "screen surface Blt" };
+    for (int i = 0; i < 2; i++) {
+        HMODULE owner = NULL; char path[MAX_PATH] = "(not in any DLL)";
+        if (probe[i] && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                           (LPCSTR)probe[i], &owner))
+            GetModuleFileNameA(owner, path, MAX_PATH);
+        logf_("screenfix: %s code at %p is in %s", what[i], probe[i], path);
+    }
+    HMODULE ddm = GetModuleHandleA("ddraw.dll");
+    char ddp[MAX_PATH] = "(not loaded)";
+    if (ddm) GetModuleFileNameA(ddm, ddp, MAX_PATH);
+    logf_("screenfix: ddraw.dll loaded from %s", ddp);
     if (dd) {
         uint8_t desc[0x7c]; memset(desc, 0, sizeof desc); *(DWORD *)desc = sizeof desc;
         typedef HRESULT (WINAPI *PFN_GetDisplayMode)(void *, void *);
