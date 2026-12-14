@@ -45,6 +45,30 @@ int main(void)
     CHECK(b[W * 4] == 0xAB && b[DP - 1] == 0xAB);
     free(a); free(b); free(c);
 
+    /* blit: 1:1 copy equals the plain conversion */
+    {
+        uint16_t sp[6] = { 0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000, 0x1234 };
+        uint32_t dp[6], ref[6];
+        conv_565_to_32((uint8_t *)sp, 12, (uint8_t *)ref, 24, 6, 1, &xrgb);
+        memset(dp, 0, sizeof dp);
+        blit_565_to_32((uint8_t *)sp, 12, 6, 1, (uint8_t *)dp, 24, 6, 1, 0, 0, 6, 1, &xrgb, 0, 0);
+        CHECK(memcmp(dp, ref, sizeof dp) == 0);
+        /* colour key: black pixels leave the destination alone */
+        for (int i = 0; i < 6; i++) dp[i] = 0xDEADBEEF;
+        blit_565_to_32((uint8_t *)sp, 12, 6, 1, (uint8_t *)dp, 24, 6, 1, 0, 0, 6, 1, &xrgb, 1, 0x0000);
+        CHECK(dp[4] == 0xDEADBEEF && dp[0] == 0xFF0000);
+    }
+    /* blit: 2x stretch duplicates pixels; a clipped part lines up with the full one */
+    {
+        uint16_t sp[2 * 2] = { 0xF800, 0x07E0, 0x001F, 0xFFFF };
+        uint32_t full[4 * 4], part[2 * 2];
+        blit_565_to_32((uint8_t *)sp, 4, 2, 2, (uint8_t *)full, 16, 4, 4, 0, 0, 4, 4, &xrgb, 0, 0);
+        CHECK(full[0] == 0xFF0000 && full[1] == 0xFF0000 && full[2] == 0x00FF00);
+        CHECK(full[4] == 0xFF0000 && full[8] == 0x0000FF && full[15] == 0xFFFFFF);
+        blit_565_to_32((uint8_t *)sp, 4, 2, 2, (uint8_t *)part, 8, 4, 4, 1, 1, 2, 2, &xrgb, 0, 0);
+        CHECK(part[0] == full[5] && part[1] == full[6] && part[2] == full[9] && part[3] == full[10]);
+    }
+
     printf(fails ? "pixconv: %d failures\n" : "pixconv: all tests passed\n", fails);
     return fails != 0;
 }

@@ -23,4 +23,15 @@ void conv_32_to_565(const uint8_t *src, int src_pitch,
                     uint8_t *dst, int dst_pitch,
                     int width, int height, const pix32_layout *lay);
 
+
+
+/* Scaled copy (nearest neighbour) of a 16-bit RGB565 rectangle onto a 32-bit
+   one, like DirectDraw's software Blt. src/dst point at each rectangle's top
+   left pixel. With use_key, source pixels equal to key are skipped.
+   The destination may be clipped: dst_x0/dst_y0 and dst_cw/dst_ch give the
+   visible part of a dst_w x dst_h rectangle; src mapping uses the full size. */
+void blit_565_to_32(const uint8_t *src, int src_pitch, int src_w, int src_h,
+                    uint8_t *dst, int dst_pitch, int dst_w, int dst_h,
+                    int dst_x0, int dst_y0, int dst_cw, int dst_ch,
+                    const pix32_layout *lay, int use_key, uint16_t key);
 #endif

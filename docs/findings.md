@@ -149,3 +149,23 @@ looked right, and why forcing 555 broke them.
 Fix (proxy v7): while `+0xb4` runs on a 32-bit screen, add `DDSD_PIXELFORMAT`
 RGB565 to `IDirectDraw7::CreateSurface` (vtable hook gated by a flag). Plus the
 v5 LockScreen conversion for the engine's direct screen writes.
+
+v7 result: 2D images became genuinely 16-bit (log), but the menu backgrounds
+turned black and videos stayed rainbow. Why:
+- Engine 2D draws to the screen with copy fn `0x1cb0d40`/`0x1cb0de0` take a fast
+  path (`0x1cb0afa`) through render table `+0xd8` (`d3d.ren 0x10021bf6`): images
+  with a texture version (obj+0x84) are drawn with Direct3D (glowing buttons);
+  the rest go to `0x10021b14`, a plain DirectDraw `Blt` onto the back buffer
+  (`0x10021bd7`, DDBLT_KEYSRC when transparent). DirectDraw doesn't convert
+  formats, so 16-bit → 32-bit Blts fail silently: black.
+- Videos (`0x1d1af50`): the engine gets the back buffer via `+0xa4`
+  ("BACKBUFFER"), locks its own frame surface (created at `0x1d1aa17`, flags 7,
+  caps 0x800, no pixel format, through the renderer's DirectDraw 7 object from
+  `+0xa4`), calls `SmackToBuffer` with 565/555 flags from `+0xb0`, then `Blt`s it
+  stretched onto the back buffer (`0x1d1b08c`).
+
+Fix (proxy v8): DirectDraw vtable hooks. CreateSurface: on a 32-bit screen,
+system-memory surfaces requested without a pixel format (not textures, primary,
+back buffer, z-buffer) are created RGB565. Blt: 565 source onto 32-bit
+destination is done in software (`blit_565_to_32`: nearest-neighbour stretch,
+source colour key), anything else goes to DirectDraw.

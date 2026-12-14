@@ -14,12 +14,11 @@
  *           16-bit scratch buffer and give the engine that instead
  *   unlock: convert the scratch buffer back into the real screen, then unlock
  *
- * The renderer's 2D surfaces (menu art, video frames; table +0xb4) are made
- * without a pixel format, so they come out 32-bit too, while the engine fills
- * them with 16-bit pixels. While that function runs we add an explicit RGB565
- * format to DirectDraw's CreateSurface (its vtable entry, gated by a flag), so
- * the surfaces really are 16-bit. The renderer's own conversion of those
- * surfaces into textures already reads them as 16-bit.
+ * The renderer's 2D images (table +0xb4) and the video player's frame buffer
+ * are created without a pixel format, so they come out 32-bit too, while the
+ * engine and Smacker fill them with 16-bit pixels. See "DirectDraw hooks"
+ * below: they are created as real RGB565, and Blts from them onto the 32-bit
+ * screen are converted here.
  *
  * On a 16-bit screen, or any renderer that isn't the US 1.13 d3d.ren, nothing
  * changes. No game file is modified.
@@ -40,14 +39,12 @@
 #define RTAB_LOCKSCREEN    0xd0
 #define RTAB_UNLOCKSCREEN  0xd4
 #define REN113_DDRAW       0x166738u   /* IDirectDraw7 * */
-#define RTAB_CREATESURF    0xb4   /* void *CreateSurface(int w, int h): 2D system-memory surface */
 #define RTAB_IS555         0xb0   /* int Is555(void): which 16-bit layout the engine draws in */
 
 typedef char (__cdecl *PFN_LockScreen)(int, int, int, int, void **, long *);
 typedef void (__cdecl *PFN_UnlockScreen)(void);
 typedef void *(__cdecl *PFN_RenderDLLSetup)(void *);
 typedef int (__cdecl *PFN_Is555)(void);
-typedef void *(__cdecl *PFN_CreateSurface)(int, int);
 typedef HRESULT (WINAPI *PFN_DDCreateSurface)(void *dd, void *desc, void **out, void *outer);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 
@@ -65,9 +62,7 @@ static uintptr_t          g_renBase;
 static PFN_Is555          g_realIs555;
 static int                g_force16;     /* 0 = as the renderer says, 555 or 565 = override */
 static int                g_loggedIs555;
-static PFN_CreateSurface  g_realCreateSurf;
 static PFN_DDCreateSurface g_realDDCreate;
-static int                g_want16;      /* set while the renderer creates a 2D surface */
 static unsigned           g_made16;
 
 static uint8_t *g_shadow;       /* 16-bit scratch buffer */
@@ -81,6 +76,8 @@ static pix32_layout g_lay;
 static int      g_loggedFormat;
 static unsigned g_locks;
 static LONGLONG g_convTicks;
+
+static void ensure_dd_hooks(void);
 
 /* ---------------------------------------------------------------- helpers */
 static int screen_layout(pix32_layout *lay, DWORD *bits, DWORD m[3])
@@ -101,6 +98,7 @@ static int screen_layout(pix32_layout *lay, DWORD *bits, DWORD m[3])
 static char __cdecl my_LockScreen(int l, int t, int r, int b, void **ptr, long *pitch)
 {
     void *p = NULL; long pt = 0;
+    ensure_dd_hooks();
     char ok = g_realLock(l, t, r, b, &p, &pt);
     if (!ok) return ok;
 
@@ -153,16 +151,126 @@ static void __cdecl my_UnlockScreen(void)
     g_realUnlock();
 }
 
-/* IDirectDraw7::CreateSurface, hooked in its vtable. Only changes anything
-   while my_CreateSurface is running: adds an explicit RGB565 pixel format. */
+/* ---------------------------------------------------------------------
+ * DirectDraw hooks (vtable entries, shared by every object of the interface).
+ *
+ * CreateSurface: on a 32-bit screen, a plain system-memory surface requested
+ *   without a pixel format (the renderer's 2D images: caps 0x840; the video
+ *   player's frame buffer: caps 0x800) is created as 16-bit RGB565, which is
+ *   what the engine and Smacker write into it.
+ * Blt: DirectDraw won't convert between formats, so a Blt from a 16-bit
+ *   surface onto a 32-bit one is done here: converted, stretched (nearest
+ *   neighbour) and colour-keyed like DirectDraw's own software Blt.
+ * Everything else goes straight to DirectDraw.
+ * ------------------------------------------------------------------- */
+typedef HRESULT (WINAPI *PFN_Blt)(void *dst, RECT *dr, void *src, RECT *sr, DWORD flags, void *fx);
+typedef HRESULT (WINAPI *PFN_Lock)(void *s, RECT *r, void *desc, DWORD flags, HANDLE ev);
+typedef HRESULT (WINAPI *PFN_Unlock)(void *s, RECT *r);
+typedef HRESULT (WINAPI *PFN_GetDesc)(void *s, void *desc);
+typedef HRESULT (WINAPI *PFN_GetColorKey)(void *s, DWORD flags, DWORD key[2]);
+
+static PFN_Blt g_realBlt;
+static unsigned g_softBlts, g_bltFails;
+
+#define VT(obj, off) (((void **)*(void **)(obj))[(off) / 4])
+
+typedef struct { uint8_t b[0x7c]; } SurfDesc;          /* DDSURFACEDESC2 */
+#define SD_HEIGHT(d) (*(DWORD *)((d)->b + 0x08))
+#define SD_WIDTH(d)  (*(DWORD *)((d)->b + 0x0c))
+#define SD_PITCH(d)  (*(LONG  *)((d)->b + 0x10))
+#define SD_SURF(d)   (*(void **)((d)->b + 0x24))
+#define SD_PF(d)     ((PixFmt *)((d)->b + 0x48))
+
+static int surf_desc(void *s, SurfDesc *d)
+{
+    memset(d, 0, sizeof *d); *(DWORD *)d->b = sizeof *d;
+    return SUCCEEDED(((PFN_GetDesc)VT(s, 0x58))(s, d));
+}
+
+static int is_565(const PixFmt *pf)
+{
+    return pf->dwRGBBitCount == 16 && pf->dwRBitMask == 0xF800 &&
+           pf->dwGBitMask == 0x07E0 && pf->dwBBitMask == 0x001F;
+}
+
+static HRESULT WINAPI my_Blt(void *dst, RECT *dr, void *src, RECT *sr, DWORD flags, void *fx)
+{
+    /* Only plain or source-colour-keyed copies (plus DDBLT_WAIT/ASYNC) */
+    const DWORD handled = 0x8000 /* KEYSRC */ | 0x1000000 /* WAIT */ | 0x200 /* ASYNC */;
+    if (!src || !dst || (flags & ~handled)) return g_realBlt(dst, dr, src, sr, flags, fx);
+
+    SurfDesc sd, dd;
+    pix32_layout lay;
+    if (!surf_desc(src, &sd) || !surf_desc(dst, &dd) || !is_565(SD_PF(&sd)) ||
+        SD_PF(&dd)->dwRGBBitCount != 32 ||
+        !pix32_layout_from_masks(SD_PF(&dd)->dwRBitMask, SD_PF(&dd)->dwGBitMask, SD_PF(&dd)->dwBBitMask, &lay))
+        return g_realBlt(dst, dr, src, sr, flags, fx);
+
+    RECT S = { 0, 0, (LONG)SD_WIDTH(&sd), (LONG)SD_HEIGHT(&sd) };
+    RECT D = { 0, 0, (LONG)SD_WIDTH(&dd), (LONG)SD_HEIGHT(&dd) };
+    if (sr) S = *sr;
+    if (dr) D = *dr;
+    /* Source must lie inside its surface; clip the destination to its surface. */
+    if (S.left < 0 || S.top < 0 || S.right > (LONG)SD_WIDTH(&sd) || S.bottom > (LONG)SD_HEIGHT(&sd) ||
+        S.right <= S.left || S.bottom <= S.top || D.right <= D.left || D.bottom <= D.top)
+        return g_realBlt(dst, dr, src, sr, flags, fx);
+    RECT C = D;
+    if (C.left < 0) C.left = 0;
+    if (C.top < 0) C.top = 0;
+    if (C.right > (LONG)SD_WIDTH(&dd)) C.right = SD_WIDTH(&dd);
+    if (C.bottom > (LONG)SD_HEIGHT(&dd)) C.bottom = SD_HEIGHT(&dd);
+    if (C.right <= C.left || C.bottom <= C.top) return 0;   /* nothing visible */
+
+    int use_key = 0; uint16_t key = 0;
+    if (flags & 0x8000) {
+        DWORD ck[2] = { 0, 0 };
+        if (SUCCEEDED(((PFN_GetColorKey)VT(src, 0x40))(src, 8 /* DDCKEY_SRCBLT */, ck))) {
+            use_key = 1; key = (uint16_t)ck[0];
+        }
+    }
+
+    SurfDesc sl, dl;
+    memset(&sl, 0, sizeof sl); *(DWORD *)sl.b = sizeof sl;
+    memset(&dl, 0, sizeof dl); *(DWORD *)dl.b = sizeof dl;
+    HRESULT hr = ((PFN_Lock)VT(src, 0x64))(src, NULL, &sl, 0x1 | 0x10 /* WAIT|READONLY */, NULL);
+    if (FAILED(hr)) goto fail;
+    hr = ((PFN_Lock)VT(dst, 0x64))(dst, &C, &dl, 0x1 /* WAIT */, NULL);
+    if (FAILED(hr)) { ((PFN_Unlock)VT(src, 0x80))(src, NULL); goto fail; }
+
+    const uint8_t *sp = (const uint8_t *)SD_SURF(&sl) + (intptr_t)S.top * SD_PITCH(&sl) + S.left * 2;
+    blit_565_to_32(sp, SD_PITCH(&sl), S.right - S.left, S.bottom - S.top,
+                   (uint8_t *)SD_SURF(&dl), SD_PITCH(&dl), D.right - D.left, D.bottom - D.top,
+                   C.left - D.left, C.top - D.top, C.right - C.left, C.bottom - C.top,
+                   &lay, use_key, key);
+
+    ((PFN_Unlock)VT(dst, 0x80))(dst, &C);
+    ((PFN_Unlock)VT(src, 0x80))(src, NULL);
+    if (++g_softBlts == 1 || g_softBlts % 2000 == 0)
+        logf_("screenfix: %u 16-bit to 32-bit blits done (last %ldx%ld -> %ldx%ld%s)", g_softBlts,
+              S.right - S.left, S.bottom - S.top, D.right - D.left, D.bottom - D.top, use_key ? ", colour keyed" : "");
+    return 0;
+
+fail:
+    if (g_bltFails++ < 10) logf_("screenfix: could not lock for a 16-to-32 blit (0x%08lx)", (unsigned long)hr);
+    return g_realBlt(dst, dr, src, sr, flags, fx);
+}
+
 static HRESULT WINAPI my_DDCreateSurface(void *dd, void *desc, void **out, void *outer)
 {
-    if (!g_want16 || !desc) return g_realDDCreate(dd, desc, out, outer);
+    DWORD bits = 0, m[3]; pix32_layout lay;
+    const uint8_t *in = (const uint8_t *)desc;
+    if (!desc || *(const DWORD *)in < 0x7c) return g_realDDCreate(dd, desc, out, outer);
+    DWORD flags = *(const DWORD *)(in + 4), caps = *(const DWORD *)(in + 0x68);
+    const DWORD excluded = 0x1000 /* TEXTURE */ | 0x200 /* PRIMARY */ | 0x4 /* BACKBUFFER */ |
+                           0x20000 /* ZBUFFER */ | 0x2000 /* 3DDEVICE */ | 0x8 /* COMPLEX */ | 0x4000 /* VIDEOMEM */;
+    if ((flags & 0x1000) /* has a pixel format */ || !(caps & 0x800) /* SYSTEMMEMORY */ || (caps & excluded) ||
+        !screen_layout(&lay, &bits, m))
+        return g_realDDCreate(dd, desc, out, outer);
+
     uint8_t d[0x7c];
     memcpy(d, desc, sizeof d);
-    DWORD *flags = (DWORD *)(d + 4);
+    *(DWORD *)(d + 4) |= 0x1000;                       /* DDSD_PIXELFORMAT */
     PixFmt *pf = (PixFmt *)(d + 0x48);
-    *flags |= 0x1000;                                  /* DDSD_PIXELFORMAT */
     memset(pf, 0, sizeof *pf);
     pf->dwSize = sizeof *pf;
     pf->dwFlags = 0x40;                                /* DDPF_RGB */
@@ -174,39 +282,39 @@ static HRESULT WINAPI my_DDCreateSurface(void *dd, void *desc, void **out, void 
               (unsigned long)*(DWORD *)(d + 0xc), (unsigned long)*(DWORD *)(d + 8), (unsigned long)hr);
         return g_realDDCreate(dd, desc, out, outer);
     }
-    if (++g_made16 == 1 || g_made16 % 200 == 0)
-        logf_("screenfix: %u 2D surfaces created as 16-bit RGB565", g_made16);
+    if (++g_made16 <= 3 || g_made16 % 200 == 0)
+        logf_("screenfix: %u surfaces created as 16-bit RGB565 (latest %lux%lu, caps %08lx)", g_made16,
+              (unsigned long)*(DWORD *)(d + 0xc), (unsigned long)*(DWORD *)(d + 8), (unsigned long)caps);
     return hr;
 }
 
-static void hook_ddraw_createsurface(void)
+static int patch_vt(void **slot, void *fn, void **orig)
 {
-    void *dd = *(void **)(g_renBase + REN113_DDRAW);
-    if (!dd) return;
-    void **vt = *(void ***)dd;
-    if (vt[0x18 / 4] == (void *)my_DDCreateSurface) return;
+    if (*slot == fn) return 1;
     DWORD old;
-    if (!VirtualProtect(&vt[0x18 / 4], sizeof(void *), PAGE_EXECUTE_READWRITE, &old)) return;
-    g_realDDCreate = (PFN_DDCreateSurface)vt[0x18 / 4];
-    vt[0x18 / 4] = (void *)my_DDCreateSurface;
-    VirtualProtect(&vt[0x18 / 4], sizeof(void *), old, &old);
-    logf_("screenfix: DirectDraw CreateSurface hooked");
+    if (!VirtualProtect(slot, sizeof(void *), PAGE_EXECUTE_READWRITE, &old)) return 0;
+    *orig = *slot;
+    *slot = fn;
+    VirtualProtect(slot, sizeof(void *), old, &old);
+    return 1;
 }
 
-static void *__cdecl my_CreateSurface(int w, int h)
+/* Install once the renderer's DirectDraw object and screen surface exist. */
+static void ensure_dd_hooks(void)
 {
-    DWORD bits = 0, m[3]; pix32_layout lay;
-    if (screen_layout(&lay, &bits, m)) {          /* screen is 32-bit */
-        hook_ddraw_createsurface();
-        g_want16 = g_realDDCreate != NULL;
-    }
-    void *r = g_realCreateSurf(w, h);
-    g_want16 = 0;
-    return r;
+    if (g_realDDCreate && g_realBlt) return;
+    void *dd = *(void **)(g_renBase + REN113_DDRAW);
+    void *bb = *(void **)(g_renBase + REN113_BACKBUFFER);
+    if (!dd || !bb) return;
+    if (!g_realDDCreate && patch_vt(&((void **)*(void **)dd)[0x18 / 4], (void *)my_DDCreateSurface, (void **)&g_realDDCreate))
+        logf_("screenfix: DirectDraw CreateSurface hooked");
+    if (!g_realBlt && patch_vt(&((void **)*(void **)bb)[0x14 / 4], (void *)my_Blt, (void **)&g_realBlt))
+        logf_("screenfix: DirectDraw Blt hooked");
 }
 
 static int __cdecl my_Is555(void)
 {
+    ensure_dd_hooks();
     int real = g_realIs555();
     int use = g_force16 == 555 ? 1 : g_force16 == 565 ? 0 : real;
     if (!g_loggedIs555) {
@@ -227,11 +335,6 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
         g_realUnlock = (PFN_UnlockScreen)*slot_u;
         *slot_l = (void *)my_LockScreen;
         *slot_u = (void *)my_UnlockScreen;
-    }
-    void **slot_c = (void **)((uint8_t *)tab + RTAB_CREATESURF);
-    if (*slot_c != (void *)my_CreateSurface) {
-        g_realCreateSurf = (PFN_CreateSurface)*slot_c;
-        *slot_c = (void *)my_CreateSurface;
     }
     void **slot_f = (void **)((uint8_t *)tab + RTAB_IS555);
     if (*slot_f != (void *)my_Is555) {
