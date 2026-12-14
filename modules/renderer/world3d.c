@@ -548,6 +548,200 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
     if (use_lm) { glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_); }
 }
 
+
+/* ------------------------------------------------------------ models
+ * KPC model objects (type 1), layouts in docs/world-data.md:
+ *  object +328 SharedTexture*, +352 ModelData*, +360 model flags (bit 2 = server copy),
+ *         +0x178 current animation index, +0x180 time in the animation (ms)
+ *  ModelData +0x84 nodes[] / +0x88 count, +0x98 vertex count, +0x9c vertices (28 bytes:
+ *         pos, uv, normal[3], node index), +0xa0 vertices used by the full-detail mesh,
+ *         +0xa4 faces / +0xa8 face array (10 bytes: 3 x u16, normal), +0xac face UVs (6 floats),
+ *         +0xfc animations[] / +0x100 count
+ *  Animation +0x34 keyframes (44 bytes, time first) / +0x38 count, +0x40 AnimNode*[node]
+ *  AnimNode  +0x08 packed vertices (3 bytes each, per keyframe), +0x10 scale, +0x1c offset,
+ *         +0x28 per-keyframe transform {vec3 pos, quat x y z w} (28 bytes), relative to the parent
+ *  ModelNode +0x1c deformed vertex indices (u16) / +0x20 count, +0x2a flags (4 = vertex animated),
+ *         +0x34 child count (nodes are stored parent first)
+ * The model's own space is turned into the engine's by mirroring z (as the original does).
+ */
+typedef struct { float m[12]; } Mat34;      /* rows: 3x4 */
+
+static void m34_mul(Mat34 *o, const Mat34 *a, const Mat34 *b)
+{
+    Mat34 r;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 4; j++) {
+            float v = a->m[i * 4 + 0] * b->m[0 + j] + a->m[i * 4 + 1] * b->m[4 + j] + a->m[i * 4 + 2] * b->m[8 + j];
+            if (j == 3) v += a->m[i * 4 + 3];
+            r.m[i * 4 + j] = v;
+        }
+    *o = r;
+}
+
+static void m34_from(Mat34 *o, const float *p, const float *q)
+{
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    float r[12] = {
+        1 - 2 * (y * y + z * z), 2 * (x * y - z * w),     2 * (x * z + y * w),     p[0],
+        2 * (x * y + z * w),     1 - 2 * (x * x + z * z), 2 * (y * z - x * w),     p[1],
+        2 * (x * z - y * w),     2 * (y * z + x * w),     1 - 2 * (x * x + y * y), p[2] };
+    memcpy(o->m, r, sizeof r);
+}
+
+static void m34_apply(const Mat34 *m, const float *v, float *out)
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = m->m[i * 4] * v[0] + m->m[i * 4 + 1] * v[1] + m->m[i * 4 + 2] * v[2] + m->m[i * 4 + 3];
+}
+
+static unsigned g_models_drawn, g_model_tris;
+int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror z (default), 2 mirror x */
+int g_models_on = 1;           /* [Debug] Models */
+static float g_model_light = 0.8f;
+
+#define MDL_MAXNODES 128
+#define MDL_MAXVERTS 8192
+
+static int draw_model(const uint8_t *o, unsigned *tris)
+{
+    static float pos[MDL_MAXVERTS][3];
+    const uint8_t *md = *(const uint8_t **)(o + 352);
+    if (!md || !ok_ptr(md, 0x104)) return 0;
+    uint32_t nn = *(const uint32_t *)(md + 0x88), nv = *(const uint32_t *)(md + 0xa0);
+    uint32_t nf = *(const uint32_t *)(md + 0xa4), na = *(const uint32_t *)(md + 0x100);
+    const uint8_t *const *nodes = *(const uint8_t *const **)(md + 0x84);
+    const uint8_t *verts = *(const uint8_t **)(md + 0x9c);
+    const uint16_t *faces = *(const uint16_t **)(md + 0xa8);
+    const float *fuv = *(const float **)(md + 0xac);
+    const uint8_t *const *anims = *(const uint8_t *const **)(md + 0xfc);
+    if (!nn || nn > MDL_MAXNODES || !nv || nv > MDL_MAXVERTS || !nf || nf > 65536 || !na || na > 4096) return 0;
+    if (!ok_ptr(nodes, nn * 4) || !ok_ptr(verts, (size_t)nv * 28) || !ok_ptr(faces, (size_t)nf * 10) ||
+        !ok_ptr(fuv, (size_t)nf * 24) || !ok_ptr(anims, na * 4)) return 0;
+
+    uint32_t ai = *(const uint32_t *)(o + 0x178), tm = *(const uint32_t *)(o + 0x180);
+    if (ai >= na) ai = 0;
+    const uint8_t *an = anims[ai];
+    if (!an || !ok_ptr(an, 0x44)) return 0;
+    const uint8_t *kf = *(const uint8_t **)(an + 0x34);
+    uint32_t nk = *(const uint32_t *)(an + 0x38);
+    const uint8_t *const *anodes = *(const uint8_t *const **)(an + 0x40);
+    if (!nk || nk > 100000 || !ok_ptr(kf, (size_t)nk * 44) || !ok_ptr(anodes, nn * 4)) return 0;
+    uint32_t A = 0;
+    while (A + 1 < nk && *(const uint32_t *)(kf + (A + 1) * 44) <= tm) A++;
+    uint32_t B = A + 1 < nk ? A + 1 : A;
+    float t = 0;
+    if (B != A) {
+        uint32_t ta = *(const uint32_t *)(kf + A * 44), tb = *(const uint32_t *)(kf + B * 44);
+        if (tb > ta) t = (float)(tm - ta) / (float)(tb - ta);
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+    }
+
+    /* node transforms */
+    Mat34 G[MDL_MAXNODES];
+    int parent[MDL_MAXNODES], stk[MDL_MAXNODES], left[MDL_MAXNODES], sp = 0;
+    Mat34 root; memset(&root, 0, sizeof root);
+    root.m[0] = root.m[5] = root.m[10] = 1;
+    if (g_model_flip == 1) root.m[10] = -1;
+    else if (g_model_flip == 2) root.m[0] = -1;
+    for (uint32_t i = 0; i < nn; i++) {
+        const uint8_t *nd = nodes[i];
+        if (!nd || !ok_ptr(nd, 0x38)) return 0;
+        while (sp && left[sp - 1] == 0) sp--;
+        parent[i] = sp ? stk[sp - 1] : -1;
+        if (sp) left[sp - 1]--;
+        stk[sp] = (int)i; left[sp] = (int)*(const uint32_t *)(nd + 0x34); sp++;
+        if (sp >= MDL_MAXNODES) sp = MDL_MAXNODES - 1;
+
+        Mat34 L; memset(&L, 0, sizeof L); L.m[0] = L.m[5] = L.m[10] = 1;
+        const uint8_t *a = anodes[i];
+        const float *tr = a && ok_ptr(a, 0x34) ? *(const float *const *)(a + 0x28) : NULL;
+        if (tr && ok_ptr(tr, (size_t)(B + 1) * 28)) {
+            const float *pa = tr + A * 7, *pb = tr + B * 7;
+            float qa[4] = { pa[3], pa[4], pa[5], pa[6] }, qb[4] = { pb[3], pb[4], pb[5], pb[6] };
+            if (qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3] < 0)
+                for (int k = 0; k < 4; k++) qb[k] = -qb[k];
+            float q[4], p[3], len = 0;
+            for (int k = 0; k < 4; k++) { q[k] = qa[k] + (qb[k] - qa[k]) * t; len += q[k] * q[k]; }
+            for (int k = 0; k < 3; k++) p[k] = pa[k] + (pb[k] - pa[k]) * t;
+            if (len > 1e-6f) {
+                len = 1.0f / sqrtf(len);
+                for (int k = 0; k < 4; k++) q[k] *= len;
+                m34_from(&L, p, q);
+            }
+        }
+        if (parent[i] >= 0) m34_mul(&G[i], &G[parent[i]], &L);
+        else m34_mul(&G[i], &root, &L);
+    }
+
+    /* rigid vertices */
+    for (uint32_t v = 0; v < nv; v++) {
+        const uint8_t *vp = verts + (size_t)v * 28;
+        unsigned n = vp[23];
+        if (n >= nn) n = 0;
+        m34_apply(&G[n], (const float *)vp, pos[v]);
+    }
+    /* vertex-animated nodes */
+    for (uint32_t i = 0; i < nn; i++) {
+        const uint8_t *nd = nodes[i];
+        if (!((*(const uint16_t *)(nd + 0x2a)) & 4)) continue;
+        const uint8_t *a = anodes[i];
+        if (!a || !ok_ptr(a, 0x34)) continue;
+        const uint8_t *cv = *(const uint8_t *const *)(a + 0x08);
+        const float *sc = (const float *)(a + 0x10), *of = (const float *)(a + 0x1c);
+        const uint16_t *dv = *(const uint16_t *const *)(nd + 0x1c);
+        uint32_t dn = *(const uint32_t *)(nd + 0x20);
+        if (!cv || !dv || !dn || dn > MDL_MAXVERTS || !ok_ptr(dv, dn * 2) || !ok_ptr(cv, (size_t)(B + 1) * dn * 3)) continue;
+        const Mat34 *P = parent[i] >= 0 ? &G[parent[i]] : &root;
+        const uint8_t *ca = cv + (size_t)A * dn * 3, *cb = cv + (size_t)B * dn * 3;
+        for (uint32_t j = 0; j < dn; j++) {
+            uint16_t vi = dv[j];
+            if (vi >= nv) continue;
+            float l[3];
+            for (int k = 0; k < 3; k++) {
+                float x = ca[j * 3 + k] + (cb[j * 3 + k] - ca[j * 3 + k]) * t;
+                l[k] = x * sc[k] + of[k];
+            }
+            m34_apply(P, l, pos[vi]);
+        }
+    }
+
+    /* texture */
+    void *shared = *(void *const *)(o + 328);
+    Tex *tex = NULL;
+    if (shared && ok_ptr(shared, 0x14)) {
+        tex = *(Tex **)((uint8_t *)shared + 0x10);
+        if (!tex) { w3d_bind_texture(shared, 0); tex = *(Tex **)((uint8_t *)shared + 0x10); }
+    }
+    if (tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex->id); }
+    else glDisable(GL_TEXTURE_2D);
+
+    /* object transform: position, rotation (same quaternion convention as the camera), scale */
+    const float *op = (const float *)(o + 64), *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
+    Mat34 W; m34_from(&W, op, oq);
+    for (int r = 0; r < 3; r++) { W.m[r * 4 + 0] *= os[0]; W.m[r * 4 + 1] *= os[1]; W.m[r * 4 + 2] *= os[2]; }
+    float gm[16] = { W.m[0], W.m[4], W.m[8], 0, W.m[1], W.m[5], W.m[9], 0,
+                     W.m[2], W.m[6], W.m[10], 0, W.m[3], W.m[7], W.m[11], 1 };
+    glPushMatrix();
+    glMultMatrixf(gm);
+    glColor4f(g_model_light, g_model_light, g_model_light, 1);
+    glBegin(GL_TRIANGLES);
+    for (uint32_t f = 0; f < nf; f++) {
+        const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
+        if (fi[0] >= nv || fi[1] >= nv || fi[2] >= nv) continue;
+        const float *uv = fuv + f * 6;
+        for (int k = 0; k < 3; k++) {
+            glTexCoord2f(uv[k * 2], uv[k * 2 + 1]);
+            glVertex3fv(pos[fi[k]]);
+        }
+    }
+    glEnd();
+    glPopMatrix();
+    glColor4f(1, 1, 1, 1);
+    *tris += nf;
+    return 1;
+}
+
 /* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
    KPC object: +40 flags (1 = visible), +64 position, +76 rotation, +118 type (2 = world model);
    world model +320 -> WorldData {+4 BSP in world space at its original placement}. */
@@ -565,11 +759,16 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            if (!o || (o[118] != 2 && o[118] != 1) || !(*(const uint32_t *)(o + 40) & 1)) continue;
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
             if (seen[h] == o) continue;
             seen[h] = o;
+            if (o[118] == 1) {
+                /* bit 2 of the model flags marks the server's copy of an object (no texture) */
+                if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris)) g_models_drawn++;
+                continue;
+            }
             const uint8_t *wd = *(const uint8_t **)(o + 320);
             if (!wd || !ok_ptr(wd, 8)) continue;
             const uint8_t *wbsp = *(const uint8_t **)(wd + 4);
@@ -658,10 +857,19 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
 
     unsigned drawn = 0, lit = 0;
     draw_bsp(world, bsp, &drawn, &lit);
+    g_models_drawn = g_model_tris = 0;
+    g_model_light = g_saturate ? 1.0f : 0.75f;
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
-    if (logged == 2) { logged++; g_log("render: drew %u polygons, %u lightmapped, %u world models", drawn, lit, nobj); }
+    {
+        static unsigned frames, last_models = 0xffffffff;
+        if (++frames % 600 == 0 && g_models_drawn != last_models) {
+            last_models = g_models_drawn;
+            g_log("models: %u drawn (%u triangles)", g_models_drawn, g_model_tris);
+        }
+    }
+    if (logged == 2) { logged++; g_log("render: drew %u polygons, %u lightmapped, %u world models, %u models (%u triangles)", drawn, lit, nobj, g_models_drawn, g_model_tris); }
     return 1;
 }

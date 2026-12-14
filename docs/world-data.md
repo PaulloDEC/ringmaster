@@ -142,3 +142,43 @@ World models (doors, lifts and other moving brushwork):
 
 The original renderer combines texture and lightmap with MODULATE, or MODULATE2X when the
 console variable `Saturate` is 1 (default 0). Ringmaster reads the same variable.
+
+## Models (KPC 1.5, from the character-select snapshot, 14 Dec 2026)
+
+Single-player keeps two copies of every object: the server's and the client's. Both are linked
+into the BSP nodes. Only the client copy has a texture; for models, bit 2 (0x4) of the model
+flags at `+360` is set on the server copy.
+
+Model object (type 1):
+
+| Offset | Field |
+|---|---|
+| `+92` | scale (vec3) |
+| `+328` | SharedTexture* |
+| `+352` | ModelData* (shared by every instance of a file) |
+| `+360` | model flags (0xffff0000 high half; 2 = looping; 4 = server copy) |
+| `+0x16c` / `+0x178` | previous / current {animation index, keyframe, time ms} |
+| `+0x184` | float blend between the two keyframes |
+
+ModelData (d_ren's 1.0 layout plus 4 bytes from `+0x80`): `+0x0c` file name, `+0x84` nodes[] /
+`+0x88` count, `+0x8c` vertex-animated nodes[] / `+0x90` count, `+0x98` vertex count,
+`+0x9c` vertices (28 bytes: pos, uv, normal[3], node index, 2 x u16 LOD), `+0xa0` vertices used
+by the full-detail mesh, `+0xa4` face count, `+0xa8` faces (10 bytes: 3 x u16 index, normal[3], pad),
+`+0xac` per-face UVs (6 floats), `+0xcc` node matrices (last evaluated pose), `+0xd4` command
+string, `+0xfc` animations[] / `+0x100` count.
+
+Animation: `+0x00` name, `+0x04` length ms, `+0x34` keyframes (44 bytes, time ms first) /
+`+0x38` count, `+0x40` AnimNode*[node count]. The root's AnimNode sits inline at `+0x44`.
+
+AnimNode (52 bytes): `+0x00` ModelNode*, `+0x04` animation, `+0x08` packed vertices (3 bytes
+per vertex per keyframe, vertex-animated nodes only), `+0x10` scale vec3, `+0x1c` offset vec3
+(position = byte * scale + offset), `+0x28` per-keyframe transform {vec3 pos, quat x,y,z,w}
+(28 bytes) relative to the parent node, `+0x2c` parent AnimNode, `+0x30` next.
+
+ModelNode: `+0x00` name, `+0x1c` deformed vertex indices (u16) / `+0x20` count, `+0x28` u16 index,
+`+0x2a` u16 flags (1 null, 2 triangles, 4 vertex animated), `+0x30` children / `+0x34` child count.
+Nodes are stored parent first, so parents follow from the child counts.
+
+Rigid vertices are in their node's space. Vertex-animated nodes give positions in their
+parent's space. The root's transform is a 180-degree turn about Y; the engine's evaluated node
+matrices also mirror z. A Python version of the posing is in the snapshot tools.
