@@ -125,3 +125,10 @@ Fix direction: when the screen is 32-bit, give the engine a 16-bit RGB565 shadow
 buffer for its 2D writes and convert to 32-bit when it's presented (or make the
 renderer genuinely run a 16-bit display mode). The converting approach is more robust
 on modern Windows and carries over to the planned OpenGL renderer.
+
+Correction (same day): in-game the image fills the screen; only Print Screen
+shows it half-width. Unpacking the screenshot as 16-bit words gives a full-width,
+correctly laid out frame, so the work PC's screen is really **16-bit** and the
+half-width/32-bit theory above described the capture, not the game. The remaining
+suspect is the 555/565 answer the renderer gives the engine (render table +0xb0,
+`d3d.ren` `0x10022678`); proxy v6 logs it and can override it.
