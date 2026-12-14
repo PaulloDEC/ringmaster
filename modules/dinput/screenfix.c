@@ -32,10 +32,12 @@
 #define REN113_BACKBUFFER  0x166744u   /* IDirectDrawSurface7 * of the surface LockScreen locks */
 #define RTAB_LOCKSCREEN    0xd0
 #define RTAB_UNLOCKSCREEN  0xd4
+#define RTAB_IS555         0xb0   /* int Is555(void): which 16-bit layout the engine draws in */
 
 typedef char (__cdecl *PFN_LockScreen)(int, int, int, int, void **, long *);
 typedef void (__cdecl *PFN_UnlockScreen)(void);
 typedef void *(__cdecl *PFN_RenderDLLSetup)(void *);
+typedef int (__cdecl *PFN_Is555)(void);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 
 typedef struct {                /* DDPIXELFORMAT, as much as we need */
@@ -49,6 +51,9 @@ static PFN_RenderDLLSetup g_realSetup;
 static PFN_LockScreen     g_realLock;
 static PFN_UnlockScreen   g_realUnlock;
 static uintptr_t          g_renBase;
+static PFN_Is555          g_realIs555;
+static int                g_force16;     /* 0 = as the renderer says, 555 or 565 = override */
+static int                g_loggedIs555;
 
 static uint8_t *g_shadow;       /* 16-bit scratch buffer */
 static size_t   g_shadowSize;
@@ -133,6 +138,18 @@ static void __cdecl my_UnlockScreen(void)
     g_realUnlock();
 }
 
+static int __cdecl my_Is555(void)
+{
+    int real = g_realIs555();
+    int use = g_force16 == 555 ? 1 : g_force16 == 565 ? 0 : real;
+    if (!g_loggedIs555) {
+        g_loggedIs555 = 1;
+        logf_("screenfix: renderer says the 16-bit layout is %s; engine will draw %s%s",
+              real ? "555" : "565", use ? "555" : "565", g_force16 ? " (Force16BitLayout)" : "");
+    }
+    return use;
+}
+
 static void *__cdecl my_RenderDLLSetup(void *tab)
 {
     void *ret = g_realSetup(tab);
@@ -144,6 +161,12 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
         *slot_l = (void *)my_LockScreen;
         *slot_u = (void *)my_UnlockScreen;
     }
+    void **slot_f = (void **)((uint8_t *)tab + RTAB_IS555);
+    if (*slot_f != (void *)my_Is555) {
+        g_realIs555 = (PFN_Is555)*slot_f;
+        *slot_f = (void *)my_Is555;
+    }
+    g_loggedIs555 = 0;
     g_active = 0;
     g_loggedFormat = 0;   /* log the format again after a mode change */
     logf_("screenfix: renderer set up, screen lock hooked");
@@ -203,8 +226,9 @@ static void *iat_hook(const char *dll, const char *func, void *repl)
     return NULL;
 }
 
-void screenfix_install(void)
+void screenfix_install(int force16)
 {
+    g_force16 = (force16 == 555 || force16 == 565) ? force16 : 0;
     g_realGPA = (PFN_GetProcAddress)iat_hook("KERNEL32.dll", "GetProcAddress", (void *)my_GetProcAddress);
     logf_("screenfix: %s", g_realGPA ? "watching for the renderer" : "could not hook GetProcAddress; disabled");
 }
