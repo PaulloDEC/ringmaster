@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 10 (speed, focus)"
+#define REN_VERSION "Ringmaster renderer test 11 (menu return)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -546,6 +546,10 @@ static void __cdecl r_Clear(LTRect *r, uint32_t flags)
 {
     CALL_LOG("Clear", "rect %p (%d,%d,%d,%d) flags %u", (void *)r,
              r ? r->x1 : 0, r ? r->y1 : 0, r ? r->x2 : 0, r ? r->y2 : 0, flags);
+    {
+        static unsigned seen;
+        if (flags < 32 && !(seen & (1u << flags))) { seen |= 1u << flags; logf_("Clear: first use of flags %u", flags); }
+    }
     if (!(flags & 1) || !g_screen) return;
     int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;
     if (r) { x1 = r->x1; y1 = r->y1; x2 = r->x2; y2 = r->y2; }
@@ -566,6 +570,14 @@ static int __cdecl r_RenderScene(void *desc)
     if (dumped_descs < 1) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
     if (g_glrc && g_screen) {
         RECT cr; GetClientRect(g_hwnd, &cr);
+        /* The 3D view replaces whatever 2D was drawn under it earlier in the frame
+           (in the original it was drawn straight over the back buffer). Without this,
+           a frame where the game skips its Clear - e.g. after leaving the menu or
+           loading a save - keeps the old menu image on top of the 3D. */
+        const int *vr = (const int *)((const uint8_t *)desc + 0xa8);
+        int x1 = vr[0], y1 = vr[1], x2 = vr[2], y2 = vr[3];
+        if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = g_w; y2 = g_h; }
+        fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         g_perf.t3d += now_ms() - t0;
