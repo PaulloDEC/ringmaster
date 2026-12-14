@@ -22,6 +22,9 @@
 #include <stdarg.h>
 #include "blit16.h"
 #include "fakedd.h"
+#include "world3d.h"
+
+#define KEY565 0xF81F   /* the engine's transparent colour; where the 2D screen is this, the 3D view shows */
 
 #ifndef GL_UNSIGNED_SHORT_5_6_5
 #define GL_UNSIGNED_SHORT_5_6_5 0x8363
@@ -30,11 +33,20 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 5 (3D research)"
+#define REN_VERSION "Ringmaster renderer test 6 (first 3D)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
 static LARGE_INTEGER g_qf, g_q0;
+
+static int g_snapshotOn;
+
+static void exe_dir_file(char *p, const char *name)
+{
+    GetModuleFileNameA(NULL, p, MAX_PATH);
+    char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
+    strncat(p, name, MAX_PATH - strlen(p) - 1);
+}
 
 static void logf_(const char *fmt, ...)
 {
@@ -249,6 +261,8 @@ static void place_window(void)
           mi.rcMonitor.bottom - mi.rcMonitor.top);
 }
 
+static uint32_t *g_overlay;     /* RGBA copy of the 2D screen; KEY565 -> transparent */
+
 static void present(void)
 {
     if (!g_glrc || !g_screen) return;
@@ -256,32 +270,45 @@ static void present(void)
     int ww = cr.right - cr.left, wh = cr.bottom - cr.top;
     if (ww <= 0 || wh <= 0) return;
 
+    if (g_texW != g_w || g_texH != g_h) {
+        free(g_overlay);
+        g_overlay = malloc((size_t)g_w * g_h * 4);
+    }
+    if (!g_overlay) return;
+    for (int i = 0, n = g_w * g_h; i < n; i++) {
+        uint32_t p = g_screen[i];
+        if (p == KEY565) { g_overlay[i] = 0; continue; }
+        uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+        r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
+        g_overlay[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
+    }
+
     glBindTexture(GL_TEXTURE_2D, g_tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     if (g_texW != g_w || g_texH != g_h) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, g_w, g_h, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, g_screen);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_w, g_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_overlay);
         g_texW = g_w; g_texH = g_h;
-        GLenum e = glGetError();
-        logf_("GL: screen texture %dx%d created (glGetError %u)", g_w, g_h, (unsigned)e);
+        logf_("GL: screen texture %dx%d created (glGetError %u)", g_w, g_h, (unsigned)glGetError());
     } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, g_screen);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGBA, GL_UNSIGNED_BYTE, g_overlay);
     }
 
     /* Fit the game screen inside the window, aspect kept (pillar/letterbox). */
     double sa = (double)g_w / g_h, wa = (double)ww / wh;
     int vw = ww, vh = wh;
     if (wa > sa) vw = (int)(wh * sa + 0.5); else vh = (int)(ww / sa + 0.5);
-    glViewport(0, 0, ww, wh);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
     glViewport((ww - vw) / 2, (wh - vh) / 2, vw, vh);
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
     glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
     glBegin(GL_QUADS);
     glTexCoord2f(0, 1); glVertex2f(-1, -1);
     glTexCoord2f(1, 1); glVertex2f(1, -1);
@@ -289,7 +316,13 @@ static void present(void)
     glTexCoord2f(0, 0); glVertex2f(-1, 1);
     glEnd();
     glDisable(GL_TEXTURE_2D);
+    glDisable(GL_ALPHA_TEST);
     SwapBuffers(g_hdc);
+
+    /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
+    glViewport(0, 0, ww, wh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
 /* ------------------------------------------------------------ functions */
@@ -317,6 +350,17 @@ static int __cdecl r_Init(RenderInit *in)
     SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, 0);
     SetCursor(NULL);
     if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
+    {
+        char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
+        int inv = (int)GetPrivateProfileIntA("Debug", "InvertRotation", 0, ini);
+        g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
+        w3d_init(g_rs, logf_, inv);
+        logf_("settings: InvertRotation=%d Snapshot=%d", inv, g_snapshotOn);
+    }
+    fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);
+    glClearColor(0, 0, 0, 1);
+    glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     in->mode.is_hardware = 1;
     return 0;
 }
@@ -334,9 +378,10 @@ static void __cdecl r_BindTexture(void *t, int b)
 {
     static int n;
     CALL_LOG("BindTexture", "%p %d", t, b);
-    if (n++ < 3) hexdump("SharedTexture", t, 0x60);
+    if (n++ < 1) hexdump("SharedTexture", t, 0x60);
+    w3d_bind_texture(t, b);
 }
-static void __cdecl r_UnbindTexture(void *t)          { CALL_LOG("UnbindTexture", "%p", t); }
+static void __cdecl r_UnbindTexture(void *t)          { CALL_LOG("UnbindTexture", "%p", t); w3d_unbind_texture(t); }
 static int  __cdecl r_QueryDeletePalette(void *p)     { CALL_LOG("QueryDeletePalette", "%p", p); return 1; }
 static int  __cdecl r_SetMasterPalette(void *t)       { CALL_LOG("SetMasterPalette", "%p", t); return 1; }
 
@@ -345,7 +390,8 @@ static void *__cdecl r_CreateContext(void *init)
     CALL_LOG("CreateContext", "%p", init);
     hexdump("RenderContextInit", init, 0x100);
     void *c = calloc(1, 0x448);
-    logf_("CreateContext -> our context %p", c);
+    if (c && init) *(void **)c = *(void **)init;     /* main world (the original keeps init[0]) */
+    logf_("CreateContext -> our context %p, world %p", c, c ? *(void **)c : NULL);
     g_scenesSinceContext = 0;
     return c;
 }
@@ -358,7 +404,7 @@ static void __cdecl r_Clear(LTRect *r, uint32_t flags)
     if (!(flags & 1) || !g_screen) return;
     int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;
     if (r) { x1 = r->x1; y1 = r->y1; x2 = r->x2; y2 = r->y2; }
-    fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, 0);
+    fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
 }
 
 static int __cdecl r_Start3D(void)          { CALL_LOG("Start3D", ""); g_in3d = 1; return 1; }
@@ -372,8 +418,12 @@ static int __cdecl r_RenderScene(void *desc)
     static int dumped_descs;
     CALL_LOG("RenderScene", "%p", desc);
     g_scenesSinceContext++;
-    if (dumped_descs < 2) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
-    if (g_scenesSinceContext == 300 && !g_dumped) {
+    if (dumped_descs < 1) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
+    if (g_glrc && g_screen) {
+        RECT cr; GetClientRect(g_hwnd, &cr);
+        w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
+    }
+    if (g_snapshotOn && g_scenesSinceContext == 300 && !g_dumped) {
         hexdump("SceneDesc at snapshot", desc, 0x120);
         write_snapshot("300th scene of a level");
     }
