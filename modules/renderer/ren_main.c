@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 6 (first 3D)"
+#define REN_VERSION "Ringmaster renderer test 7 (lightmaps)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -261,6 +261,35 @@ static void place_window(void)
           mi.rcMonitor.bottom - mi.rcMonitor.top);
 }
 
+/* F12: save what is on screen as ringmaster_shotNNN.bmp next to the exe. */
+static void save_screenshot(int w, int h)
+{
+    static int n;
+    int row = (w * 3 + 3) & ~3;
+    uint8_t *buf = malloc((size_t)row * h);
+    if (!buf) return;
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, 0x80E0 /* GL_BGR */, GL_UNSIGNED_BYTE, buf);
+    char name[32], p[MAX_PATH];
+    for (;;) {
+        sprintf(name, "ringmaster_shot%03d.bmp", n++);
+        exe_dir_file(p, name);
+        if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES || n > 999) break;
+    }
+    FILE *f = fopen(p, "wb");
+    if (f) {
+        uint32_t size = 54 + (uint32_t)row * h;
+        uint8_t hd[54] = { 'B', 'M' };
+        *(uint32_t *)(hd + 2) = size; *(uint32_t *)(hd + 10) = 54; *(uint32_t *)(hd + 14) = 40;
+        *(int32_t *)(hd + 18) = w; *(int32_t *)(hd + 22) = h;
+        *(uint16_t *)(hd + 26) = 1; *(uint16_t *)(hd + 28) = 24; *(uint32_t *)(hd + 34) = (uint32_t)row * h;
+        fwrite(hd, 1, 54, f); fwrite(buf, 1, (size_t)row * h, f); fclose(f);
+        logf_("screenshot saved: %s", p);
+    }
+    free(buf);
+}
+
 static uint32_t *g_overlay;     /* RGBA copy of the 2D screen; KEY565 -> transparent */
 
 static void present(void)
@@ -317,6 +346,7 @@ static void present(void)
     glEnd();
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
+    if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
     SwapBuffers(g_hdc);
 
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
@@ -353,9 +383,10 @@ static int __cdecl r_Init(RenderInit *in)
     {
         char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
         int inv = (int)GetPrivateProfileIntA("Debug", "InvertRotation", 0, ini);
+        int hp = (int)GetPrivateProfileIntA("Display", "HorPlus", 1, ini);
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
-        w3d_init(g_rs, logf_, inv);
-        logf_("settings: InvertRotation=%d Snapshot=%d", inv, g_snapshotOn);
+        w3d_init(g_rs, logf_, inv, hp);
+        logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d", hp, inv, g_snapshotOn);
     }
     fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);
     glClearColor(0, 0, 0, 1);
@@ -395,7 +426,7 @@ static void *__cdecl r_CreateContext(void *init)
     g_scenesSinceContext = 0;
     return c;
 }
-static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); free(c); }
+static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); w3d_forget_world(); free(c); }
 
 static void __cdecl r_Clear(LTRect *r, uint32_t flags)
 {

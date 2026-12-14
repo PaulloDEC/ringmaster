@@ -99,3 +99,13 @@ TextureData (as read by `0x100242b0` / `0x10025010`):
 - Objects in the scene list: models, sprites, particles, line systems, poly grids.
 - Sky, fog, environment map, global pans.
 - Visibility (leaves/portals) — not needed at first: a modern GPU can draw the whole level.
+
+## Lightmaps (confirmed on snapshot polygons)
+
+- Polygon `+0x24`: lightmap origin (vec3). Polygon `+0x38`: lightmap data
+  `{u8 width, u8 height, width*height RGB565}`, packed back to back per BSP.
+- Lightmap axes: surface vectors at `+0x24` and `+0x30` (they carry the texture
+  scale). Grid: main world `+0x04` (20.0 world units per texel).
+- Texel position of a point: `dot(p - origin, axis) / grid + 0.5`.
+- Size rule: `floor(max projection / grid) + 2` per axis (matches every polygon checked).
+- Polygons without lightmaps use their vertex colour; surface flag `0x20` = full bright.

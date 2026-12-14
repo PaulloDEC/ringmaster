@@ -4,7 +4,7 @@ Ringmaster's own renderer DLL, so the game never touches DirectDraw/Direct3D 6-7
 (which behave differently on every PC; see `docs/findings.md`). The engine/renderer
 contract is mapped in `docs/renderer-interface.md`.
 
-## Status: test build 6 (first 3D)
+## Status: test build 7 (lightmaps)
 
 A research build to check, on real PCs:
 1. that an OpenGL context can be created on the game's window;
