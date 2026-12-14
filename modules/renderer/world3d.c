@@ -26,6 +26,15 @@ typedef void (APIENTRY *PFN_ActiveTex)(GLenum);
 typedef void (APIENTRY *PFN_MultiTC2f)(GLenum, GLfloat, GLfloat);
 static PFN_ActiveTex glActiveTex;
 static PFN_MultiTC2f glMultiTC2f;
+static PFN_ActiveTex glClientActiveTex;
+typedef void (APIENTRY *PFN_GenBuffers)(GLsizei, GLuint *);
+typedef void (APIENTRY *PFN_BindBuffer)(GLenum, GLuint);
+typedef void (APIENTRY *PFN_BufferData)(GLenum, ptrdiff_t, const void *, GLenum);
+static PFN_GenBuffers glGenBuffers_, glDeleteBuffers_;
+static PFN_BindBuffer glBindBuffer_;
+static PFN_BufferData glBufferData_;
+#define GL_ARRAY_BUFFER_ 0x8892
+#define GL_STATIC_DRAW_ 0x88E4
 static int g_horPlus;
 static uint8_t *g_rs;          /* engine RenderStruct */
 static int g_invertRot;
@@ -41,6 +50,13 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, 
     g_rs = rs; g_log = log; g_invertRot = invert_rotation; g_horPlus = hor_plus;
     glActiveTex = (PFN_ActiveTex)(void *)wglGetProcAddress("glActiveTexture");
     glMultiTC2f = (PFN_MultiTC2f)(void *)wglGetProcAddress("glMultiTexCoord2f");
+    glClientActiveTex = (PFN_ActiveTex)(void *)wglGetProcAddress("glClientActiveTexture");
+    glGenBuffers_ = (PFN_GenBuffers)(void *)wglGetProcAddress("glGenBuffers");
+    glDeleteBuffers_ = (PFN_GenBuffers)(void *)wglGetProcAddress("glDeleteBuffers");
+    glBindBuffer_ = (PFN_BindBuffer)(void *)wglGetProcAddress("glBindBuffer");
+    glBufferData_ = (PFN_BufferData)(void *)wglGetProcAddress("glBufferData");
+    if (!glGenBuffers_ || !glDeleteBuffers_ || !glBindBuffer_ || !glBufferData_) glGenBuffers_ = NULL;
+    g_log("GL vertex arrays: %s, buffers: %s", glClientActiveTex ? "yes" : "no", glGenBuffers_ ? "yes" : "no");
     g_log("GL multitexture: %s", glActiveTex && glMultiTC2f ? "yes" : "NO (lightmaps off)");
 }
 
@@ -127,7 +143,10 @@ void w3d_unbind_texture(void *shared)
 #define LM_MAXPAGES 64
 #define MAX_BSPS 1024
 typedef struct { uint16_t page, x, y, w, h; } LmSlot;
-typedef struct { const uint8_t *bsp; uint32_t npoly; LmSlot *slots; } BspLm;
+typedef struct { float x, y, z, u, v, lu, lv; uint8_t c[4]; } Vtx;          /* 32 bytes */
+typedef struct { void *shared; int lm; int first, count, polys; } Batch;
+typedef struct { int built; GLuint vbo; Vtx *mem; Batch *b; int nb; } Mesh;
+typedef struct { const uint8_t *bsp; uint32_t npoly; LmSlot *slots; Mesh mesh; } BspLm;
 
 static struct {
     const uint8_t *world;
@@ -141,7 +160,12 @@ static struct {
 static void lm_free(void)
 {
     if (g_lm.npages) glDeleteTextures(g_lm.npages, g_lm.pages);
-    for (int i = 0; i < g_lm.nbsps; i++) free(g_lm.bsps[i].slots);
+    for (int i = 0; i < g_lm.nbsps; i++) {
+        Mesh *m = &g_lm.bsps[i].mesh;
+        if (m->vbo && glDeleteBuffers_) glDeleteBuffers_(1, &m->vbo);
+        free(m->mem); free(m->b);
+        free(g_lm.bsps[i].slots);
+    }
     memset(&g_lm, 0, sizeof g_lm);
 }
 
@@ -190,7 +214,7 @@ static int lm_add(const uint8_t *d, LmSlot *out)
 }
 
 /* Lightmap slots for one BSP, built the first time it is drawn. */
-static LmSlot *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **polys, uint32_t npoly)
+static BspLm *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **polys, uint32_t npoly)
 {
     if (!glActiveTex) return NULL;
     if (g_lm.world != world) {
@@ -200,7 +224,7 @@ static LmSlot *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **po
         if (!(g_lm.grid > 1.0f && g_lm.grid < 256.0f)) g_lm.grid = 20.0f;
     }
     for (int i = 0; i < g_lm.nbsps; i++)
-        if (g_lm.bsps[i].bsp == bsp && g_lm.bsps[i].npoly == npoly) return g_lm.bsps[i].slots;
+        if (g_lm.bsps[i].bsp == bsp && g_lm.bsps[i].npoly == npoly) return &g_lm.bsps[i];
     if (g_lm.nbsps >= MAX_BSPS) return NULL;
     LmSlot *slots = calloc(npoly, sizeof(LmSlot));
     if (!slots) return NULL;
@@ -212,10 +236,11 @@ static LmSlot *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **po
         if (!lm_add(d, &slots[i])) break;
     }
     BspLm *b = &g_lm.bsps[g_lm.nbsps++];
+    memset(b, 0, sizeof *b);
     b->bsp = bsp; b->npoly = npoly; b->slots = slots;
     if (g_lm.nbsps == 1 || (g_lm.nbsps % 50) == 0)
         g_log("lightmaps: %d BSPs, %u lightmaps, %d atlas page(s), grid %.1f", g_lm.nbsps, g_lm.lightmaps, g_lm.npages, g_lm.grid);
-    return slots;
+    return b;
 }
 
 /* ------------------------------------------------------------ camera */
@@ -276,14 +301,183 @@ static void set_camera(const uint8_t *desc, float aspect)
 static int g_saturate;
 int g_door_xform = 1;   /* [Debug] DoorTransform */
 
+static void set_lightmap_env(void)
+{
+    glActiveTex(GL_TEXTURE1_);
+    if (g_saturate) {        /* the original's "Saturate" console variable: lightmap x2 */
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, 0x8570);      /* GL_COMBINE */
+        glTexEnvi(GL_TEXTURE_ENV, 0x8571, GL_MODULATE);             /* COMBINE_RGB */
+        glTexEnvi(GL_TEXTURE_ENV, 0x8580, GL_TEXTURE);              /* SOURCE0_RGB */
+        glTexEnvi(GL_TEXTURE_ENV, 0x8581, 0x8578);                  /* SOURCE1_RGB = PREVIOUS */
+        glTexEnvf(GL_TEXTURE_ENV, 0x8573, 2.0f);                    /* RGB_SCALE */
+    } else {
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    }
+    glActiveTex(GL_TEXTURE0_);
+}
+
+/* ---- fast path: each BSP is turned once into triangles grouped by texture and
+   lightmap page, kept in a vertex buffer, and drawn with one call per group. */
+typedef struct { uintptr_t shared; int lm; uint32_t idx; } PolyKey;
+static int cmp_key(const void *a, const void *b)
+{
+    const PolyKey *x = a, *y = b;
+    if (x->shared != y->shared) return x->shared < y->shared ? -1 : 1;
+    if (x->lm != y->lm) return x->lm < y->lm ? -1 : 1;
+    return x->idx < y->idx ? -1 : (x->idx > y->idx);
+}
+
+static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
+{
+    Mesh *m = &bl->mesh;
+    m->built = 1;
+    PolyKey *keys = malloc(sizeof(PolyKey) * npoly);
+    if (!keys) return;
+    uint32_t nk = 0; size_t ntri = 0;
+    for (uint32_t i = 0; i < npoly; i++) {
+        uint8_t *p = polys[i];
+        if (!p) continue;
+        uint8_t *surf = *(uint8_t **)(p + 0x14);
+        uint32_t sflags = surf ? *(uint32_t *)(surf + 0x4c) : 0;
+        if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
+        unsigned nv = *(uint16_t *)(p + 0x44);
+        if (nv < 3 || nv > 256) continue;
+        const LmSlot *ls = use_lm ? &bl->slots[i] : NULL;
+        keys[nk].shared = (uintptr_t)(surf ? *(void **)(surf + 0x44) : NULL);
+        keys[nk].lm = (ls && ls->w && !(sflags & 0x20)) ? ls->page : -1;   /* 0x20 = full bright */
+        keys[nk].idx = i;
+        nk++; ntri += nv - 2;
+    }
+    qsort(keys, nk, sizeof *keys, cmp_key);
+    Vtx *vb = malloc(sizeof(Vtx) * ntri * 3 + 1);
+    Batch *bt = malloc(sizeof(Batch) * (nk + 1));
+    if (!vb || !bt) { free(vb); free(bt); free(keys); return; }
+    int nb = 0; size_t nvtx = 0;
+    float ig = 1.0f / g_lm.grid, ip = 1.0f / LM_PAGE;
+    for (uint32_t k = 0; k < nk; k++) {
+        if (!nb || bt[nb - 1].shared != (void *)keys[k].shared || bt[nb - 1].lm != keys[k].lm) {
+            bt[nb].shared = (void *)keys[k].shared; bt[nb].lm = keys[k].lm;
+            bt[nb].first = (int)nvtx; bt[nb].count = 0; bt[nb].polys = 0;
+            nb++;
+        }
+        uint8_t *p = polys[keys[k].idx];
+        uint8_t *surf = *(uint8_t **)(p + 0x14);
+        unsigned nv = *(uint16_t *)(p + 0x44);
+        const LmSlot *ls = &bl->slots[keys[k].idx];
+        int lit = keys[k].lm >= 0;
+        const float *org = (const float *)(p + 0x24);
+        const float *ax = surf ? (const float *)(surf + 0x24) : NULL, *ay = surf ? (const float *)(surf + 0x30) : NULL;
+        Vtx pv[256];
+        const uint8_t *v = p + 0x48;
+        for (unsigned j = 0; j < nv; j++, v += 24) {
+            const float *pt = *(const float **)v;
+            const float *uv = (const float *)(v + 4);
+            Vtx *o = &pv[j];
+            o->x = pt[0]; o->y = pt[1]; o->z = pt[2];
+            o->u = uv[0]; o->v = uv[1];          /* texels; scaled by the texture matrix */
+            o->lu = o->lv = 0;
+            if (lit && ax && ay) {
+                float dx = pt[0] - org[0], dy = pt[1] - org[1], dz = pt[2] - org[2];
+                o->lu = (ls->x + (dx * ax[0] + dy * ax[1] + dz * ax[2]) * ig + 0.5f) * ip;
+                o->lv = (ls->y + (dx * ay[0] + dy * ay[1] + dz * ay[2]) * ig + 0.5f) * ip;
+                o->c[0] = o->c[1] = o->c[2] = 255;
+            } else {
+                const uint8_t *c = v + 20;
+                o->c[0] = c[0]; o->c[1] = c[1]; o->c[2] = c[2];
+            }
+            o->c[3] = 255;
+        }
+        for (unsigned j = 1; j + 1 < nv; j++) {
+            vb[nvtx++] = pv[0]; vb[nvtx++] = pv[j]; vb[nvtx++] = pv[j + 1];
+        }
+        bt[nb - 1].count = (int)nvtx - bt[nb - 1].first;
+        bt[nb - 1].polys++;
+    }
+    free(keys);
+    m->b = bt; m->nb = nb;
+    if (glGenBuffers_ && nvtx) {
+        glGenBuffers_(1, &m->vbo);
+        glBindBuffer_(GL_ARRAY_BUFFER_, m->vbo);
+        glBufferData_(GL_ARRAY_BUFFER_, (ptrdiff_t)(sizeof(Vtx) * nvtx), vb, GL_STATIC_DRAW_);
+        glBindBuffer_(GL_ARRAY_BUFFER_, 0);
+        free(vb);
+    } else {
+        m->mem = vb;
+    }
+}
+
+static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
+{
+    const uint8_t *base = NULL;
+    if (m->vbo) glBindBuffer_(GL_ARRAY_BUFFER_, m->vbo);
+    else base = (const uint8_t *)m->mem;
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, sizeof(Vtx), base + 0);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vtx), base + 28);
+    glClientActiveTex(GL_TEXTURE0_);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), base + 12);
+    glClientActiveTex(GL_TEXTURE1_);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), base + 20);
+    glClientActiveTex(GL_TEXTURE0_);
+
+    glMatrixMode(GL_TEXTURE);
+    GLuint bound = (GLuint)-1; int lm_bound = -2;
+    for (int i = 0; i < m->nb; i++) {
+        const Batch *b = &m->b[i];
+        Tex *t = b->shared ? *(Tex **)((uint8_t *)b->shared + 0x10) : NULL;
+        GLuint id = t ? t->id : 0;
+        if (id != bound) {
+            if (id) {
+                glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
+                glLoadIdentity(); glScalef(1.0f / t->w, 1.0f / t->h, 1.0f);
+            } else glDisable(GL_TEXTURE_2D);
+            bound = id;
+        }
+        if (b->lm != lm_bound) {
+            glActiveTex(GL_TEXTURE1_);
+            if (b->lm >= 0) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, g_lm.pages[b->lm]); }
+            else glDisable(GL_TEXTURE_2D);
+            glActiveTex(GL_TEXTURE0_);
+            lm_bound = b->lm;
+        }
+        glDrawArrays(GL_TRIANGLES, b->first, b->count);
+        *drawn += b->polys;
+        if (b->lm >= 0) *lit += b->polys;
+    }
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+
+    glClientActiveTex(GL_TEXTURE1_);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glClientActiveTex(GL_TEXTURE0_);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    if (m->vbo) glBindBuffer_(GL_ARRAY_BUFFER_, 0);
+    glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
+    glColor4f(1, 1, 1, 1);
+}
+
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
     uint8_t **polys = *(uint8_t ***)(bsp + 0x4c);
     if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return;
-    LmSlot *slots = lm_for_bsp(world, bsp, polys, npoly);
+    BspLm *bl = lm_for_bsp(world, bsp, polys, npoly);
+    LmSlot *slots = bl ? bl->slots : NULL;
     int use_lm = glActiveTex && glMultiTC2f && slots && g_lm.npages > 0;
+    if (bl && glClientActiveTex && use_lm) {
+        if (!bl->mesh.built) build_mesh(bl, polys, npoly, use_lm);
+        if (bl->mesh.b) {
+            set_lightmap_env();
+            draw_mesh(&bl->mesh, drawn, lit);
+            return;
+        }
+    }
     if (use_lm) {
         glActiveTex(GL_TEXTURE1_);
         if (g_saturate) {        /* the original's "Saturate" console variable: lightmap x2 */

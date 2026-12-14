@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 9 (moving doors)"
+#define REN_VERSION "Ringmaster renderer test 10 (speed, focus)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -292,6 +292,104 @@ static void save_screenshot(int w, int h)
 
 static uint32_t *g_overlay;     /* RGBA copy of the 2D screen; KEY565 -> transparent */
 
+/* ------------------------------------------------------------ timing */
+static LARGE_INTEGER g_qpf;
+static double now_ms(void)
+{
+    LARGE_INTEGER t;
+    if (!g_qpf.QuadPart) QueryPerformanceFrequency(&g_qpf);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart * 1000.0 / (double)g_qpf.QuadPart;
+}
+static struct { double start, last, t3d, t2d, tswap, worst; int frames; } g_perf;
+static void perf_frame_done(void)
+{
+    double t = now_ms();
+    if (g_perf.last > 0) { double d = t - g_perf.last; if (d > g_perf.worst) g_perf.worst = d; }
+    g_perf.last = t;
+    if (!g_perf.start) g_perf.start = t;
+    g_perf.frames++;
+    if (t - g_perf.start >= 5000.0) {
+        int n = g_perf.frames;
+        logf_("perf: %.1f fps, frame %.2f ms (worst %.1f): 3D %.2f ms, 2D convert+upload %.2f ms, swap %.2f ms",
+              n * 1000.0 / (t - g_perf.start), (t - g_perf.start) / n, g_perf.worst,
+              g_perf.t3d / n, g_perf.t2d / n, g_perf.tswap / n);
+        memset(&g_perf, 0, sizeof g_perf);
+        g_perf.last = t;
+    }
+}
+
+/* ------------------------------------------------------------ window behaviour */
+static WNDPROC g_prevProc;
+static int g_vsync = 1;
+
+static void clip_to_window(int on)
+{
+    if (!on || g_windowed) { ClipCursor(NULL); return; }
+    RECT r; GetWindowRect(g_hwnd, &r);
+    ClipCursor(&r);
+}
+
+static LRESULT CALLBACK ring_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT) { SetCursor(NULL); return TRUE; }
+        break;
+    case WM_ACTIVATEAPP:
+        if (wp) SetCursor(NULL);
+        clip_to_window(wp != 0);
+        break;
+    }
+    return CallWindowProcA(g_prevProc, h, msg, wp, lp);
+}
+
+static void hook_window(void)
+{
+    WNDPROC cur = (WNDPROC)GetWindowLongPtrA(g_hwnd, GWLP_WNDPROC);
+    if (cur == ring_wndproc) return;
+    g_prevProc = cur;
+    SetWindowLongPtrA(g_hwnd, GWLP_WNDPROC, (LONG_PTR)ring_wndproc);
+}
+
+static void unhook_window(void)
+{
+    ClipCursor(NULL);
+    if (g_hwnd && g_prevProc && (WNDPROC)GetWindowLongPtrA(g_hwnd, GWLP_WNDPROC) == ring_wndproc)
+        SetWindowLongPtrA(g_hwnd, GWLP_WNDPROC, (LONG_PTR)g_prevProc);
+    g_prevProc = NULL;
+}
+
+/* Windows often refuses to hand focus to a newly started game window; borrow the
+   current foreground thread's input state for a moment so it is allowed. */
+static void bring_to_front(void)
+{
+    HWND fg = GetForegroundWindow();
+    if (fg == g_hwnd) return;
+    DWORD me = GetCurrentThreadId();
+    DWORD other = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
+    if (other && other != me) AttachThreadInput(other, me, TRUE);
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    BringWindowToTop(g_hwnd);
+    SetForegroundWindow(g_hwnd);
+    SetActiveWindow(g_hwnd);
+    SetFocus(g_hwnd);
+    if (other && other != me) AttachThreadInput(other, me, FALSE);
+    logf_("window: brought to front (%s)", GetForegroundWindow() == g_hwnd ? "ok" : "Windows refused");
+}
+
+static void apply_vsync(void)
+{
+    typedef BOOL (WINAPI *PFN_Swap)(int);
+    PFN_Swap sw = (PFN_Swap)(void *)wglGetProcAddress("wglSwapIntervalEXT");
+    if (g_vsync >= 0 && sw) sw(g_vsync);
+    logf_("vsync: %s", g_vsync < 0 ? "driver default" : (sw ? (g_vsync ? "on" : "off") : "not supported"));
+}
+
+static uint32_t g_lut565[65536];
+static int g_lutReady;
+
 static void present(void)
 {
     if (!g_glrc || !g_screen) return;
@@ -304,13 +402,17 @@ static void present(void)
         g_overlay = malloc((size_t)g_w * g_h * 4);
     }
     if (!g_overlay) return;
-    for (int i = 0, n = g_w * g_h; i < n; i++) {
-        uint32_t p = g_screen[i];
-        if (p == KEY565) { g_overlay[i] = 0; continue; }
-        uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
-        r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
-        g_overlay[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
+    double t0 = now_ms();
+    if (!g_lutReady) {
+        for (uint32_t p = 0; p < 65536; p++) {
+            uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+            r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
+            g_lut565[p] = r | (g << 8) | (b << 16) | 0xFF000000u;
+        }
+        g_lut565[KEY565] = 0;
+        g_lutReady = 1;
     }
+    for (int i = 0, n = g_w * g_h; i < n; i++) g_overlay[i] = g_lut565[g_screen[i]];
 
     glBindTexture(GL_TEXTURE_2D, g_tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -347,7 +449,11 @@ static void present(void)
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
+    double t1 = now_ms();
     SwapBuffers(g_hdc);
+    double t2 = now_ms();
+    g_perf.t2d += t1 - t0; g_perf.tswap += t2 - t1;
+    perf_frame_done();
 
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
     glViewport(0, 0, ww, wh);
@@ -379,6 +485,9 @@ static int __cdecl r_Init(RenderInit *in)
     /* No Windows cursor over the game window (DirectDraw fullscreen used to hide it). */
     SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, 0);
     SetCursor(NULL);
+    hook_window();
+    bring_to_front();
+    clip_to_window(GetForegroundWindow() == g_hwnd);
     if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
     {
         char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
@@ -387,6 +496,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
         extern int g_door_xform;
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
+        g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
+        apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
         logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d DoorTransform=%d", hp, inv, g_snapshotOn, g_door_xform);
     }
@@ -401,6 +512,7 @@ static int __cdecl r_Init(RenderInit *in)
 static void __cdecl r_Term(void)
 {
     CALL_LOG("Term", "");
+    unhook_window();
     gl_teardown();
     fakedd_set_screen(NULL, 0, 0);
     free(g_screen); g_screen = NULL;
@@ -454,7 +566,9 @@ static int __cdecl r_RenderScene(void *desc)
     if (dumped_descs < 1) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
     if (g_glrc && g_screen) {
         RECT cr; GetClientRect(g_hwnd, &cr);
+        double t0 = now_ms();
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
+        g_perf.t3d += now_ms() - t0;
     }
     if (g_snapshotOn && g_scenesSinceContext == 300 && !g_dumped) {
         hexdump("SceneDesc at snapshot", desc, 0x120);
