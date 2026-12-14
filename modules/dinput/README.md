@@ -19,3 +19,14 @@ Settings are in `dinput_proxy.ini`; see the comments there. Background: `docs/fi
 | `test/` | Unit tests, run natively with `make test` |
 
 Planned next: logging off by default, controller support (XInput or SDL3) presented as one joystick, fixed English key names.
+
+## Screen fix (v5)
+
+On PCs where the game gets a 32-bit screen, the 1.13 renderer still tells the
+engine the screen is 16-bit, so menu backgrounds and videos come out as rainbow
+noise squashed into the left half of the screen. `screenfix.c` catches the
+engine's lookup of `RenderDLLSetup` in `d3d.ren` (US 1.13 only, checked by its
+build stamp), then wraps the renderer's LockScreen/UnlockScreen: the engine
+draws into a 16-bit scratch buffer, which is converted to the real 32-bit screen
+on unlock. On a 16-bit screen nothing changes. Setting: `[Screen]
+Fix32BitScreen` in `dinput_proxy.ini`. Details in `docs/findings.md`.
