@@ -170,7 +170,8 @@ typedef HRESULT (WINAPI *PFN_GetDesc)(void *s, void *desc);
 typedef HRESULT (WINAPI *PFN_GetColorKey)(void *s, DWORD flags, DWORD key[2]);
 
 static PFN_Blt g_realBlt;
-static unsigned g_softBlts, g_bltFails;
+static unsigned g_softBlts, g_bltFails, g_bltSeen;
+#define BLT_LOG_N 40
 
 #define VT(obj, off) (((void **)*(void **)(obj))[(off) / 4])
 
@@ -193,18 +194,39 @@ static int is_565(const PixFmt *pf)
            pf->dwGBitMask == 0x07E0 && pf->dwBBitMask == 0x001F;
 }
 
+static void blt_note(const char *what, void *dst, void *src, DWORD flags)
+{
+    if (g_bltSeen > BLT_LOG_N) return;
+    SurfDesc a, b;
+    int ha = src && surf_desc(src, &a), hb = dst && surf_desc(dst, &b);
+    logf_("screenfix: Blt #%u flags %08lx src %p %s%lux%lu %lu-bit R%08lx | dst %p %s%lux%lu %lu-bit -> %s",
+          g_bltSeen, (unsigned long)flags,
+          src, ha ? "" : "(no desc) ", ha ? (unsigned long)SD_WIDTH(&a) : 0UL, ha ? (unsigned long)SD_HEIGHT(&a) : 0UL,
+          ha ? (unsigned long)SD_PF(&a)->dwRGBBitCount : 0UL, ha ? (unsigned long)SD_PF(&a)->dwRBitMask : 0UL,
+          dst, hb ? "" : "(no desc) ", hb ? (unsigned long)SD_WIDTH(&b) : 0UL, hb ? (unsigned long)SD_HEIGHT(&b) : 0UL,
+          hb ? (unsigned long)SD_PF(&b)->dwRGBBitCount : 0UL, what);
+}
+
 static HRESULT WINAPI my_Blt(void *dst, RECT *dr, void *src, RECT *sr, DWORD flags, void *fx)
 {
+    g_bltSeen++;
     /* Only plain or source-colour-keyed copies (plus DDBLT_WAIT/ASYNC) */
     const DWORD handled = 0x8000 /* KEYSRC */ | 0x1000000 /* WAIT */ | 0x200 /* ASYNC */;
-    if (!src || !dst || (flags & ~handled)) return g_realBlt(dst, dr, src, sr, flags, fx);
+    if (!src || !dst || (flags & ~handled)) {
+        blt_note("not a plain copy: DirectDraw", dst, src, flags);
+        return g_realBlt(dst, dr, src, sr, flags, fx);
+    }
 
     SurfDesc sd, dd;
     pix32_layout lay;
     if (!surf_desc(src, &sd) || !surf_desc(dst, &dd) || !is_565(SD_PF(&sd)) ||
         SD_PF(&dd)->dwRGBBitCount != 32 ||
-        !pix32_layout_from_masks(SD_PF(&dd)->dwRBitMask, SD_PF(&dd)->dwGBitMask, SD_PF(&dd)->dwBBitMask, &lay))
-        return g_realBlt(dst, dr, src, sr, flags, fx);
+        !pix32_layout_from_masks(SD_PF(&dd)->dwRBitMask, SD_PF(&dd)->dwGBitMask, SD_PF(&dd)->dwBBitMask, &lay)) {
+        blt_note("formats need no conversion: DirectDraw", dst, src, flags);
+        HRESULT r = g_realBlt(dst, dr, src, sr, flags, fx);
+        if (g_bltSeen <= BLT_LOG_N && FAILED(r)) logf_("screenfix:   ...DirectDraw Blt failed 0x%08lx", (unsigned long)r);
+        return r;
+    }
 
     RECT S = { 0, 0, (LONG)SD_WIDTH(&sd), (LONG)SD_HEIGHT(&sd) };
     RECT D = { 0, 0, (LONG)SD_WIDTH(&dd), (LONG)SD_HEIGHT(&dd) };
@@ -212,8 +234,10 @@ static HRESULT WINAPI my_Blt(void *dst, RECT *dr, void *src, RECT *sr, DWORD fla
     if (dr) D = *dr;
     /* Source must lie inside its surface; clip the destination to its surface. */
     if (S.left < 0 || S.top < 0 || S.right > (LONG)SD_WIDTH(&sd) || S.bottom > (LONG)SD_HEIGHT(&sd) ||
-        S.right <= S.left || S.bottom <= S.top || D.right <= D.left || D.bottom <= D.top)
+        S.right <= S.left || S.bottom <= S.top || D.right <= D.left || D.bottom <= D.top) {
+        blt_note("odd rectangles: DirectDraw", dst, src, flags);
         return g_realBlt(dst, dr, src, sr, flags, fx);
+    }
     RECT C = D;
     if (C.left < 0) C.left = 0;
     if (C.top < 0) C.top = 0;
@@ -245,12 +269,14 @@ static HRESULT WINAPI my_Blt(void *dst, RECT *dr, void *src, RECT *sr, DWORD fla
 
     ((PFN_Unlock)VT(dst, 0x80))(dst, &C);
     ((PFN_Unlock)VT(src, 0x80))(src, NULL);
+    blt_note("converted", dst, src, flags);
     if (++g_softBlts == 1 || g_softBlts % 2000 == 0)
         logf_("screenfix: %u 16-bit to 32-bit blits done (last %ldx%ld -> %ldx%ld%s)", g_softBlts,
               S.right - S.left, S.bottom - S.top, D.right - D.left, D.bottom - D.top, use_key ? ", colour keyed" : "");
     return 0;
 
 fail:
+    blt_note("lock failed: DirectDraw", dst, src, flags);
     if (g_bltFails++ < 10) logf_("screenfix: could not lock for a 16-to-32 blit (0x%08lx)", (unsigned long)hr);
     return g_realBlt(dst, dr, src, sr, flags, fx);
 }
@@ -270,6 +296,7 @@ static HRESULT WINAPI my_DDCreateSurface(void *dd, void *desc, void **out, void 
     uint8_t d[0x7c];
     memcpy(d, desc, sizeof d);
     *(DWORD *)(d + 4) |= 0x1000;                       /* DDSD_PIXELFORMAT */
+    *(DWORD *)(d + 0x68) |= 0x40;                      /* DDSCAPS_OFFSCREENPLAIN: needed with a format */
     PixFmt *pf = (PixFmt *)(d + 0x48);
     memset(pf, 0, sizeof *pf);
     pf->dwSize = sizeof *pf;
@@ -325,6 +352,24 @@ static int __cdecl my_Is555(void)
     return use;
 }
 
+/* Render table +0xd8: draw a 2D image onto the screen (diagnostics only). */
+typedef void (__cdecl *PFN_DrawToScreen)(void *params);
+static PFN_DrawToScreen g_realDraw;
+static unsigned g_drawSeen;
+static void __cdecl my_DrawToScreen(void *params)
+{
+    if (g_drawSeen++ < 20 && params) {
+        uint8_t *obj = *(uint8_t **)params;
+        void *dds = obj ? *(void **)obj : NULL;
+        void *bb = *(void **)(g_renBase + REN113_BACKBUFFER);
+        logf_("screenfix: draw-to-screen #%u image %p texture %p flags %08lx; image vtable %p, screen vtable %p, inScene %lu",
+              g_drawSeen, (void *)obj, obj ? *(void **)(obj + 0x84) : NULL, (unsigned long)((DWORD *)params)[1],
+              dds ? *(void **)dds : NULL, bb ? *(void **)bb : NULL,
+              (unsigned long)*(DWORD *)(g_renBase + 0x167240));
+    }
+    g_realDraw(params);
+}
+
 static void *__cdecl my_RenderDLLSetup(void *tab)
 {
     void *ret = g_realSetup(tab);
@@ -335,6 +380,11 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
         g_realUnlock = (PFN_UnlockScreen)*slot_u;
         *slot_l = (void *)my_LockScreen;
         *slot_u = (void *)my_UnlockScreen;
+    }
+    void **slot_d = (void **)((uint8_t *)tab + 0xd8);
+    if (*slot_d != (void *)my_DrawToScreen) {
+        g_realDraw = (PFN_DrawToScreen)*slot_d;
+        *slot_d = (void *)my_DrawToScreen;
     }
     void **slot_f = (void **)((uint8_t *)tab + RTAB_IS555);
     if (*slot_f != (void *)my_Is555) {

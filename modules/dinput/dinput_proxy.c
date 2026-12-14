@@ -329,7 +329,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         if (g_drainLogMax < 0) g_drainLogMax = 0;
         if (GetPrivateProfileIntA("Proxy", "Log", 1, ini)) g_log = fopen(logp, "w");
         char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
-        logf_("kpc_dinput proxy v8 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
+        logf_("kpc_dinput proxy v9 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
               exe, g_mode, g_coalesce, g_mouseRaw, g_drainLogMax);
         if (GetPrivateProfileIntA("Screen", "Fix32BitScreen", 1, ini)) screenfix_install((int)GetPrivateProfileIntA("Screen", "Force16BitLayout", 0, ini));
         else logf_("screenfix: off (Fix32BitScreen=0)");
