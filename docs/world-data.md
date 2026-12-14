@@ -190,3 +190,13 @@ are posed.
 
 SceneDesc `+0xa0` / `+0xa4` is a list of extra objects (3 world models with flags 0x1001 in the
 intro scene: probably the sky). `+0xe0` / `+0xe4` is the object list used by draw mode 2.
+
+Test 13 feedback and the F11 snapshot (white triangle):
+- The white triangle is `MODELS\DEFAULT.ABC`, the default model on invisible game objects. Its
+  object colour at `+56` is 0x00000000. The colour's top byte (`+59`) is alpha; 0 means don't
+  draw. Ordinary objects have 0xff000000. Sprites show varying alpha (fading).
+- Drums, mic stand and the fortune teller's table use textures with 4-bit alpha masks
+  (texture flag 2). Alpha-testing them cut out pieces. On models the mask most likely marks
+  the environment-mapped (shiny) areas, so models now ignore it.
+- In a level, draw mode 2 also appears (object list of 5, extra list 5) after the world;
+  this is probably the first-person weapon.

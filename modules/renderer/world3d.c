@@ -605,6 +605,10 @@ static float g_model_light = 0.8f;
 static int draw_model(const uint8_t *o, unsigned *tris)
 {
     static float pos[MDL_MAXVERTS][3];
+    /* object colour +56: r, g, b, a bytes. a = 0 hides the object (e.g. MODELS\DEFAULT.ABC on
+       invisible game objects, which showed as a white triangle); 1-254 is see-through. */
+    unsigned alpha = o[59];
+    if (alpha == 0) return 0;
     const uint8_t *md = *(const uint8_t **)(o + 352);
     if (!md || !ok_ptr(md, 0x104)) return 0;
     /* all vertices, not just the full-detail count at +0xa0: some models' faces use the rest */
@@ -738,7 +742,16 @@ static int draw_model(const uint8_t *o, unsigned *tris)
                      W.m[2], W.m[6], W.m[10], 0, W.m[3], W.m[7], W.m[11], 1 };
     glPushMatrix();
     glMultMatrixf(gm);
-    glColor4f(g_model_light, g_model_light, g_model_light, 1);
+    /* Model textures' alpha masks mark the shiny (environment-mapped) parts, not holes:
+       alpha-testing them cut pieces out of the drums, mic stand and tables. */
+    GLboolean at = glIsEnabled(GL_ALPHA_TEST);
+    glDisable(GL_ALPHA_TEST);
+    if (alpha < 255) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+    }
+    glColor4f(g_model_light, g_model_light, g_model_light, alpha / 255.0f);
     glBegin(GL_TRIANGLES);
     for (uint32_t f = 0; f < nf; f++) {
         const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
@@ -750,6 +763,8 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         }
     }
     glEnd();
+    if (alpha < 255) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
+    if (at) glEnable(GL_ALPHA_TEST);
     glPopMatrix();
     glColor4f(1, 1, 1, 1);
     *tris += nf;
