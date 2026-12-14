@@ -21,6 +21,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include "blit16.h"
+#include "fakedd.h"
 
 #ifndef GL_UNSIGNED_SHORT_5_6_5
 #define GL_UNSIGNED_SHORT_5_6_5 0x8363
@@ -29,7 +30,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 2"
+#define REN_VERSION "Ringmaster renderer test 3"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -251,6 +252,7 @@ static int __cdecl r_Init(RenderInit *in)
     free(g_screen);
     g_screen = calloc((size_t)g_w * g_h, 2);
     if (!g_screen) return 10;
+    fakedd_set_screen(g_screen, g_w, g_h);
     *(int *)(g_rs + RS_SCREENW) = g_w;
     *(int *)(g_rs + RS_SCREENH) = g_h;
 
@@ -267,6 +269,7 @@ static void __cdecl r_Term(void)
 {
     CALL_LOG("Term", "");
     gl_teardown();
+    fakedd_set_screen(NULL, 0, 0);
     free(g_screen); g_screen = NULL;
 }
 
@@ -306,10 +309,14 @@ static void __cdecl r_RenderCommand(int argc, const char **argv)
     CALL_LOG("RenderCommand", "argc %d first '%s'", argc, argc > 0 && argv && argv[0] ? argv[0] : "");
 }
 
+/* The video player asks for DirectDraw objects; it gets our stand-ins. */
 static void *__cdecl r_GetHook(const char *name)
 {
-    CALL_LOG("GetHook", "'%s' -> NULL", name ? name : "(null)");
-    return NULL;
+    void *r = NULL;
+    if (name && strcmp(name, "LPDIRECTDRAW") == 0) r = fakedd_ddraw();
+    else if (name && strcmp(name, "BACKBUFFER") == 0) r = fakedd_backbuffer();
+    CALL_LOG("GetHook", "'%s' -> %p", name ? name : "(null)", r);
+    return r;
 }
 
 static void __cdecl r_SwapBuffers(void)
@@ -480,6 +487,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         strncat(p, "ringmaster_ren.log", MAX_PATH - strlen(p) - 1);
         g_log = fopen(p, "w");
         logf_("%s loaded", REN_VERSION);
+        fakedd_init(logf_);
     } else if (reason == DLL_PROCESS_DETACH) {
         logf_("unloading");
         if (g_log) fclose(g_log);

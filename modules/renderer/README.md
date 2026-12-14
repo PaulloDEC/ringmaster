@@ -4,7 +4,7 @@ Ringmaster's own renderer DLL, so the game never touches DirectDraw/Direct3D 6-7
 (which behave differently on every PC; see `docs/findings.md`). The engine/renderer
 contract is mapped in `docs/renderer-interface.md`.
 
-## Status: test build 1
+## Status: test build 3
 
 A research build to check, on real PCs:
 1. that an OpenGL context can be created on the game's window;
@@ -13,7 +13,7 @@ A research build to check, on real PCs:
 
 2D works in software at 16-bit RGB565 (the engine's own format) and is shown with
 OpenGL, scaled to the screen with the aspect ratio kept. 3D is stubbed (black),
-and the video hooks return NULL so the engine skips the videos.
+and the video hooks return small stand-in DirectDraw objects (`fakedd.c`) so the engine's Smacker player can draw videos.
 
 ## Building
 
