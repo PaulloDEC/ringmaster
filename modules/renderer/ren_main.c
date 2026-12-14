@@ -15,7 +15,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <GL/gl.h>
-#include <dbghelp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +30,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 4 (3D research)"
+#define REN_VERSION "Ringmaster renderer test 5 (3D research)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -64,7 +63,11 @@ static void hexdump(const char *what, const void *p, size_t n)
     fflush(g_log);
 }
 
-/* One memory snapshot per run, a little way into the first level, for offline study. */
+/* One memory snapshot per run, a little way into the first level, for offline study.
+   Format (all little-endian): "RMSNAP01", then records of
+   { uint32 base, uint32 size, uint32 type, uint32 protect, size bytes of data },
+   ending with a record of size 0. Only committed, readable+writable private
+   and image memory is saved (no mapped files, nothing over 64 MB). */
 static int g_dumped, g_scenesSinceContext;
 static void write_snapshot(const char *why)
 {
@@ -72,16 +75,31 @@ static void write_snapshot(const char *why)
     g_dumped = 1;
     char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
     char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
-    strncat(p, "ringmaster_snapshot.dmp", MAX_PATH - strlen(p) - 1);
-    HANDLE f = CreateFileA(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE) { logf_("snapshot: cannot create %s (%lu)", p, GetLastError()); return; }
-    BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
-                                (MINIDUMP_TYPE)(MiniDumpWithDataSegs | MiniDumpWithPrivateReadWriteMemory |
-                                                MiniDumpWithIndirectlyReferencedMemory),
-                                NULL, NULL, NULL);
-    DWORD size = GetFileSize(f, NULL);
-    CloseHandle(f);
-    logf_("snapshot (%s): %s, %lu bytes, %s", why, ok ? "written" : "FAILED", (unsigned long)size, p);
+    strncat(p, "ringmaster_snapshot.bin", MAX_PATH - strlen(p) - 1);
+    FILE *f = fopen(p, "wb");
+    if (!f) { logf_("snapshot: cannot create %s", p); return; }
+    fwrite("RMSNAP01", 1, 8, f);
+    uint8_t *a = NULL;
+    unsigned regions = 0; unsigned long long total = 0;
+    MEMORY_BASIC_INFORMATION mi;
+    while ((uintptr_t)a < 0x7fff0000u && VirtualQuery(a, &mi, sizeof mi) == sizeof mi) {
+        uint8_t *next = (uint8_t *)mi.BaseAddress + mi.RegionSize;
+        DWORD pr = mi.Protect & 0xff;
+        int rw = pr == PAGE_READWRITE || pr == PAGE_WRITECOPY || pr == PAGE_EXECUTE_READWRITE || pr == PAGE_EXECUTE_WRITECOPY;
+        if (mi.State == MEM_COMMIT && rw && !(mi.Protect & PAGE_GUARD) && mi.Type != MEM_MAPPED &&
+            mi.RegionSize <= (64u << 20) && total < (1200ull << 20)) {
+            uint32_t hdr[4] = { (uint32_t)(uintptr_t)mi.BaseAddress, (uint32_t)mi.RegionSize, mi.Type, mi.Protect };
+            fwrite(hdr, 4, 4, f);
+            fwrite(mi.BaseAddress, 1, mi.RegionSize, f);
+            regions++; total += mi.RegionSize;
+        }
+        if (next <= a) break;
+        a = next;
+    }
+    uint32_t end[4] = { 0, 0, 0, 0 };
+    fwrite(end, 4, 4, f);
+    fclose(f);
+    logf_("snapshot (%s): %u regions, %llu bytes, %s", why, regions, total, p);
 }
 
 /* Log the first few calls of each function, then a count every so often. */
@@ -431,12 +449,12 @@ static void __cdecl r_UnlockScreen(void) { }
 /* Log each new combination of flags and alpha once (research). */
 static void note_blit_kind(uint32_t flags, float a)
 {
-    static struct { uint32_t f; int a; } seen[32];
+    static uint32_t seen[32];
     static int n;
-    int ai = (int)(a * 1000.0f + 0.5f);
-    for (int i = 0; i < n; i++) if (seen[i].f == flags && seen[i].a == ai) return;
-    if (n < 32) { seen[n].f = flags; seen[n].a = ai; n++; }
-    logf_("BlitToScreen: new kind flags %u alpha %.3f", flags, a);
+    for (int i = 0; i < n; i++) if (seen[i] == flags) return;
+    if (n >= 32) return;
+    seen[n++] = flags;
+    logf_("BlitToScreen: first use of flags %u (alpha %.3f)", flags, a);
 }
 
 static void __cdecl r_BlitToScreen(BlitRequest *q)
