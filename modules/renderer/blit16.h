@@ -13,4 +13,11 @@ void fill16(uint16_t *dst, int pitch, int w, int h, int x1, int y1, int x2, int 
 void blit16(const uint16_t *src, int spitch, int sw, int sh, int sx1, int sy1, int sx2, int sy2,
             uint16_t *dst, int dpitch, int dw, int dh, int dx1, int dy1, int dx2, int dy2,
             int use_key, uint16_t key);
+/* Blend mode for blit16x: 0 = copy, 1 = alpha (src*a + dst*(1-a)), 2 = additive (dst + src*a). */
+enum { BLEND_COPY = 0, BLEND_ALPHA = 1, BLEND_ADD = 2 };
+
+/* As blit16, with blending; alpha 0..256 (256 = 1.0). */
+void blit16x(const uint16_t *src, int spitch, int sw, int sh, int sx1, int sy1, int sx2, int sy2,
+             uint16_t *dst, int dpitch, int dw, int dh, int dx1, int dy1, int dx2, int dy2,
+             int use_key, uint16_t key, int blend, int alpha);
 #endif

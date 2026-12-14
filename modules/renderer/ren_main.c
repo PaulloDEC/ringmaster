@@ -29,7 +29,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 1"
+#define REN_VERSION "Ringmaster renderer test 2"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -80,7 +80,11 @@ typedef struct {                    /* BlitToScreen request */
     uint16_t colour_key, pad;
     LTRect  *src;
     LTRect  *dst;
+    float    alpha;                 /* +0x14: 0..1 (the original draws textured images with it) */
 } BlitRequest;
+/* flags: 1 = colour key, 2 = (set on most draws; meaning unknown), 4 = additive.
+   The original renderer only applies alpha/additive to images it has turned
+   into textures; ours applies them in software to every image. */
 
 typedef struct {                    /* our 2D image */
     int w, h, pitch;                /* pitch in bytes */
@@ -251,6 +255,9 @@ static int __cdecl r_Init(RenderInit *in)
     *(int *)(g_rs + RS_SCREENH) = g_h;
 
     place_window();
+    /* No Windows cursor over the game window (DirectDraw fullscreen used to hide it). */
+    SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, 0);
+    SetCursor(NULL);
     if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
     in->mode.is_hardware = 1;
     return 0;
@@ -356,6 +363,17 @@ static int __cdecl r_LockScreen(int l, int t, int r, int b, void **ptr, long *pi
 }
 static void __cdecl r_UnlockScreen(void) { }
 
+/* Log each new combination of flags and alpha once (research). */
+static void note_blit_kind(uint32_t flags, float a)
+{
+    static struct { uint32_t f; int a; } seen[32];
+    static int n;
+    int ai = (int)(a * 1000.0f + 0.5f);
+    for (int i = 0; i < n; i++) if (seen[i].f == flags && seen[i].a == ai) return;
+    if (n < 32) { seen[n].f = flags; seen[n].a = ai; n++; }
+    logf_("BlitToScreen: new kind flags %u alpha %.3f", flags, a);
+}
+
 static void __cdecl r_BlitToScreen(BlitRequest *q)
 {
     CALL_LOG("BlitToScreen", "surf %p flags %u key %04x src %p dst %p", q ? q->surface : NULL,
@@ -365,9 +383,13 @@ static void __cdecl r_BlitToScreen(BlitRequest *q)
     LTRect sr = { 0, 0, s->w, s->h }, dr = { 0, 0, s->w, s->h };
     if (q->src) sr = *q->src;
     if (q->dst) dr = *q->dst;
-    blit16(s->px, s->pitch, s->w, s->h, sr.x1, sr.y1, sr.x2, sr.y2,
-           g_screen, g_w * 2, g_w, g_h, dr.x1, dr.y1, dr.x2, dr.y2,
-           (q->flags & 1) != 0, q->colour_key);
+    float a = q->alpha;
+    if (!(a >= 0.0f && a <= 1.0f)) a = 1.0f;           /* also catches NaN */
+    int blend = (q->flags & 4) ? BLEND_ADD : BLEND_ALPHA;
+    note_blit_kind(q->flags, a);
+    blit16x(s->px, s->pitch, s->w, s->h, sr.x1, sr.y1, sr.x2, sr.y2,
+            g_screen, g_w * 2, g_w, g_h, dr.x1, dr.y1, dr.x2, dr.y2,
+            (q->flags & 1) != 0, q->colour_key, blend, (int)(a * 256.0f + 0.5f));
 }
 
 static void __cdecl r_MakeScreenShot(const char *f) { CALL_LOG("MakeScreenShot", "'%s'", f ? f : ""); }

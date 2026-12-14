@@ -41,6 +41,26 @@ int main(void)
     fill16(dst, 16, 8, 8, -5, 6, 3, 99, 0xABCD);
     CHECK(dst[6 * 8] == 0xABCD && dst[7 * 8 + 2] == 0xABCD && dst[7 * 8 + 3] == 0 && dst[5 * 8] == 0);
 
+    /* blending */
+    {
+        uint16_t s1[1] = { 0xF800 }, d1[1];          /* pure red onto pure blue */
+        d1[0] = 0x001F;
+        blit16x(s1, 2, 1, 1, 0, 0, 1, 1, d1, 2, 1, 1, 0, 0, 1, 1, 0, 0, BLEND_ALPHA, 128);
+        CHECK((d1[0] >> 11) >= 15 && (d1[0] >> 11) <= 16 && (d1[0] & 31) >= 15 && (d1[0] & 31) <= 16);
+        d1[0] = 0x001F;
+        blit16x(s1, 2, 1, 1, 0, 0, 1, 1, d1, 2, 1, 1, 0, 0, 1, 1, 0, 0, BLEND_ADD, 256);
+        CHECK(d1[0] == 0xF81F);                     /* red + blue */
+        d1[0] = 0xFFFF;                              /* additive saturates */
+        blit16x(s1, 2, 1, 1, 0, 0, 1, 1, d1, 2, 1, 1, 0, 0, 1, 1, 0, 0, BLEND_ADD, 256);
+        CHECK(d1[0] == 0xFFFF);
+        d1[0] = 0x1234;                              /* full alpha = copy */
+        blit16x(s1, 2, 1, 1, 0, 0, 1, 1, d1, 2, 1, 1, 0, 0, 1, 1, 0, 0, BLEND_ALPHA, 256);
+        CHECK(d1[0] == 0xF800);
+        d1[0] = 0x1234;                              /* key still skips */
+        blit16x(s1, 2, 1, 1, 0, 0, 1, 1, d1, 2, 1, 1, 0, 0, 1, 1, 1, 0xF800, BLEND_ADD, 256);
+        CHECK(d1[0] == 0x1234);
+    }
+
     printf(fails ? "blit16: %d failures\n" : "blit16: all tests passed\n", fails);
     return fails != 0;
 }
