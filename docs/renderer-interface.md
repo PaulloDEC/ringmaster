@@ -127,3 +127,25 @@ NULL → find what the engine does then, or patch `SmackVideoInst` to draw throu
 3. **3D:** textures (BindTexture), Start3D/End3D, RenderScene — the bulk of
    the work; needs the world/object data structures mapped.
 4. Then widescreen (Hor+ FOV, centred 2D) on our own terms.
+
+## SceneDesc (KPC 1.5, confirmed from test-4 log)
+
+Matches d_ren's 1.0 layout exactly (0xf0 bytes):
+
+| Offset | Field | Example (level) |
+|---|---|---|
+| +0x00 | draw mode (1 normal, 2 object list) | 1 |
+| +0x04..+0x18 | six pointers to tick counters (debug timing) | |
+| +0x34 | render context (ours, from CreateContext) | our pointer |
+| +0x38 / +0x44 / +0x50 | global light colour / direction / scale | scale (1,1,1) |
+| +0x68 | frame delta (s) | 0.016 |
+| +0x6c | frame ticks | |
+| +0x70..+0x9f | unknown matrix (9 floats) + vector (3) | |
+| +0xa0 / +0xa4 | array pointer / count (≤30?) | count 5 |
+| +0xa8 | view rect (x1, y1, x2, y2) | 0,0,1920,1080 |
+| +0xb8 / +0xbc | fov x / fov y (radians) | π/2, 0.884 (Vert- at 16:9) |
+| +0xc0 | far clip | 10000 |
+| +0xc4 | camera position | (744.5, 210.4, 1361.7) |
+| +0xd0 | camera rotation quaternion (x, y, z, w) | unit length |
+| +0xe0 / +0xe4 | object list head / count (draw mode 2) | 22 objects at character select |
+| +0xe8 / +0xec | model hook function / user data | |
