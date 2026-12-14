@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 12 (models)"
+#define REN_VERSION "Ringmaster renderer test 13 (models 2)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -585,9 +585,9 @@ static int __cdecl r_RenderScene(void *desc)
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         g_perf.t3d += now_ms() - t0;
     }
-    if (g_snapshotOn && g_scenesSinceContext == 300 && !g_dumped) {
+    if (g_snapshotOn && (GetAsyncKeyState(VK_F11) & 1)) {
         hexdump("SceneDesc at snapshot", desc, 0x120);
-        write_snapshot("300th scene of a level");
+        write_snapshot("F11");
     }
     return 1;
 }

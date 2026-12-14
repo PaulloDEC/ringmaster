@@ -182,3 +182,11 @@ Nodes are stored parent first, so parents follow from the child counts.
 Rigid vertices are in their node's space. Vertex-animated nodes give positions in their
 parent's space. The root's transform is a 180-degree turn about Y; the engine's evaluated node
 matrices also mirror z. A Python version of the posing is in the snapshot tools.
+
+Test 12 feedback: with the pre-root transform mirroring z, props and characters faced
+backwards. Mirroring x instead (net effect with the root's half-turn: mirror in z) is the
+default from test 13. Faces can use vertices past the `+0xa0` count, so all `+0x98` vertices
+are posed.
+
+SceneDesc `+0xa0` / `+0xa4` is a list of extra objects (3 world models with flags 0x1001 in the
+intro scene: probably the sky). `+0xe0` / `+0xe4` is the object list used by draw mode 2.

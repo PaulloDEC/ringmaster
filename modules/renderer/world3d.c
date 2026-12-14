@@ -595,7 +595,7 @@ static void m34_apply(const Mat34 *m, const float *v, float *out)
 }
 
 static unsigned g_models_drawn, g_model_tris;
-int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror z (default), 2 mirror x */
+int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror x (default), 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
 static float g_model_light = 0.8f;
 
@@ -607,7 +607,8 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     static float pos[MDL_MAXVERTS][3];
     const uint8_t *md = *(const uint8_t **)(o + 352);
     if (!md || !ok_ptr(md, 0x104)) return 0;
-    uint32_t nn = *(const uint32_t *)(md + 0x88), nv = *(const uint32_t *)(md + 0xa0);
+    /* all vertices, not just the full-detail count at +0xa0: some models' faces use the rest */
+    uint32_t nn = *(const uint32_t *)(md + 0x88), nv = *(const uint32_t *)(md + 0x98);
     uint32_t nf = *(const uint32_t *)(md + 0xa4), na = *(const uint32_t *)(md + 0x100);
     const uint8_t *const *nodes = *(const uint8_t *const **)(md + 0x84);
     const uint8_t *verts = *(const uint8_t **)(md + 0x9c);
@@ -642,8 +643,10 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     int parent[MDL_MAXNODES], stk[MDL_MAXNODES], left[MDL_MAXNODES], sp = 0;
     Mat34 root; memset(&root, 0, sizeof root);
     root.m[0] = root.m[5] = root.m[10] = 1;
-    if (g_model_flip == 1) root.m[10] = -1;
-    else if (g_model_flip == 2) root.m[0] = -1;
+    /* With the root node's own half-turn about Y this makes the model mirror in z,
+       which is what faces props and characters the right way (test 12 used 2). */
+    if (g_model_flip == 1) root.m[0] = -1;
+    else if (g_model_flip == 2) root.m[10] = -1;
     for (uint32_t i = 0; i < nn; i++) {
         const uint8_t *nd = nodes[i];
         if (!nd || !ok_ptr(nd, 0x38)) return 0;
@@ -714,7 +717,18 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         if (!tex) { w3d_bind_texture(shared, 0); tex = *(Tex **)((uint8_t *)shared + 0x10); }
     }
     if (tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex->id); }
-    else glDisable(GL_TEXTURE_2D);
+    else {
+        glDisable(GL_TEXTURE_2D);
+        static const void *told[64]; static int nt;
+        int known = 0;
+        for (int i = 0; i < nt; i++) if (told[i] == md) known = 1;
+        if (!known && nt < 64) {
+            told[nt++] = md;
+            const char *nm = *(const char *const *)(md + 0x0c);
+            g_log("model without texture: %s (texture %p, object flags %08x, colour %08x)",
+                  nm && ok_ptr(nm, 8) ? nm : "?", shared, *(const uint32_t *)(o + 40), *(const uint32_t *)(o + 56));
+        }
+    }
 
     /* object transform: position, rotation (same quaternion convention as the camera), scale */
     const float *op = (const float *)(o + 64), *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
@@ -801,12 +815,63 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
 }
 
 
+
+/* Draw mode 2: the engine hands over a list of objects to draw without a level
+   (e.g. the character-select screen). SceneDesc +0xe0 objects[] / +0xe4 count. */
+static void set_camera(const uint8_t *desc, float aspect);
+static void viewport_for(const int *r, int gw, int gh, int ww, int wh, int *x, int *y, int *w, int *h);
+static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
+{
+    const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xe0);
+    uint32_t n = *(const uint32_t *)(desc + 0xe4);
+    if (!objs || !n || n > 4096 || !ok_ptr(objs, n * 4)) return 0;
+    int vx, vy, vw, vh;
+    viewport_for((const int *)(desc + 0xa8), gw, gh, ww, wh, &vx, &vy, &vw, &vh);
+    glViewport(vx, vy, vw, vh);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(vx, vy, vw, vh);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    const int *vr = (const int *)(desc + 0xa8);
+    float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+    set_camera(desc, aspect);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
+    g_model_light = 0.9f;
+    unsigned drawn = 0, tris = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *o = objs[i];
+        if (!o || !ok_ptr(o, 0x190)) continue;
+        if (o[118] == 1 && draw_model(o, &tris)) drawn++;
+    }
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_TEXTURE_2D);
+    static int logged;
+    if (logged < 3) { logged++; g_log("object list: %u objects, %u models drawn (%u triangles)", n, drawn, tris); }
+    return 1;
+}
+
 int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
 {
     static int logged;
     if (!desc || !ok_ptr(desc, 0xf0)) return 0;
     uint8_t *ctx = *(uint8_t **)(desc + 0x34);
     uint8_t *world = (ctx && ok_ptr(ctx, 4)) ? *(uint8_t **)ctx : NULL;
+    {
+        static unsigned seen_modes;
+        uint32_t mode = *(const uint32_t *)desc;
+        unsigned key = (mode & 7) | (world ? 8 : 0) | (*(const uint32_t *)(desc + 0xe4) ? 16 : 0);
+        if (!(seen_modes & (1u << key))) {
+            seen_modes |= 1u << key;
+            g_log("scene: first draw mode %u, world %s, object list %u, extra list %u",
+                  mode, world ? "yes" : "no", *(const uint32_t *)(desc + 0xe4), *(const uint32_t *)(desc + 0xa4));
+        }
+    }
+    if (*(const uint32_t *)desc == 2) return draw_object_list(desc, gw, gh, ww, wh);
     if (!world || !ok_ptr(world, 0xd0)) return 0;
     uint8_t *bsp = *(uint8_t **)(world + 0x08);
     if (!bsp || !ok_ptr(bsp, 0x70)) return 0;
