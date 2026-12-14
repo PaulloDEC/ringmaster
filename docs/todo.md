@@ -1,0 +1,20 @@
+# Open issues (from testing, 14 Dec 2026)
+
+Fixes to existing features, to look at before new ones.
+
+1. **Performance back to 50-60 fps with models on.** Likely causes: models are drawn with
+   immediate-mode GL and posed on the CPU every frame; `ok_ptr` (VirtualQuery, a system call)
+   runs about ten times per model per frame; the node walk visits every BSP node.
+   Ideas: cache validated pointers per ModelData, draw from vertex arrays, measure with the
+   `perf:` log line and `Models=0`.
+2. **Fortune teller "pops" between animations** in the intro cutscene. The renderer only uses
+   the current animation (`+0x178` / `+0x180`). The object also holds the previous
+   animation (`+0x16c` / `+0x174`) and a blend value (`+0x184`); the engine probably blends
+   from the old animation into the new one. Implement that transition.
+3. **First-person weapon is mirrored** (player is left-handed). The weapon arrives in draw
+   mode 2 after the world. It probably needs a different mirror from world models (try the
+   z mirror for view models only).
+4. **Two overlapping player models when a cutscene camera shows the player.** The F11
+   snapshot has two client copies of `PABLO.ABC` at the player (flags 0xe208a and 0xac8a,
+   both model flags 0xffff0013), plus torso and head pieces. One of them is probably meant to
+   be hidden. Compare the two objects' fields in a snapshot taken during such a cutscene.
