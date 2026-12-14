@@ -169,3 +169,16 @@ system-memory surfaces requested without a pixel format (not textures, primary,
 back buffer, z-buffer) are created RGB565. Blt: 565 source onto 32-bit
 destination is done in software (`blit_565_to_32`: nearest-neighbour stretch,
 source colour key), anything else goes to DirectDraw.
+
+## Conclusion of the colour investigation (14 Dec 2026)
+
+Proxy v10/v11 diagnostics on the work PC: renderer fullscreen (windowed=0),
+requested 1920x1080 16-bit; DirectDraw and Windows both report a real 16-bit 565
+display; the renderer's back buffer is **32-bit**. DirectDraw's CreateSurface and
+Blt are implemented by `C:\WINDOWS\SYSTEM32\AcGenral.DLL` — Windows'
+application-compatibility shims, applied from the built-in database (no
+compatibility options set on `client.exe`). So the rainbow 2D is Windows'
+16-bit emulation interacting with the engine's direct 16-bit writes, and differs
+per PC. Decision: stop patching DirectDraw; v0.1 replaces `d3d.ren` with our own
+OpenGL renderer. See `renderer-interface.md`. Proxy screen hooks stay in the
+code, off by default (`Fix32BitScreen=0`), with the diagnostics.
