@@ -1,0 +1,466 @@
+/* Ringmaster renderer (d3d.ren replacement) - test build 1.
+ *
+ * Purpose of this build: answer research questions on real PCs.
+ *   1. Can we create an OpenGL context on the window LithTech gives us?
+ *   2. Does the engine accept our renderer (mode list, Init, table)?
+ *   3. How does the engine drive the 2D functions? (every function logs its
+ *      first calls with arguments to ringmaster_ren.log)
+ * 2D is implemented (16-bit RGB565 images and screen, shown through OpenGL
+ * with the aspect ratio kept); 3D functions are safe stubs, and the video
+ * hooks return NULL so the engine skips the videos.
+ *
+ * Interface layout: docs/renderer-interface.md (offsets checked against the
+ * US 1.13 d3d.ren and client.exe).
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <GL/gl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include "blit16.h"
+
+#ifndef GL_UNSIGNED_SHORT_5_6_5
+#define GL_UNSIGNED_SHORT_5_6_5 0x8363
+#endif
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+
+#define REN_VERSION "Ringmaster renderer test 1"
+
+/* ------------------------------------------------------------------ log */
+static FILE *g_log;
+static LARGE_INTEGER g_qf, g_q0;
+
+static void logf_(const char *fmt, ...)
+{
+    if (!g_log) return;
+    LARGE_INTEGER n; QueryPerformanceCounter(&n);
+    fprintf(g_log, "[%10.2f ms] ", (double)(n.QuadPart - g_q0.QuadPart) * 1000.0 / g_qf.QuadPart);
+    va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
+    fputc('\n', g_log);
+    fflush(g_log);
+}
+
+/* Log the first few calls of each function, then a count every so often. */
+#define CALL_LOG(name, fmt, ...) do { \
+        static unsigned n_; n_++; \
+        if (n_ <= 8) logf_("%s #%u " fmt, name, n_, ##__VA_ARGS__); \
+        else if ((n_ & (n_ - 1)) == 0) logf_("%s called %u times", name, n_); \
+    } while (0)
+
+/* ------------------------------------------------------------ interface */
+typedef struct { int x1, y1, x2, y2; } LTRect;
+
+typedef struct {                    /* RMode, 0x1a4 bytes */
+    uint8_t is_hardware;
+    char    filename[200];
+    char    driver_name[100];       /* +0xc9 */
+    char    display_name[100];      /* +0x12d */
+    uint8_t pad[3];
+    int     width, height;          /* +0x194, +0x198 */
+    uint32_t depth;                 /* +0x19c */
+    void   *next;                   /* +0x1a0 */
+} RMode;
+_Static_assert(sizeof(RMode) == 0x1a4, "RMode size");
+_Static_assert(offsetof(RMode, driver_name) == 0xc9, "RMode driver_name");
+_Static_assert(offsetof(RMode, width) == 0x194, "RMode width");
+
+typedef struct {
+    RMode mode;
+    HWND  main_window;              /* +0x1a4 */
+} RenderInit;
+
+typedef struct {                    /* BlitToScreen request */
+    void    *surface;
+    uint32_t flags;                 /* 1 = colour key */
+    uint16_t colour_key, pad;
+    LTRect  *src;
+    LTRect  *dst;
+} BlitRequest;
+
+typedef struct {                    /* our 2D image */
+    int w, h, pitch;                /* pitch in bytes */
+    uint16_t *px;
+} Surface;
+
+/* The engine's RenderStruct: +0x00..+0x58 filled by the engine,
+   +0x5c..+0xf8 by RenderDLLSetup. */
+#define RS_CPRINT        0x20
+#define RS_GETVAR        0x24
+#define RS_VARSTRING     0x2c
+#define RS_SCREENW       0x40
+#define RS_SCREENH       0x44
+static uint8_t *g_rs;
+
+typedef void *(__cdecl *PFN_GetVar)(const char *);
+typedef const char *(__cdecl *PFN_VarString)(void *);
+
+static const char *cvar_string(const char *name)
+{
+    if (!g_rs) return NULL;
+    PFN_GetVar gv = *(PFN_GetVar *)(g_rs + RS_GETVAR);
+    PFN_VarString vs = *(PFN_VarString *)(g_rs + RS_VARSTRING);
+    if (!gv || !vs) return NULL;
+    void *v = gv(name);
+    return v ? vs(v) : NULL;
+}
+
+/* ------------------------------------------------------------ GL state */
+static HWND  g_hwnd;
+static HDC   g_hdc;
+static HGLRC g_glrc;
+static GLuint g_tex;
+static int g_w, g_h;                /* game screen size */
+static uint16_t *g_screen;          /* RGB565, g_w x g_h */
+static int g_texW, g_texH;
+static int g_in3d, g_inOpt2d;
+static int g_windowed;
+
+static int gl_setup(HWND hwnd)
+{
+    g_hdc = GetDC(hwnd);
+    if (!g_hdc) { logf_("GL: GetDC failed (%lu)", GetLastError()); return 0; }
+    int cur = GetPixelFormat(g_hdc);
+    logf_("GL: window %p, DC %p, existing pixel format %d", (void *)hwnd, (void *)g_hdc, cur);
+    PIXELFORMATDESCRIPTOR pfd;
+    memset(&pfd, 0, sizeof pfd);
+    pfd.nSize = sizeof pfd; pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cDepthBits = 24;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+    int pf = ChoosePixelFormat(g_hdc, &pfd);
+    logf_("GL: ChoosePixelFormat -> %d", pf);
+    if (!pf) return 0;
+    if (cur == 0) {
+        if (!SetPixelFormat(g_hdc, pf, &pfd)) {
+            logf_("GL: SetPixelFormat failed (%lu)", GetLastError());
+            return 0;
+        }
+    } else if (cur != pf) {
+        logf_("GL: window already has pixel format %d; trying to use it", cur);
+    }
+    g_glrc = wglCreateContext(g_hdc);
+    if (!g_glrc) { logf_("GL: wglCreateContext failed (%lu)", GetLastError()); return 0; }
+    if (!wglMakeCurrent(g_hdc, g_glrc)) { logf_("GL: wglMakeCurrent failed (%lu)", GetLastError()); return 0; }
+    logf_("GL: context OK. Vendor '%s', renderer '%s', version '%s'",
+          (const char *)glGetString(GL_VENDOR), (const char *)glGetString(GL_RENDERER),
+          (const char *)glGetString(GL_VERSION));
+    glGenTextures(1, &g_tex);
+    return 1;
+}
+
+static void gl_teardown(void)
+{
+    if (g_glrc) {
+        if (g_tex) glDeleteTextures(1, &g_tex);
+        g_tex = 0;
+        wglMakeCurrent(NULL, NULL);
+        wglDeleteContext(g_glrc);
+        g_glrc = NULL;
+    }
+    if (g_hdc) { ReleaseDC(g_hwnd, g_hdc); g_hdc = NULL; }
+    g_texW = g_texH = 0;
+}
+
+/* Borderless window covering the monitor (or a normal window if "windowed"). */
+static void place_window(void)
+{
+    if (g_windowed) {
+        RECT r = { 0, 0, g_w, g_h };
+        DWORD st = (DWORD)GetWindowLongA(g_hwnd, GWL_STYLE);
+        AdjustWindowRect(&r, st, FALSE);
+        SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, r.right - r.left, r.bottom - r.top,
+                     SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return;
+    }
+    HMONITOR mon = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi; mi.cbSize = sizeof mi;
+    GetMonitorInfoA(mon, &mi);
+    SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                 mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    logf_("window: borderless %ldx%ld", mi.rcMonitor.right - mi.rcMonitor.left,
+          mi.rcMonitor.bottom - mi.rcMonitor.top);
+}
+
+static void present(void)
+{
+    if (!g_glrc || !g_screen) return;
+    RECT cr; GetClientRect(g_hwnd, &cr);
+    int ww = cr.right - cr.left, wh = cr.bottom - cr.top;
+    if (ww <= 0 || wh <= 0) return;
+
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    if (g_texW != g_w || g_texH != g_h) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, g_w, g_h, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, g_screen);
+        g_texW = g_w; g_texH = g_h;
+        GLenum e = glGetError();
+        logf_("GL: screen texture %dx%d created (glGetError %u)", g_w, g_h, (unsigned)e);
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, g_screen);
+    }
+
+    /* Fit the game screen inside the window, aspect kept (pillar/letterbox). */
+    double sa = (double)g_w / g_h, wa = (double)ww / wh;
+    int vw = ww, vh = wh;
+    if (wa > sa) vw = (int)(wh * sa + 0.5); else vh = (int)(ww / sa + 0.5);
+    glViewport(0, 0, ww, wh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glViewport((ww - vw) / 2, (wh - vh) / 2, vw, vh);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glEnable(GL_TEXTURE_2D);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 1); glVertex2f(-1, -1);
+    glTexCoord2f(1, 1); glVertex2f(1, -1);
+    glTexCoord2f(1, 0); glVertex2f(1, 1);
+    glTexCoord2f(0, 0); glVertex2f(-1, 1);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    SwapBuffers(g_hdc);
+}
+
+/* ------------------------------------------------------------ functions */
+static int __cdecl r_Init(RenderInit *in)
+{
+    CALL_LOG("Init", "mode %dx%d depth %u hw %d driver '%s' window %p",
+             in->mode.width, in->mode.height, in->mode.depth, in->mode.is_hardware,
+             in->mode.driver_name, (void *)in->main_window);
+    g_hwnd = in->main_window;
+    g_w = in->mode.width; g_h = in->mode.height;
+    if (g_w <= 0 || g_h <= 0) { g_w = 640; g_h = 480; }
+    const char *win = cvar_string("windowed");
+    g_windowed = win && atoi(win) == 1;
+    logf_("windowed cvar '%s'", win ? win : "(none)");
+
+    free(g_screen);
+    g_screen = calloc((size_t)g_w * g_h, 2);
+    if (!g_screen) return 10;
+    *(int *)(g_rs + RS_SCREENW) = g_w;
+    *(int *)(g_rs + RS_SCREENH) = g_h;
+
+    place_window();
+    if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
+    in->mode.is_hardware = 1;
+    return 0;
+}
+
+static void __cdecl r_Term(void)
+{
+    CALL_LOG("Term", "");
+    gl_teardown();
+    free(g_screen); g_screen = NULL;
+}
+
+static void __cdecl r_SetSoftSky(void *p)             { CALL_LOG("SetSoftSky", "%p", p); }
+static void __cdecl r_BindTexture(void *t, int b)     { CALL_LOG("BindTexture", "%p %d", t, b); }
+static void __cdecl r_UnbindTexture(void *t)          { CALL_LOG("UnbindTexture", "%p", t); }
+static int  __cdecl r_QueryDeletePalette(void *p)     { CALL_LOG("QueryDeletePalette", "%p", p); return 1; }
+static int  __cdecl r_SetMasterPalette(void *t)       { CALL_LOG("SetMasterPalette", "%p", t); return 1; }
+
+static void *__cdecl r_CreateContext(void *init)
+{
+    CALL_LOG("CreateContext", "%p", init);
+    return calloc(1, 0x448);
+}
+static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); free(c); }
+
+static void __cdecl r_Clear(LTRect *r, uint32_t flags)
+{
+    CALL_LOG("Clear", "rect %p (%d,%d,%d,%d) flags %u", (void *)r,
+             r ? r->x1 : 0, r ? r->y1 : 0, r ? r->x2 : 0, r ? r->y2 : 0, flags);
+    if (!(flags & 1) || !g_screen) return;
+    int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;
+    if (r) { x1 = r->x1; y1 = r->y1; x2 = r->x2; y2 = r->y2; }
+    fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, 0);
+}
+
+static int __cdecl r_Start3D(void)          { CALL_LOG("Start3D", ""); g_in3d = 1; return 1; }
+static int __cdecl r_End3D(void)            { CALL_LOG("End3D", ""); g_in3d = 0; return 1; }
+static int __cdecl r_IsIn3D(void)           { return g_in3d; }
+static int __cdecl r_StartOptimized2D(void) { CALL_LOG("StartOptimized2D", ""); g_inOpt2d = 1; return 1; }
+static void __cdecl r_EndOptimized2D(void)  { CALL_LOG("EndOptimized2D", ""); g_inOpt2d = 0; }
+static int __cdecl r_IsInOptimized2D(void)  { return g_inOpt2d; }
+static int __cdecl r_RenderScene(void *desc){ CALL_LOG("RenderScene", "%p", desc); return 1; }
+
+static void __cdecl r_RenderCommand(int argc, const char **argv)
+{
+    CALL_LOG("RenderCommand", "argc %d first '%s'", argc, argc > 0 && argv && argv[0] ? argv[0] : "");
+}
+
+static void *__cdecl r_GetHook(const char *name)
+{
+    CALL_LOG("GetHook", "'%s' -> NULL", name ? name : "(null)");
+    return NULL;
+}
+
+static void __cdecl r_SwapBuffers(void)
+{
+    CALL_LOG("SwapBuffers", "");
+    present();
+}
+
+static int __cdecl r_GetInfoFlags(void)   { CALL_LOG("GetInfoFlags", ""); return 0; }
+static int __cdecl r_GetBufferFormat(void){ CALL_LOG("GetBufferFormat", "-> 565"); return 0; }
+
+static void *__cdecl r_CreateSurface(int w, int h)
+{
+    CALL_LOG("CreateSurface", "%dx%d", w, h);
+    if (w <= 0 || h <= 0) return NULL;
+    Surface *s = calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->w = w; s->h = h; s->pitch = ((w * 2) + 3) & ~3;
+    s->px = calloc((size_t)s->pitch * h, 1);
+    if (!s->px) { free(s); return NULL; }
+    return s;
+}
+
+static void __cdecl r_DeleteSurface(Surface *s)
+{
+    CALL_LOG("DeleteSurface", "%p", (void *)s);
+    if (s) { free(s->px); free(s); }
+}
+
+static void __cdecl r_GetSurfaceInfo(Surface *s, int *w, int *h, int *pitch)
+{
+    CALL_LOG("GetSurfaceInfo", "%p -> %dx%d pitch %d", (void *)s, s ? s->w : 0, s ? s->h : 0, s ? s->pitch : 0);
+    if (!s) return;
+    if (w) *w = s->w;
+    if (h) *h = s->h;
+    if (pitch) *pitch = s->pitch;
+}
+
+static void *__cdecl r_LockSurface(Surface *s)  { CALL_LOG("LockSurface", "%p", (void *)s); return s ? s->px : NULL; }
+static void __cdecl r_UnlockSurface(Surface *s) { (void)s; }
+static int  __cdecl r_OptimizeSurface(void *s, uint32_t k) { CALL_LOG("OptimizeSurface", "%p key %u -> 0", s, k); return 0; }
+static void __cdecl r_UnoptimizeSurface(void *s) { CALL_LOG("UnoptimizeSurface", "%p", s); }
+
+static int __cdecl r_LockScreen(int l, int t, int r, int b, void **ptr, long *pitch)
+{
+    CALL_LOG("LockScreen", "(%d,%d)-(%d,%d)", l, t, r, b);
+    if (!g_screen || l < 0 || t < 0 || r > g_w || b > g_h || r <= l || b <= t) return 0;
+    if (ptr) *ptr = (uint8_t *)g_screen + (size_t)t * g_w * 2 + l * 2;
+    if (pitch) *pitch = g_w * 2;
+    return 1;
+}
+static void __cdecl r_UnlockScreen(void) { }
+
+static void __cdecl r_BlitToScreen(BlitRequest *q)
+{
+    CALL_LOG("BlitToScreen", "surf %p flags %u key %04x src %p dst %p", q ? q->surface : NULL,
+             q ? q->flags : 0, q ? q->colour_key : 0, q ? (void *)q->src : NULL, q ? (void *)q->dst : NULL);
+    if (!q || !q->surface || !g_screen) return;
+    Surface *s = q->surface;
+    LTRect sr = { 0, 0, s->w, s->h }, dr = { 0, 0, s->w, s->h };
+    if (q->src) sr = *q->src;
+    if (q->dst) dr = *q->dst;
+    blit16(s->px, s->pitch, s->w, s->h, sr.x1, sr.y1, sr.x2, sr.y2,
+           g_screen, g_w * 2, g_w, g_h, dr.x1, dr.y1, dr.x2, dr.y2,
+           (q->flags & 1) != 0, q->colour_key);
+}
+
+static void __cdecl r_MakeScreenShot(const char *f) { CALL_LOG("MakeScreenShot", "'%s'", f ? f : ""); }
+static void __cdecl r_ReadConsoleVariables(void)    { CALL_LOG("ReadConsoleVariables", ""); }
+static void __cdecl r_UnknownE4(void *p)            { CALL_LOG("UnknownE4", "%p", p); }
+static void __cdecl r_UnknownE8(void)               { CALL_LOG("UnknownE8", ""); }
+static void __cdecl r_UnknownEC(void *a, int b, int c) { CALL_LOG("UnknownEC", "%p %d %d", a, b, c); }
+static void __cdecl r_SetEnvMap(void *p)            { CALL_LOG("SetEnvironmentMap", "%p", p); }
+static void __cdecl r_SetGlobalPan(void *p)         { CALL_LOG("SetGlobalPan", "%p", p); }
+static void __cdecl r_SetFlagF8(int b)              { CALL_LOG("SetFlagF8", "%d", b & 0xff); }
+
+/* ------------------------------------------------------------ exports */
+static void add_mode(RMode **head, int w, int h, uint32_t depth)
+{
+    for (RMode *m = *head; m; m = m->next)
+        if (m->width == w && m->height == h && m->depth == depth) return;
+    RMode *m = calloc(1, sizeof *m);
+    if (!m) return;
+    m->is_hardware = 1;
+    strcpy(m->driver_name, "display");      /* what the original renderer calls its device */
+    strcpy(m->display_name, "Ringmaster OpenGL");
+    m->width = w; m->height = h; m->depth = depth;
+    m->next = *head; *head = m;
+}
+
+__declspec(dllexport) RMode *__cdecl GetSupportedModes(void)
+{
+    RMode *head = NULL;
+    static const int std[][2] = { {640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024},
+                                  {1600, 900}, {1920, 1080} };
+    for (unsigned i = 0; i < sizeof std / sizeof std[0]; i++) {
+        add_mode(&head, std[i][0], std[i][1], 16);
+        add_mode(&head, std[i][0], std[i][1], 32);
+    }
+    DEVMODEA dm; dm.dmSize = sizeof dm;
+    for (DWORD i = 0; EnumDisplaySettingsA(NULL, i, &dm); i++) {
+        if (dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480 || dm.dmPelsWidth > 4999 || dm.dmPelsHeight > 4999) continue;
+        add_mode(&head, (int)dm.dmPelsWidth, (int)dm.dmPelsHeight, 16);
+        add_mode(&head, (int)dm.dmPelsWidth, (int)dm.dmPelsHeight, 32);
+    }
+    int n = 0; for (RMode *m = head; m; m = m->next) n++;
+    logf_("GetSupportedModes: %d modes", n);
+    return head;
+}
+
+__declspec(dllexport) void __cdecl FreeModeList(RMode *m)
+{
+    while (m) { RMode *n = m->next; free(m); m = n; }
+}
+
+#define SET(off, fn) (*(void **)(g_rs + (off)) = (void *)(fn))
+
+__declspec(dllexport) void *__cdecl RenderDLLSetup(void *rs)
+{
+    g_rs = rs;
+    logf_("RenderDLLSetup(%p)", rs);
+    SET(0x5c, r_Init);            SET(0x60, r_Term);
+    SET(0x64, r_SetSoftSky);      SET(0x68, r_BindTexture);
+    SET(0x6c, r_UnbindTexture);   SET(0x70, r_QueryDeletePalette);
+    SET(0x74, r_SetMasterPalette);SET(0x78, r_CreateContext);
+    SET(0x7c, r_DeleteContext);   SET(0x80, r_Clear);
+    SET(0x84, r_Start3D);         SET(0x88, r_End3D);
+    SET(0x8c, r_IsIn3D);          SET(0x90, r_StartOptimized2D);
+    SET(0x94, r_EndOptimized2D);  SET(0x98, r_IsInOptimized2D);
+    SET(0x9c, r_RenderScene);     SET(0xa0, r_RenderCommand);
+    SET(0xa4, r_GetHook);         SET(0xa8, r_SwapBuffers);
+    SET(0xac, r_GetInfoFlags);    SET(0xb0, r_GetBufferFormat);
+    SET(0xb4, r_CreateSurface);   SET(0xb8, r_DeleteSurface);
+    SET(0xbc, r_GetSurfaceInfo);  SET(0xc0, r_LockSurface);
+    SET(0xc4, r_UnlockSurface);   SET(0xc8, r_OptimizeSurface);
+    SET(0xcc, r_UnoptimizeSurface); SET(0xd0, r_LockScreen);
+    SET(0xd4, r_UnlockScreen);    SET(0xd8, r_BlitToScreen);
+    SET(0xdc, r_MakeScreenShot);  SET(0xe0, r_ReadConsoleVariables);
+    SET(0xe4, r_UnknownE4);       SET(0xe8, r_UnknownE8);
+    SET(0xec, r_UnknownEC);       SET(0xf0, r_SetEnvMap);
+    SET(0xf4, r_SetGlobalPan);    SET(0xf8, r_SetFlagF8);
+    return rs;
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
+{
+    (void)r;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(h);
+        QueryPerformanceFrequency(&g_qf); QueryPerformanceCounter(&g_q0);
+        char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
+        char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
+        strncat(p, "ringmaster_ren.log", MAX_PATH - strlen(p) - 1);
+        g_log = fopen(p, "w");
+        logf_("%s loaded", REN_VERSION);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        logf_("unloading");
+        if (g_log) fclose(g_log);
+    }
+    return TRUE;
+}

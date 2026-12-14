@@ -1,8 +1,21 @@
-# Renderer (`d3d.ren`) — not started
+# Renderer module: d3d.ren replacement
 
-An OpenGL 3.3 core replacement for `d3d.ren`, behind the same exported interface (`RenderDLLSetup`, `GetSupportedModes`, `FreeModeList`). Targets: any resolution, aspect-correct FOV, HUD and 2D scaling, menus at full rate, MSAA and anisotropic filtering.
+Ringmaster's own renderer DLL, so the game never touches DirectDraw/Direct3D 6-7
+(which behave differently on every PC; see `docs/findings.md`). The engine/renderer
+contract is mapped in `docs/renderer-interface.md`.
 
-First jobs:
+## Status: test build 1
 
-1. Find out why the original renderer rejects every device on Windows' own DirectDraw (`"RenderDebug" "5"`, and a comparison with what dxwrapper reports). If one small fix gets it running, Phase 1 ships on that.
-2. Map the function table the engine fills through `RenderDLLSetup`.
+A research build to check, on real PCs:
+1. that an OpenGL context can be created on the game's window;
+2. that the engine accepts our mode list, `Init` and function table;
+3. how the engine drives the 2D functions (logged to `ringmaster_ren.log`).
+
+2D works in software at 16-bit RGB565 (the engine's own format) and is shown with
+OpenGL, scaled to the screen with the aspect ratio kept. 3D is stubbed (black),
+and the video hooks return NULL so the engine skips the videos.
+
+## Building
+
+    make          # build/d3d.ren (needs i686-w64-mingw32-gcc)
+    make test     # unit tests for the 2D copy/fill code, run natively

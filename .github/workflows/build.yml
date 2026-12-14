@@ -10,7 +10,7 @@ jobs:
     name: Input module (dinput.dll)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install 32-bit MinGW
         run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
@@ -24,9 +24,32 @@ jobs:
         run: make
 
       - name: Upload build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ringmaster-dinput
           path: |
             modules/dinput/build/dinput.dll
             modules/dinput/build/dinput_proxy.ini
+
+  renderer:
+    name: Renderer (d3d.ren)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install 32-bit MinGW
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+
+      - name: Unit tests
+        working-directory: modules/renderer
+        run: make test
+
+      - name: Build d3d.ren
+        working-directory: modules/renderer
+        run: make
+
+      - name: Upload build
+        uses: actions/upload-artifact@v5
+        with:
+          name: ringmaster-renderer
+          path: modules/renderer/build/d3d.ren
