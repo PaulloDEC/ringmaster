@@ -61,11 +61,25 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, 
 }
 
 /* ------------------------------------------------------------ textures */
+/* VirtualQuery is a system call; remember the last few committed regions so most checks
+   are a couple of comparisons. Regions are re-queried every 256 frames (w3d_frame_tick). */
+static struct { const uint8_t *lo, *hi; } g_rgn[32];
+static unsigned g_rgn_next;
+static void ok_ptr_flush(void) { memset(g_rgn, 0, sizeof g_rgn); }
 static int ok_ptr(const void *p, size_t n)
 {
+    const uint8_t *a = p, *e = a + n;
+    if (!p || e < a) return 0;
+    for (int i = 0; i < 32; i++)
+        if (a >= g_rgn[i].lo && e <= g_rgn[i].hi) return 1;
     MEMORY_BASIC_INFORMATION mi;
-    if (!p || !VirtualQuery(p, &mi, sizeof mi) || mi.State != MEM_COMMIT) return 0;
-    return (const uint8_t *)p + n <= (const uint8_t *)mi.BaseAddress + mi.RegionSize;
+    if (!VirtualQuery(p, &mi, sizeof mi) || mi.State != MEM_COMMIT) return 0;
+    const uint8_t *hi = (const uint8_t *)mi.BaseAddress + mi.RegionSize;
+    if (e > hi) return 0;
+    g_rgn[g_rgn_next & 31].lo = mi.BaseAddress;
+    g_rgn[g_rgn_next & 31].hi = hi;
+    g_rgn_next++;
+    return 1;
 }
 
 void w3d_bind_texture(void *shared, int force)
@@ -169,7 +183,7 @@ static void lm_free(void)
     memset(&g_lm, 0, sizeof g_lm);
 }
 
-void w3d_forget_world(void) { lm_free(); }
+void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); }
 
 static int lm_new_page(void)
 {
@@ -595,6 +609,7 @@ static void m34_apply(const Mat34 *m, const float *v, float *out)
 }
 
 static unsigned g_models_drawn, g_model_tris;
+int g_viewmodel_flip = 0;    /* [Debug] ViewModelFlip */
 int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror x (default), 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
 static float g_model_light = 0.8f;
@@ -602,7 +617,7 @@ static float g_model_light = 0.8f;
 #define MDL_MAXNODES 128
 #define MDL_MAXVERTS 8192
 
-static int draw_model(const uint8_t *o, unsigned *tris)
+static int draw_model(const uint8_t *o, unsigned *tris, int flip)
 {
     static float pos[MDL_MAXVERTS][3];
     /* object colour +56: r, g, b, a bytes. a = 0 hides the object (e.g. MODELS\DEFAULT.ABC on
@@ -623,24 +638,24 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     if (!ok_ptr(nodes, nn * 4) || !ok_ptr(verts, (size_t)nv * 28) || !ok_ptr(faces, (size_t)nf * 10) ||
         !ok_ptr(fuv, (size_t)nf * 24) || !ok_ptr(anims, na * 4)) return 0;
 
-    uint32_t ai = *(const uint32_t *)(o + 0x178), tm = *(const uint32_t *)(o + 0x180);
-    if (ai >= na) ai = 0;
-    const uint8_t *an = anims[ai];
-    if (!an || !ok_ptr(an, 0x44)) return 0;
-    const uint8_t *kf = *(const uint8_t **)(an + 0x34);
-    uint32_t nk = *(const uint32_t *)(an + 0x38);
-    const uint8_t *const *anodes = *(const uint8_t *const **)(an + 0x40);
-    if (!nk || nk > 100000 || !ok_ptr(kf, (size_t)nk * 44) || !ok_ptr(anodes, nn * 4)) return 0;
-    uint32_t A = 0;
-    while (A + 1 < nk && *(const uint32_t *)(kf + (A + 1) * 44) <= tm) A++;
-    uint32_t B = A + 1 < nk ? A + 1 : A;
-    float t = 0;
-    if (B != A) {
-        uint32_t ta = *(const uint32_t *)(kf + A * 44), tb = *(const uint32_t *)(kf + B * 44);
-        if (tb > ta) t = (float)(tm - ta) / (float)(tb - ta);
-        if (t < 0) t = 0;
-        if (t > 1) t = 1;
-    }
+    /* The engine stores the two poses it blends between: {animation, keyframe, time} at
+       +0x16c and +0x178, and the blend at +0x184. When an animation changes, the first pose is
+       still in the old animation, which gives the smooth transition (test 13 jumped). */
+    uint32_t aiA = *(const uint32_t *)(o + 0x16c), A = *(const uint32_t *)(o + 0x170);
+    uint32_t aiB = *(const uint32_t *)(o + 0x178), B = *(const uint32_t *)(o + 0x17c);
+    float t = *(const float *)(o + 0x184);
+    if (aiB >= na) aiB = 0;
+    if (aiA >= na) aiA = aiB;
+    const uint8_t *anA = anims[aiA], *anB = anims[aiB];
+    if (!anA || !anB || !ok_ptr(anA, 0x44) || !ok_ptr(anB, 0x44)) return 0;
+    uint32_t nkA = *(const uint32_t *)(anA + 0x38), nkB = *(const uint32_t *)(anB + 0x38);
+    const uint8_t *const *anodesA = *(const uint8_t *const **)(anA + 0x40);
+    const uint8_t *const *anodesB = *(const uint8_t *const **)(anB + 0x40);
+    if (!nkA || !nkB || nkA > 100000 || nkB > 100000 || !ok_ptr(anodesA, nn * 4) || !ok_ptr(anodesB, nn * 4)) return 0;
+    if (A >= nkA) A = nkA - 1;
+    if (B >= nkB) B = nkB - 1;
+    if (!(t >= 0.0f)) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
 
     /* node transforms */
     Mat34 G[MDL_MAXNODES];
@@ -649,8 +664,8 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     root.m[0] = root.m[5] = root.m[10] = 1;
     /* With the root node's own half-turn about Y this makes the model mirror in z,
        which is what faces props and characters the right way (test 12 used 2). */
-    if (g_model_flip == 1) root.m[0] = -1;
-    else if (g_model_flip == 2) root.m[10] = -1;
+    if (flip == 1) root.m[0] = -1;
+    else if (flip == 2) root.m[10] = -1;
     for (uint32_t i = 0; i < nn; i++) {
         const uint8_t *nd = nodes[i];
         if (!nd || !ok_ptr(nd, 0x38)) return 0;
@@ -661,10 +676,11 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         if (sp >= MDL_MAXNODES) sp = MDL_MAXNODES - 1;
 
         Mat34 L; memset(&L, 0, sizeof L); L.m[0] = L.m[5] = L.m[10] = 1;
-        const uint8_t *a = anodes[i];
-        const float *tr = a && ok_ptr(a, 0x34) ? *(const float *const *)(a + 0x28) : NULL;
-        if (tr && ok_ptr(tr, (size_t)(B + 1) * 28)) {
-            const float *pa = tr + A * 7, *pb = tr + B * 7;
+        const uint8_t *a1 = anodesA[i], *a2 = anodesB[i];
+        const float *trA = a1 && ok_ptr(a1, 0x34) ? *(const float *const *)(a1 + 0x28) : NULL;
+        const float *trB = a2 && ok_ptr(a2, 0x34) ? *(const float *const *)(a2 + 0x28) : NULL;
+        if (trA && trB && ok_ptr(trA, (size_t)(A + 1) * 28) && ok_ptr(trB, (size_t)(B + 1) * 28)) {
+            const float *pa = trA + A * 7, *pb = trB + B * 7;
             float qa[4] = { pa[3], pa[4], pa[5], pa[6] }, qb[4] = { pb[3], pb[4], pb[5], pb[6] };
             if (qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3] < 0)
                 for (int k = 0; k < 4; k++) qb[k] = -qb[k];
@@ -692,22 +708,24 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     for (uint32_t i = 0; i < nn; i++) {
         const uint8_t *nd = nodes[i];
         if (!((*(const uint16_t *)(nd + 0x2a)) & 4)) continue;
-        const uint8_t *a = anodes[i];
-        if (!a || !ok_ptr(a, 0x34)) continue;
-        const uint8_t *cv = *(const uint8_t *const *)(a + 0x08);
-        const float *sc = (const float *)(a + 0x10), *of = (const float *)(a + 0x1c);
+        const uint8_t *a1 = anodesA[i], *a2 = anodesB[i];
+        if (!a1 || !a2 || !ok_ptr(a1, 0x34) || !ok_ptr(a2, 0x34)) continue;
+        const uint8_t *cvA = *(const uint8_t *const *)(a1 + 0x08), *cvB = *(const uint8_t *const *)(a2 + 0x08);
+        const float *scA = (const float *)(a1 + 0x10), *ofA = (const float *)(a1 + 0x1c);
+        const float *scB = (const float *)(a2 + 0x10), *ofB = (const float *)(a2 + 0x1c);
         const uint16_t *dv = *(const uint16_t *const *)(nd + 0x1c);
         uint32_t dn = *(const uint32_t *)(nd + 0x20);
-        if (!cv || !dv || !dn || dn > MDL_MAXVERTS || !ok_ptr(dv, dn * 2) || !ok_ptr(cv, (size_t)(B + 1) * dn * 3)) continue;
+        if (!cvA || !cvB || !dv || !dn || dn > MDL_MAXVERTS || !ok_ptr(dv, dn * 2) ||
+            !ok_ptr(cvA, (size_t)(A + 1) * dn * 3) || !ok_ptr(cvB, (size_t)(B + 1) * dn * 3)) continue;
         const Mat34 *P = parent[i] >= 0 ? &G[parent[i]] : &root;
-        const uint8_t *ca = cv + (size_t)A * dn * 3, *cb = cv + (size_t)B * dn * 3;
+        const uint8_t *ca = cvA + (size_t)A * dn * 3, *cb = cvB + (size_t)B * dn * 3;
         for (uint32_t j = 0; j < dn; j++) {
             uint16_t vi = dv[j];
             if (vi >= nv) continue;
             float l[3];
             for (int k = 0; k < 3; k++) {
-                float x = ca[j * 3 + k] + (cb[j * 3 + k] - ca[j * 3 + k]) * t;
-                l[k] = x * sc[k] + of[k];
+                float xa = ca[j * 3 + k] * scA[k] + ofA[k], xb = cb[j * 3 + k] * scB[k] + ofB[k];
+                l[k] = xa + (xb - xa) * t;
             }
             m34_apply(P, l, pos[vi]);
         }
@@ -752,17 +770,27 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         glDepthMask(GL_FALSE);
     }
     glColor4f(g_model_light, g_model_light, g_model_light, alpha / 255.0f);
-    glBegin(GL_TRIANGLES);
-    for (uint32_t f = 0; f < nf; f++) {
+    static float va[65536 * 3][5];
+    uint32_t nt = 0;
+    for (uint32_t f = 0; f < nf && nt < 65536; f++) {
         const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
         if (fi[0] >= nv || fi[1] >= nv || fi[2] >= nv) continue;
         const float *uv = fuv + f * 6;
         for (int k = 0; k < 3; k++) {
-            glTexCoord2f(uv[k * 2], uv[k * 2 + 1]);
-            glVertex3fv(pos[fi[k]]);
+            float *d = va[nt * 3 + k];
+            d[0] = pos[fi[k]][0]; d[1] = pos[fi[k]][1]; d[2] = pos[fi[k]][2];
+            d[3] = uv[k * 2]; d[4] = uv[k * 2 + 1];
         }
+        nt++;
     }
-    glEnd();
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 20, &va[0][0]);
+    if (glClientActiveTex) glClientActiveTex(GL_TEXTURE0_);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, 20, &va[0][3]);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(nt * 3));
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
     if (alpha < 255) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
     if (at) glEnable(GL_ALPHA_TEST);
     glPopMatrix();
@@ -795,7 +823,7 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             seen[h] = o;
             if (o[118] == 1) {
                 /* bit 2 of the model flags marks the server's copy of an object (no texture) */
-                if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris)) g_models_drawn++;
+                if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris, g_model_flip)) g_models_drawn++;
                 continue;
             }
             const uint8_t *wd = *(const uint8_t **)(o + 320);
@@ -857,10 +885,13 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glAlphaFunc(GL_GREATER, 0.5f);
     g_model_light = 0.9f;
     unsigned drawn = 0, tris = 0;
+    /* with a level loaded, this list is the first-person weapon: no mirror keeps it right-handed */
+    const uint8_t *ctx = *(const uint8_t *const *)(desc + 0x34);
+    int view = ctx && ok_ptr(ctx, 4) && *(const uint8_t *const *)ctx;
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *o = objs[i];
         if (!o || !ok_ptr(o, 0x190)) continue;
-        if (o[118] == 1 && draw_model(o, &tris)) drawn++;
+        if (o[118] == 1 && draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
     }
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
@@ -885,6 +916,10 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             g_log("scene: first draw mode %u, world %s, object list %u, extra list %u",
                   mode, world ? "yes" : "no", *(const uint32_t *)(desc + 0xe4), *(const uint32_t *)(desc + 0xa4));
         }
+    }
+    {
+        static unsigned fr;
+        if ((++fr & 255) == 0) ok_ptr_flush();
     }
     if (*(const uint32_t *)desc == 2) return draw_object_list(desc, gw, gh, ww, wh);
     if (!world || !ok_ptr(world, 0xd0)) return 0;

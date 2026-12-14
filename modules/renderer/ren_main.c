@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 14 (models 3)"
+#define REN_VERSION "Ringmaster renderer test 15 (speed, blending, weapon)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -496,7 +496,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
         extern int g_door_xform;
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
-        extern int g_model_flip, g_models_on;
+        extern int g_model_flip, g_models_on, g_viewmodel_flip;
+        g_viewmodel_flip = (int)GetPrivateProfileIntA("Debug", "ViewModelFlip", 0, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 1, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
