@@ -132,3 +132,20 @@ correctly laid out frame, so the work PC's screen is really **16-bit** and the
 half-width/32-bit theory above described the capture, not the game. The remaining
 suspect is the 555/565 answer the renderer gives the engine (render table +0xb0,
 `d3d.ren` `0x10022678`); proxy v6 logs it and can override it.
+
+Second correction (v6 log): the screen **is** 32-bit (`R 00ff0000 G 0000ff00 B 000000ff`),
+and the renderer reports 565. The first-lock of the screen came 9 s in and fewer
+than 1000 screen locks happened, so the menu art isn't drawn through LockScreen.
+
+Real cause: render table `+0xb4` (`d3d.ren 0x10021900`, CreateSurface(w, h)) asks
+DirectDraw for a system-memory surface (caps `0x840`, flags `7`) with **no pixel
+format**, so it inherits the 32-bit screen format. The engine locks it (`+0xc0`),
+takes the pitch from `+0xbc` (surface desc copied to obj+4 at creation), and
+writes RGB565 with that 32-bit pitch: the half-width rainbow image. `+0xc8`
+(`0x10020ec0`, "optimized" surfaces → textures, converting via `0x10020aa0` using
+`is555`) reads the same surfaces back as 16-bit, which is why the glowing buttons
+looked right, and why forcing 555 broke them.
+
+Fix (proxy v7): while `+0xb4` runs on a 32-bit screen, add `DDSD_PIXELFORMAT`
+RGB565 to `IDirectDraw7::CreateSurface` (vtable hook gated by a flag). Plus the
+v5 LockScreen conversion for the engine's direct screen writes.

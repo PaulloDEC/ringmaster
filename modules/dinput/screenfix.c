@@ -14,6 +14,13 @@
  *           16-bit scratch buffer and give the engine that instead
  *   unlock: convert the scratch buffer back into the real screen, then unlock
  *
+ * The renderer's 2D surfaces (menu art, video frames; table +0xb4) are made
+ * without a pixel format, so they come out 32-bit too, while the engine fills
+ * them with 16-bit pixels. While that function runs we add an explicit RGB565
+ * format to DirectDraw's CreateSurface (its vtable entry, gated by a flag), so
+ * the surfaces really are 16-bit. The renderer's own conversion of those
+ * surfaces into textures already reads them as 16-bit.
+ *
  * On a 16-bit screen, or any renderer that isn't the US 1.13 d3d.ren, nothing
  * changes. No game file is modified.
  */
@@ -32,12 +39,16 @@
 #define REN113_BACKBUFFER  0x166744u   /* IDirectDrawSurface7 * of the surface LockScreen locks */
 #define RTAB_LOCKSCREEN    0xd0
 #define RTAB_UNLOCKSCREEN  0xd4
+#define REN113_DDRAW       0x166738u   /* IDirectDraw7 * */
+#define RTAB_CREATESURF    0xb4   /* void *CreateSurface(int w, int h): 2D system-memory surface */
 #define RTAB_IS555         0xb0   /* int Is555(void): which 16-bit layout the engine draws in */
 
 typedef char (__cdecl *PFN_LockScreen)(int, int, int, int, void **, long *);
 typedef void (__cdecl *PFN_UnlockScreen)(void);
 typedef void *(__cdecl *PFN_RenderDLLSetup)(void *);
 typedef int (__cdecl *PFN_Is555)(void);
+typedef void *(__cdecl *PFN_CreateSurface)(int, int);
+typedef HRESULT (WINAPI *PFN_DDCreateSurface)(void *dd, void *desc, void **out, void *outer);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 
 typedef struct {                /* DDPIXELFORMAT, as much as we need */
@@ -54,6 +65,10 @@ static uintptr_t          g_renBase;
 static PFN_Is555          g_realIs555;
 static int                g_force16;     /* 0 = as the renderer says, 555 or 565 = override */
 static int                g_loggedIs555;
+static PFN_CreateSurface  g_realCreateSurf;
+static PFN_DDCreateSurface g_realDDCreate;
+static int                g_want16;      /* set while the renderer creates a 2D surface */
+static unsigned           g_made16;
 
 static uint8_t *g_shadow;       /* 16-bit scratch buffer */
 static size_t   g_shadowSize;
@@ -138,6 +153,58 @@ static void __cdecl my_UnlockScreen(void)
     g_realUnlock();
 }
 
+/* IDirectDraw7::CreateSurface, hooked in its vtable. Only changes anything
+   while my_CreateSurface is running: adds an explicit RGB565 pixel format. */
+static HRESULT WINAPI my_DDCreateSurface(void *dd, void *desc, void **out, void *outer)
+{
+    if (!g_want16 || !desc) return g_realDDCreate(dd, desc, out, outer);
+    uint8_t d[0x7c];
+    memcpy(d, desc, sizeof d);
+    DWORD *flags = (DWORD *)(d + 4);
+    PixFmt *pf = (PixFmt *)(d + 0x48);
+    *flags |= 0x1000;                                  /* DDSD_PIXELFORMAT */
+    memset(pf, 0, sizeof *pf);
+    pf->dwSize = sizeof *pf;
+    pf->dwFlags = 0x40;                                /* DDPF_RGB */
+    pf->dwRGBBitCount = 16;
+    pf->dwRBitMask = 0xF800; pf->dwGBitMask = 0x07E0; pf->dwBBitMask = 0x001F;
+    HRESULT hr = g_realDDCreate(dd, d, out, outer);
+    if (FAILED(hr)) {
+        logf_("screenfix: 16-bit surface %lux%lu refused (0x%08lx); using the screen format",
+              (unsigned long)*(DWORD *)(d + 0xc), (unsigned long)*(DWORD *)(d + 8), (unsigned long)hr);
+        return g_realDDCreate(dd, desc, out, outer);
+    }
+    if (++g_made16 == 1 || g_made16 % 200 == 0)
+        logf_("screenfix: %u 2D surfaces created as 16-bit RGB565", g_made16);
+    return hr;
+}
+
+static void hook_ddraw_createsurface(void)
+{
+    void *dd = *(void **)(g_renBase + REN113_DDRAW);
+    if (!dd) return;
+    void **vt = *(void ***)dd;
+    if (vt[0x18 / 4] == (void *)my_DDCreateSurface) return;
+    DWORD old;
+    if (!VirtualProtect(&vt[0x18 / 4], sizeof(void *), PAGE_EXECUTE_READWRITE, &old)) return;
+    g_realDDCreate = (PFN_DDCreateSurface)vt[0x18 / 4];
+    vt[0x18 / 4] = (void *)my_DDCreateSurface;
+    VirtualProtect(&vt[0x18 / 4], sizeof(void *), old, &old);
+    logf_("screenfix: DirectDraw CreateSurface hooked");
+}
+
+static void *__cdecl my_CreateSurface(int w, int h)
+{
+    DWORD bits = 0, m[3]; pix32_layout lay;
+    if (screen_layout(&lay, &bits, m)) {          /* screen is 32-bit */
+        hook_ddraw_createsurface();
+        g_want16 = g_realDDCreate != NULL;
+    }
+    void *r = g_realCreateSurf(w, h);
+    g_want16 = 0;
+    return r;
+}
+
 static int __cdecl my_Is555(void)
 {
     int real = g_realIs555();
@@ -160,6 +227,11 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
         g_realUnlock = (PFN_UnlockScreen)*slot_u;
         *slot_l = (void *)my_LockScreen;
         *slot_u = (void *)my_UnlockScreen;
+    }
+    void **slot_c = (void **)((uint8_t *)tab + RTAB_CREATESURF);
+    if (*slot_c != (void *)my_CreateSurface) {
+        g_realCreateSurf = (PFN_CreateSurface)*slot_c;
+        *slot_c = (void *)my_CreateSurface;
     }
     void **slot_f = (void **)((uint8_t *)tab + RTAB_IS555);
     if (*slot_f != (void *)my_Is555) {
