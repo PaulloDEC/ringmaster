@@ -132,9 +132,11 @@ Snapshot counts: 301 sprites, 162 models, 118 world models, 74 containers, 30 no
 World models (doors, lifts and other moving brushwork):
 
 - `+320` points to the WorldData entry (the same pointers as in the main world's world-model array).
-- WorldData `+0` is the BSP in local space; `+4` is a copy in world space that the engine keeps
-  moved with the object. Drawing the `+4` BSP needs no transform.
-- `+324` holds a 4x4 matrix (row-major, translation in the last column) for the object.
+- WorldData `+4` is the BSP in world space at the object's original placement. The engine does
+  not move it (test 8 drew doors that never opened). `+0` is another copy, sometimes centred on the origin.
+- `+324` holds a 4x4 matrix (row-major, translation in the last column) that maps the stored
+  geometry to where the object is now; `+388` holds its inverse. A door at rest has an identity
+  matrix plus a tiny offset (its position minus the centre of its geometry).
 
 ## Lightmap brightness
 

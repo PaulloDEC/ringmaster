@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 8 (doors and lifts)"
+#define REN_VERSION "Ringmaster renderer test 9 (moving doors)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -385,8 +385,10 @@ static int __cdecl r_Init(RenderInit *in)
         int inv = (int)GetPrivateProfileIntA("Debug", "InvertRotation", 0, ini);
         int hp = (int)GetPrivateProfileIntA("Display", "HorPlus", 1, ini);
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
+        extern int g_door_xform;
+        g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
         w3d_init(g_rs, logf_, inv, hp);
-        logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d", hp, inv, g_snapshotOn);
+        logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d DoorTransform=%d", hp, inv, g_snapshotOn, g_door_xform);
     }
     fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);
     glClearColor(0, 0, 0, 1);

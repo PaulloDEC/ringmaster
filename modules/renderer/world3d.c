@@ -274,6 +274,7 @@ static void set_camera(const uint8_t *desc, float aspect)
 
 /* ------------------------------------------------------------ drawing */
 static int g_saturate;
+int g_door_xform = 1;   /* [Debug] DoorTransform */
 
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
@@ -355,7 +356,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
 
 /* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
    KPC object: +40 flags (1 = visible), +64 position, +76 rotation, +118 type (2 = world model);
-   world model +320 -> WorldData {+0 BSP (local), +4 BSP (world space, kept up to date)}. */
+   world model +320 -> WorldData {+4 BSP in world space at its original placement}. */
 static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     static const uint8_t *seen[8192];
@@ -379,7 +380,27 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             if (!wd || !ok_ptr(wd, 8)) continue;
             const uint8_t *wbsp = *(const uint8_t **)(wd + 4);
             if (!wbsp || wbsp == bsp || !ok_ptr(wbsp, 0x70)) continue;
-            draw_bsp(world, wbsp, drawn, lit);
+            /* +324: 4x4 row-major transform from the stored geometry to where the object is now
+               (+388 holds its inverse). The engine does not move the geometry itself. */
+            const float *a = (const float *)(o + 324);
+            if (g_door_xform && ok_ptr(a, 64) && a[15] == 1.0f) {
+                float m[16];
+                for (int r = 0; r < 4; r++)
+                    for (int c = 0; c < 4; c++) m[c * 4 + r] = a[r * 4 + c];
+                static int moved_logged;
+                if (moved_logged < 8 && (fabsf(a[3]) > 1.0f || fabsf(a[7]) > 1.0f || fabsf(a[11]) > 1.0f || a[0] < 0.999f)) {
+                    moved_logged++;
+                    g_log("world model %p moved: offset (%.1f %.1f %.1f), x axis (%.3f %.3f %.3f)",
+                          (const void *)o, a[3], a[7], a[11], a[0], a[4], a[8]);
+                }
+                glMatrixMode(GL_MODELVIEW);
+                glPushMatrix();
+                glMultMatrixf(m);
+                draw_bsp(world, wbsp, drawn, lit);
+                glPopMatrix();
+            } else {
+                draw_bsp(world, wbsp, drawn, lit);
+            }
             count++;
         }
     }
