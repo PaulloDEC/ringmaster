@@ -109,3 +109,34 @@ TextureData (as read by `0x100242b0` / `0x10025010`):
 - Texel position of a point: `dot(p - origin, axis) / grid + 0.5`.
 - Size rule: `floor(max projection / grid) + 2` per axis (matches every polygon checked).
 - Polygons without lightmaps use their vertex colour; surface flag `0x20` = full bright.
+
+## Objects (KPC 1.5, verified in the Bad Streets 1 snapshot)
+
+Objects are found the same way as in LithTech 1.0: each BSP node has a circular
+object list at node `+0x28` (`ObjectList {prev, next, object*}`; walk `prev` from the
+head until you are back at the head). 688 distinct objects were found this way.
+
+KPC's object layout matches d_ren's 1.0 layout up to `+0x34`, then has 8 extra bytes:
+
+| Offset | Field |
+|---|---|
+| `+40` | flags (bit 0 = visible) |
+| `+44` | user flags |
+| `+56` | colour (RGBA) |
+| `+64` | position (vec3) |
+| `+76` | rotation (quaternion x, y, z, w) |
+| `+118` | object type (byte; 0 normal, 1 model, 2 world model, 3 sprite, 4 light, 5 camera, 6 particles, 7 polygrid, 8 line system, 9 container) |
+
+Snapshot counts: 301 sprites, 162 models, 118 world models, 74 containers, 30 normal.
+
+World models (doors, lifts and other moving brushwork):
+
+- `+320` points to the WorldData entry (the same pointers as in the main world's world-model array).
+- WorldData `+0` is the BSP in local space; `+4` is a copy in world space that the engine keeps
+  moved with the object. Drawing the `+4` BSP needs no transform.
+- `+324` holds a 4x4 matrix (row-major, translation in the last column) for the object.
+
+## Lightmap brightness
+
+The original renderer combines texture and lightmap with MODULATE, or MODULATE2X when the
+console variable `Saturate` is 1 (default 0). Ringmaster reads the same variable.

@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 7 (lightmaps)"
+#define REN_VERSION "Ringmaster renderer test 8 (doors and lifts)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

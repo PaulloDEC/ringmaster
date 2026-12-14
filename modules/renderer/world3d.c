@@ -124,81 +124,98 @@ void w3d_unbind_texture(void *shared)
  * grid = main world +0x04 (20). Packed per BSP into 1024x1024 atlas pages.
  */
 #define LM_PAGE 1024
+#define LM_MAXPAGES 64
+#define MAX_BSPS 1024
 typedef struct { uint16_t page, x, y, w, h; } LmSlot;
-typedef struct {
-    const uint8_t *world, *bsp;
-    uint32_t npoly;
-    LmSlot *slots;          /* per polygon; w == 0: no lightmap */
-    GLuint *pages; int npages;
+typedef struct { const uint8_t *bsp; uint32_t npoly; LmSlot *slots; } BspLm;
+
+static struct {
+    const uint8_t *world;
     float grid;
-} LmCache;
-static LmCache g_lm;
+    GLuint pages[LM_MAXPAGES]; int npages;
+    int x, y, shelf;                 /* packer position on the last page */
+    BspLm bsps[MAX_BSPS]; int nbsps;
+    unsigned lightmaps;
+} g_lm;
 
 static void lm_free(void)
 {
-    if (g_lm.pages) { glDeleteTextures(g_lm.npages, g_lm.pages); free(g_lm.pages); }
-    free(g_lm.slots);
+    if (g_lm.npages) glDeleteTextures(g_lm.npages, g_lm.pages);
+    for (int i = 0; i < g_lm.nbsps; i++) free(g_lm.bsps[i].slots);
     memset(&g_lm, 0, sizeof g_lm);
 }
 
 void w3d_forget_world(void) { lm_free(); }
 
-static void lm_build(const uint8_t *world, const uint8_t *bsp, uint8_t **polys, uint32_t npoly)
+static int lm_new_page(void)
 {
-    lm_free();
-    g_lm.world = world; g_lm.bsp = bsp; g_lm.npoly = npoly;
-    g_lm.grid = *(const float *)(world + 0x04);
-    if (!(g_lm.grid > 1.0f && g_lm.grid < 256.0f)) g_lm.grid = 20.0f;
-    g_lm.slots = calloc(npoly, sizeof(LmSlot));
-    if (!g_lm.slots || !glActiveTex) return;
-    /* shelf packing */
-    int page = 0, x = 0, y = 0, shelf = 0, used = 0;
-    uint8_t *rgb = calloc((size_t)LM_PAGE * LM_PAGE, 3);
-    GLuint ids[64]; int nids = 0;
-    if (!rgb) return;
+    if (g_lm.npages >= LM_MAXPAGES) return 0;
+    static uint8_t *zero;
+    if (!zero) zero = calloc((size_t)LM_PAGE * LM_PAGE, 3);
+    if (!zero) return 0;
+    GLuint id; glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, LM_PAGE, LM_PAGE, 0, GL_RGB, GL_UNSIGNED_BYTE, zero);
+    g_lm.pages[g_lm.npages++] = id;
+    g_lm.x = g_lm.y = g_lm.shelf = 0;
+    return 1;
+}
+
+/* Copy one lightmap into the atlas; returns 0 when out of space. */
+static int lm_add(const uint8_t *d, LmSlot *out)
+{
+    int lw = d[0], lh = d[1];
+    if (!g_lm.npages && !lm_new_page()) return 0;
+    if (g_lm.x + lw > LM_PAGE) { g_lm.x = 0; g_lm.y += g_lm.shelf; g_lm.shelf = 0; }
+    if (g_lm.y + lh > LM_PAGE && !lm_new_page()) return 0;
+    static uint8_t rgb[256 * 256 * 3];
+    const uint16_t *src = (const uint16_t *)(d + 2);
+    for (int i = 0; i < lw * lh; i++) {
+        uint16_t v = src[i];
+        int R = v >> 11, G = (v >> 5) & 63, B = v & 31;
+        rgb[i * 3 + 0] = (uint8_t)((R << 3) | (R >> 2));
+        rgb[i * 3 + 1] = (uint8_t)((G << 2) | (G >> 4));
+        rgb[i * 3 + 2] = (uint8_t)((B << 3) | (B >> 2));
+    }
+    glBindTexture(GL_TEXTURE_2D, g_lm.pages[g_lm.npages - 1]);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, g_lm.x, g_lm.y, lw, lh, GL_RGB, GL_UNSIGNED_BYTE, rgb);
+    out->page = (uint16_t)(g_lm.npages - 1); out->x = (uint16_t)g_lm.x; out->y = (uint16_t)g_lm.y;
+    out->w = (uint16_t)lw; out->h = (uint16_t)lh;
+    g_lm.x += lw; if (lh > g_lm.shelf) g_lm.shelf = lh;
+    g_lm.lightmaps++;
+    return 1;
+}
+
+/* Lightmap slots for one BSP, built the first time it is drawn. */
+static LmSlot *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **polys, uint32_t npoly)
+{
+    if (!glActiveTex) return NULL;
+    if (g_lm.world != world) {
+        lm_free();
+        g_lm.world = world;
+        g_lm.grid = *(const float *)(world + 0x04);
+        if (!(g_lm.grid > 1.0f && g_lm.grid < 256.0f)) g_lm.grid = 20.0f;
+    }
+    for (int i = 0; i < g_lm.nbsps; i++)
+        if (g_lm.bsps[i].bsp == bsp && g_lm.bsps[i].npoly == npoly) return g_lm.bsps[i].slots;
+    if (g_lm.nbsps >= MAX_BSPS) return NULL;
+    LmSlot *slots = calloc(npoly, sizeof(LmSlot));
+    if (!slots) return NULL;
     for (uint32_t i = 0; i < npoly; i++) {
         uint8_t *p = polys[i];
         if (!p) continue;
         const uint8_t *d = *(const uint8_t **)(p + 0x38);
-        if (!d || !ok_ptr(d, 2)) continue;
-        int lw = d[0], lh = d[1];
-        if (lw == 0 || lh == 0 || !ok_ptr(d, 2 + (size_t)lw * lh * 2)) continue;
-        if (x + lw > LM_PAGE) { x = 0; y += shelf; shelf = 0; }
-        if (y + lh > LM_PAGE) {                      /* page full: upload, start the next */
-            if (nids >= 64) break;
-            glGenTextures(1, &ids[nids]);
-            glBindTexture(GL_TEXTURE_2D, ids[nids]);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, LM_PAGE, LM_PAGE, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb);
-            nids++; page++; x = y = shelf = 0;
-            memset(rgb, 0, (size_t)LM_PAGE * LM_PAGE * 3);
-        }
-        const uint16_t *src = (const uint16_t *)(d + 2);
-        for (int r = 0; r < lh; r++)
-            for (int c = 0; c < lw; c++) {
-                uint16_t v = src[r * lw + c];
-                uint8_t *o = rgb + ((size_t)(y + r) * LM_PAGE + x + c) * 3;
-                int R = v >> 11, G = (v >> 5) & 63, B = v & 31;
-                o[0] = (uint8_t)((R << 3) | (R >> 2)); o[1] = (uint8_t)((G << 2) | (G >> 4)); o[2] = (uint8_t)((B << 3) | (B >> 2));
-            }
-        g_lm.slots[i].page = (uint16_t)page; g_lm.slots[i].x = (uint16_t)x; g_lm.slots[i].y = (uint16_t)y;
-        g_lm.slots[i].w = (uint16_t)lw; g_lm.slots[i].h = (uint16_t)lh;
-        x += lw; if (lh > shelf) shelf = lh;
-        used++;
+        if (!d || !ok_ptr(d, 2) || !d[0] || !d[1] || !ok_ptr(d, 2 + (size_t)d[0] * d[1] * 2)) continue;
+        if (!lm_add(d, &slots[i])) break;
     }
-    if (nids < 64) {
-        glGenTextures(1, &ids[nids]);
-        glBindTexture(GL_TEXTURE_2D, ids[nids]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, LM_PAGE, LM_PAGE, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb);
-        nids++;
-    }
-    free(rgb);
-    g_lm.pages = malloc(sizeof(GLuint) * nids);
-    if (g_lm.pages) { memcpy(g_lm.pages, ids, sizeof(GLuint) * nids); g_lm.npages = nids; }
-    g_log("lightmaps: %d of %u polygons, %d atlas page(s), grid %.1f", used, npoly, nids, g_lm.grid);
+    BspLm *b = &g_lm.bsps[g_lm.nbsps++];
+    b->bsp = bsp; b->npoly = npoly; b->slots = slots;
+    if (g_lm.nbsps == 1 || (g_lm.nbsps % 50) == 0)
+        g_log("lightmaps: %d BSPs, %u lightmaps, %d atlas page(s), grid %.1f", g_lm.nbsps, g_lm.lightmaps, g_lm.npages, g_lm.grid);
+    return slots;
 }
 
 /* ------------------------------------------------------------ camera */
@@ -256,57 +273,31 @@ static void set_camera(const uint8_t *desc, float aspect)
 }
 
 /* ------------------------------------------------------------ drawing */
-int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
+static int g_saturate;
+
+/* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
+static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
-    static int logged;
-    if (!desc || !ok_ptr(desc, 0xf0)) return 0;
-    uint8_t *ctx = *(uint8_t **)(desc + 0x34);
-    uint8_t *world = (ctx && ok_ptr(ctx, 4)) ? *(uint8_t **)ctx : NULL;
-    if (!world || !ok_ptr(world, 0xd0)) return 0;
-    uint8_t *bsp = *(uint8_t **)(world + 0x08);
-    if (!bsp || !ok_ptr(bsp, 0x70)) return 0;
-    uint32_t npoly = *(uint32_t *)(bsp + 0x50);
+    uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
     uint8_t **polys = *(uint8_t ***)(bsp + 0x4c);
-    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return 0;
-
-    int vx, vy, vw, vh;
-    viewport_for((const int *)(desc + 0xa8), gw, gh, ww, wh, &vx, &vy, &vw, &vh);
-    glViewport(vx, vy, vw, vh);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(vx, vy, vw, vh);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_SCISSOR_TEST);
-    {
-        const int *vr = (const int *)(desc + 0xa8);
-        float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
-        set_camera(desc, aspect);
-    }
-
-    if (logged < 2) {
-        logged++;
-        g_log("render: world %p bsp %p, %u polygons; camera (%.1f %.1f %.1f) fov %.3f/%.3f; viewport %d,%d %dx%d",
-              (void *)world, (void *)bsp, npoly, *(float *)(desc + 0xc4), *(float *)(desc + 0xc8), *(float *)(desc + 0xcc),
-              *(float *)(desc + 0xb8), *(float *)(desc + 0xbc), vx, vy, vw, vh);
-    }
-
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);     /* culling once the winding is confirmed on screen */
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER, 0.5f);
-    glColor4f(1, 1, 1, 1);
-
-    if (g_lm.world != world || g_lm.bsp != bsp || g_lm.npoly != npoly) lm_build(world, bsp, polys, npoly);
-    int use_lm = glActiveTex && glMultiTC2f && g_lm.slots && g_lm.npages > 0;
+    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return;
+    LmSlot *slots = lm_for_bsp(world, bsp, polys, npoly);
+    int use_lm = glActiveTex && glMultiTC2f && slots && g_lm.npages > 0;
     if (use_lm) {
         glActiveTex(GL_TEXTURE1_);
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        if (g_saturate) {        /* the original's "Saturate" console variable: lightmap x2 */
+            glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, 0x8570);      /* GL_COMBINE */
+            glTexEnvi(GL_TEXTURE_ENV, 0x8571, GL_MODULATE);             /* COMBINE_RGB */
+            glTexEnvi(GL_TEXTURE_ENV, 0x8580, GL_TEXTURE);              /* SOURCE0_RGB */
+            glTexEnvi(GL_TEXTURE_ENV, 0x8581, 0x8578);                  /* SOURCE1_RGB = PREVIOUS */
+            glTexEnvf(GL_TEXTURE_ENV, 0x8573, 2.0f);                    /* RGB_SCALE */
+        } else {
+            glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        }
         glActiveTex(GL_TEXTURE0_);
     }
 
     GLuint bound = (GLuint)-1; int lm_bound = -2;
-    unsigned drawn = 0, lit = 0;
     for (uint32_t i = 0; i < npoly; i++) {
         uint8_t *p = polys[i];
         if (!p) continue;
@@ -324,7 +315,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             else glDisable(GL_TEXTURE_2D);
             bound = id;
         }
-        const LmSlot *ls = use_lm ? &g_lm.slots[i] : NULL;
+        const LmSlot *ls = use_lm ? &slots[i] : NULL;
         int want_lm = (ls && ls->w && !(sflags & 0x20)) ? ls->page : -1;   /* 0x20 = full bright */
         if (want_lm != lm_bound) {
             glActiveTex(GL_TEXTURE1_);
@@ -356,13 +347,106 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         }
         glEnd();
         if (want_lm < 0) glColor4f(1, 1, 1, 1);
-        else lit++;
-        drawn++;
+        else (*lit)++;
+        (*drawn)++;
     }
     if (use_lm) { glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_); }
+}
+
+/* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
+   KPC object: +40 flags (1 = visible), +64 position, +76 rotation, +118 type (2 = world model);
+   world model +320 -> WorldData {+0 BSP (local), +4 BSP (world space, kept up to date)}. */
+static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
+{
+    static const uint8_t *seen[8192];
+    memset(seen, 0, sizeof seen);
+    unsigned count = 0;
+    const uint8_t *nodes = *(const uint8_t **)(bsp + 0x10);
+    uint32_t nn = *(const uint32_t *)(bsp + 0x14);
+    if (!nodes || nn > 2000000 || !ok_ptr(nodes, (size_t)nn * 0x34)) return 0;
+    for (uint32_t i = 0; i < nn; i++) {
+        const uint8_t *head = *(const uint8_t **)(nodes + (size_t)i * 0x34 + 0x28);
+        if (!head) continue;
+        const uint8_t *cur = *(const uint8_t **)head;
+        for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
+            const uint8_t *o = *(const uint8_t **)(cur + 8);
+            if (!o || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
+            while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
+            if (seen[h] == o) continue;
+            seen[h] = o;
+            const uint8_t *wd = *(const uint8_t **)(o + 320);
+            if (!wd || !ok_ptr(wd, 8)) continue;
+            const uint8_t *wbsp = *(const uint8_t **)(wd + 4);
+            if (!wbsp || wbsp == bsp || !ok_ptr(wbsp, 0x70)) continue;
+            draw_bsp(world, wbsp, drawn, lit);
+            count++;
+        }
+    }
+    return count;
+}
+
+
+int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
+{
+    static int logged;
+    if (!desc || !ok_ptr(desc, 0xf0)) return 0;
+    uint8_t *ctx = *(uint8_t **)(desc + 0x34);
+    uint8_t *world = (ctx && ok_ptr(ctx, 4)) ? *(uint8_t **)ctx : NULL;
+    if (!world || !ok_ptr(world, 0xd0)) return 0;
+    uint8_t *bsp = *(uint8_t **)(world + 0x08);
+    if (!bsp || !ok_ptr(bsp, 0x70)) return 0;
+    uint32_t npoly = *(uint32_t *)(bsp + 0x50);
+    uint8_t **polys = *(uint8_t ***)(bsp + 0x4c);
+    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return 0;
+
+    int vx, vy, vw, vh;
+    viewport_for((const int *)(desc + 0xa8), gw, gh, ww, wh, &vx, &vy, &vw, &vh);
+    glViewport(vx, vy, vw, vh);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(vx, vy, vw, vh);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    {
+        const int *vr = (const int *)(desc + 0xa8);
+        float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+        set_camera(desc, aspect);
+    }
+
+    {   /* engine console variable "Saturate" (the original's lightmap x2 option) */
+        static int tick;
+        if ((tick++ & 63) == 0) {
+            typedef void *(__cdecl *PFN_GetVar)(const char *);
+            typedef float (__cdecl *PFN_VarFloat)(void *);
+            PFN_GetVar gv = *(PFN_GetVar *)(g_rs + 0x24);
+            PFN_VarFloat vf = *(PFN_VarFloat *)(g_rs + 0x28);
+            void *v = gv ? gv("Saturate") : NULL;
+            int sat = v && vf ? vf(v) >= 0.5f : 0;
+            if (sat != g_saturate) g_log("Saturate %d", sat);
+            g_saturate = sat;
+        }
+    }
+    if (logged < 2) {
+        logged++;
+        g_log("render: world %p bsp %p, %u polygons; camera (%.1f %.1f %.1f) fov %.3f/%.3f; viewport %d,%d %dx%d",
+              (void *)world, (void *)bsp, npoly, *(float *)(desc + 0xc4), *(float *)(desc + 0xc8), *(float *)(desc + 0xcc),
+              *(float *)(desc + 0xb8), *(float *)(desc + 0xbc), vx, vy, vw, vh);
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);     /* culling once the winding is confirmed on screen */
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
+    glColor4f(1, 1, 1, 1);
+
+    unsigned drawn = 0, lit = 0;
+    draw_bsp(world, bsp, &drawn, &lit);
+    unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
-    if (logged == 2) { logged++; g_log("render: drew %u polygons, %u lightmapped", drawn, lit); }
+    if (logged == 2) { logged++; g_log("render: drew %u polygons, %u lightmapped, %u world models", drawn, lit, nobj); }
     return 1;
 }
