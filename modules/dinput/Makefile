@@ -10,12 +10,12 @@ CFLAGS  := -O2 -Wall -Wextra -std=gnu11
 LDFLAGS := -shared -static-libgcc -s -Wl,--enable-stdcall-fixup
 LIBS    := -luser32
 
-SRC := dinput_proxy.c device_proxy.c coalesce.c rawmouse.c rawdecode.c screenfix.c pixconv.c
+SRC := dinput_proxy.c device_proxy.c coalesce.c rawmouse.c rawdecode.c screenfix.c pixconv.c precisetime.c
 OUT := build
 
 all: $(OUT)/dinput.dll
 
-$(OUT)/dinput.dll: $(SRC) dinput.def proxy.h coalesce.h rawmouse.h screenfix.h pixconv.h | $(OUT)
+$(OUT)/dinput.dll: $(SRC) dinput.def proxy.h coalesce.h rawmouse.h screenfix.h pixconv.h precisetime.h | $(OUT)
 	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) dinput.def $(LIBS)
 	cp dinput_proxy.ini $(OUT)/
 

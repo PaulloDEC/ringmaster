@@ -13,6 +13,7 @@
 #include "proxy.h"
 #include "coalesce.h"
 #include "rawmouse.h"
+#include "precisetime.h"
 #include <stdio.h>
 
 static const GUID kIID_IUnknown       = {0x00000000,0x0000,0x0000,{0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
@@ -143,7 +144,7 @@ static void drain_end(ProxyDev *d, HRESULT hr)
         char sums[160]; int p = 0; sums[0] = 0;
         for (int i = 0; i < SUM_SLOTS && p < (int)sizeof sums - 20; i++)
             if (d->sums[i]) p += snprintf(sums + p, sizeof sums - p, " ofs%d=%+ld", i * 4, d->sums[i]);
-        long lag = d->haveTs ? (long)(GetTickCount() - d->tsLast) : -1;
+        long lag = d->haveTs ? (long)(pt_tick() - d->tsLast) : -1;
         logf_("[mouse] drain %lu dt=%.1fms took=%.2fms backlog=%ld calls=%d raw=%d given=%d%s ts=%s%lu..%lu gap=%lums lag=%ldms ovf=%d%s",
               d->drainIdx, dt, took, d->backlog, d->calls, d->raw, d->delivered,
               sums[0] ? sums : " (no movement)",
@@ -216,7 +217,7 @@ static HRESULT refill_raw(ProxyDev *d)
     d->raw += ne;
     d->qhead = 0;
     d->qlen = co_coalesce(evs, ne, d->q, QUEUE_CAP, is_axis_cb, d);
-    DWORD now = GetTickCount();                /* same clock the engine reads for its frame (see refill) */
+    DWORD now = pt_tick();                     /* same clock the engine reads for its frame (see refill) */
     for (int i = 0; i < d->qlen; i++) d->q[i].dwTimeStamp = now;
     return DI_OK;
 }
@@ -249,7 +250,7 @@ static HRESULT refill(ProxyDev *d)
          * frame's "now". Stamping this frame's events with the same clock
          * reading makes the measured span exactly one frame, so the filter
          * outputs exactly the movement that arrived (with InputRate <= ~1). */
-        DWORD now = GetTickCount();
+        DWORD now = pt_tick();
         for (int i = 0; i < d->qlen; i++) d->q[i].dwTimeStamp = now;
     }
     return result;

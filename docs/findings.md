@@ -182,3 +182,16 @@ compatibility options set on `client.exe`). So the rainbow 2D is Windows'
 per PC. Decision: stop patching DirectDraw; v0.1 replaces `d3d.ren` with our own
 OpenGL renderer. See `renderer-interface.md`. Proxy screen hooks stay in the
 code, off by default (`Fix32BitScreen=0`), with the diagnostics.
+
+## Frame clock and mouse turning (14 Dec 2026)
+
+- `default.cfg` can cap the frame rate with the engine's `MaxFPS` console variable
+  (client.exe clamps it to 10..200; 0 = no cap). The options menu's "Limit Frame Rate"
+  writes 30 or 0. A value of 60 held the game at 57-59 fps.
+- With the cap raised, walking looked as smooth as the frame rate but turning the view
+  looked like ~60 fps. client.exe reads `GetTickCount()` once per frame (0x1cd42c3) as
+  the frame time, and the mouse code measures each frame's movement against the previous
+  frame's reading. GetTickCount only changes every ~15.6 ms, so above ~64 fps the mouse
+  effectively updated at ~64 Hz.
+- Proxy v12 points client.exe's GetTickCount import at a 1 ms clock built on
+  QueryPerformanceCounter (`[Proxy] PreciseTimer=1`). The mouse timestamps use the same clock.
