@@ -1,0 +1,99 @@
+# Technical findings
+
+Everything established so far about the game's internals. Addresses are for the **US 1.13** files unless noted; `client.exe` 1.13 loads at its preferred base `0x01CA0000` and `d3d.ren` at `0x10000000`.
+
+| File (1.13) | MD5 | Notes |
+| --- | --- | --- |
+| `client.exe` | `2c78c7f70932…` | Engine. PE timestamp `0x3A831A25` (Feb 2001) |
+| `cshell.dll` | `aac9b419fe8e…` | Client game code: HUD, menus, player |
+| `d3d.ren` | `d1dfc4df3448…` | Renderer DLL |
+| `object.lto` | `683102b9f61e…` | Game objects |
+| `server.dll` | `1f2a62b8d14b…` | Server (runs locally in single player) |
+| `psycho.exe` | `6f42d187acbb…` | Launcher (unchanged build since 1.1) |
+
+Full SHA-256 lists: `patcher/manifests/`.
+
+## Startup order (`client.exe`)
+
+| Address | What happens |
+| --- | --- |
+| `0x1cb2b27` | Input init, including `EnumDevices` over **all** attached devices |
+| `0x1cb2b92` | `default.cfg` executed |
+| after | Command-line `+`/`++` settings, then (most likely) `autoexec.cfg` |
+| `0x1cb2bb8` | Error log set up (`ErrorLog`) |
+
+Input init runs **before any config is read**, so config files can't influence the startup crash. `cshell.dll` later executes `configs\<profile>.cfg`. The game rewrites `autoexec.cfg` on exit, and that file is read after `default.cfg`.
+
+## Diagnostics built into the game
+
+| Setting / source | Effect |
+| --- | --- |
+| `"ErrorLog" "1"` (storage `0x1d4b6b4`) | Copies every console line to `error.log` (name from `errorlogfile`), opened with mode `wtc` |
+| `"AlwaysFlushLog" "1"` (`0x1d4b6b8`) | Flushes after each line, so the log survives a crash or End Task |
+| `"RenderDebug" "5"` (`d3d.ren` `0x10166910`) | Shows the renderer's level-1 messages (filter at `0x1001aab0`), e.g. why devices are rejected |
+| `OutputDebugStringA` (`client.exe` `0x1cc3710`) | printf-style debug output; prints `LithTech build %s initialized in %.2f seconds.` Visible with DebugView |
+| `d3d.ren` | Prints `*** glup ***` once per display mode enumerated |
+
+## Input (`client.exe`)
+
+- `DirectInputCreateA(…, 0x700, …)`, falling back to version `0x300`. The only `DINPUT.dll` import.
+- `EnumDevices(0, cb=0x1cd3c60, NULL, DIEDFL_ATTACHEDONLY)` at `0x1cd3c3c`. Each device becomes a `0x300`-byte heap record in a linked list (head `0x1d4ba5c`); the instance name is copied with a 100-byte limit to `+0x0c`, the GUID to `+0x70`, the type to `+0x80`.
+- `enabledevice` handler `0x1cd3f40`: `##mouse` and `##keyboard` use `GUID_SysMouse` / `GUID_SysKeyboard`; `##joystick` is the first enumerated device of type 4. `CreateDevice` → `QueryInterface(IID_IDirectInputDevice2A)` → `SetCooperativeLevel` (joystick `EXCLUSIVE|FOREGROUND`, others `NONEXCLUSIVE|FOREGROUND`) → `SetDataFormat` → `Acquire`. The record's `+0x2f8` flag is set for `##mouse`.
+- Joystick data format at `0x1d38338` is the standard `c_dfDIJoystick` (80 bytes, 32 buttons).
+- Bindings rebuild the data format at `0x1cd6490`: one 4-byte slot per bound object. The mouse ends up as: Y axis `ofs 0` (type `0x101`), X axis `ofs 4` (`0x001`), button 0 `ofs 8` (`0x304`), button 1 `ofs 12` (`0x404`). `DIPROP_BUFFERSIZE` is 64.
+- Per-frame read, `0x1cd4321`: `GetTickCount()` at `0x1cd42c3` is the frame's "now". `GetDeviceData` asks for 1 event if the `+0x2f8` flag is set (the mouse) and loops until it returns 0, otherwise 64 events at once. `DI_BUFFEROVERFLOW` only prints a console message.
+- Axis filter, per binding, from `0x1cd43bc`:
+
+```c
+if (first) { rate = 0; span = 0; last_ts = device->last_now; }
+else       { rate *= span; }
+dt = ev.dwTimeStamp - last_ts;
+if (span < 2 * frame_dt && dt <= InputRate) dt = InputRate;   /* InputRate at 0x1d4b668 */
+span += dt; last_ts = ev.dwTimeStamp;
+rate = (ev.dwData * 10000 + rate) / span;
+/* end of frame (0x1cd45e3): output += rate * min(span, frame_dt);
+   leftover span (and movement) carries into the next frame */
+```
+
+  `InputRate` defaults to 60, a 60 ms smoothing window. Both clocks are `GetTickCount` (~15.6 ms ticks).
+
+- `SetCursorPos` / `ClipCursor` are only used to centre the cursor in the window on activation, not every frame.
+
+### Problems found and fixed in `modules/dinput`
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Crash or hang at startup, no window | Windows' DirectInput (`dinput.dll` 10.0.26100.8115, fault at `+0x12941`) overruns a table while parsing a HID device's controls during the all-devices `EnumDevices`. Shows as `DINPUT.dll` or varying `ntdll.dll` access violations, or a hang | Report only the system keyboard and mouse (`Mode=2`) |
+| Laggy, uneven aim | `InputRate 60` smoothing plus coarse timestamps | `InputRate 1`, and one event per axis per frame stamped with the engine's own `GetTickCount` reading |
+| Speed lurching in-game | DirectInput delivers movement in batches out of step with frames: ~11% of frames got almost nothing, ~9% double | Read the mouse with Raw Input instead |
+
+## Renderer (`d3d.ren`)
+
+- Exports `RenderDLLSetup`, `GetSupportedModes` (`0x1001a770`), `FreeModeList`.
+- Display modes: `EnumDisplayModes` callback `0x1001a6c0`, 16 and 32 bpp only, one `0x1a4`-byte heap node per mode, strings capped at 99 characters.
+- `SetRenderMode` at `0x1001a2d0`: builds the device list with `fcn 0x100310f0` (`DirectDrawEnumerateExA` with flags 7, falling back to `DirectDrawEnumerateA`; callback `0x10031160` creates each DirectDraw object and calls `GetCaps` with 0x17c-byte `DDCAPS`). It then tries the device the launcher named (mode record `+0xc9`), then every other device, through `fcn 0x1001f710`. If all fail: `Can't find any d3d devices to use!` then `SetRenderMode returned DE_UNABLETORESTOREVIDEO`.
+- On the test PC every device fails on Windows' own DirectDraw; with dxwrapper (DirectDraw 7 → Direct3D 9) one is accepted. The difference between what each reports is the lead for a native fix.
+
+## Launcher and CD check (`psycho.exe`)
+
+- Settings live in `HKEY_CURRENT_USER\Software\Third Law Interactive\Psycho Circus Launcher\1.0`: `RezInstalled`, `MusicInstalled`, `MoviesInstalled`, `InstallPath`.
+- The disc scan (`0x4018f0`) checks drives A to Z for a CD-ROM (`GetDriveTypeA == 5`) holding `\Psycho\PSYCHO.EXE`. At `0x403cc7` it is **skipped when all three `…Installed` values are set**; otherwise a missing disc shows a message box and stops.
+- Engine command line: `CLIENT.EXE -windowtitle "The Nightmare Child" -rez "…psycho.rez" -exedir "…" ++RenderDll … ++screenwidth %i ++screenheight %i ++screendepth %i ++CardDesc …`. Screen settings on the command line override `default.cfg`.
+- The `GetDriveTypeA` imports in `client.exe` and `server.dll` belong to the C runtime's `_stat`, not a disc check.
+
+## Audio and video
+
+- Sound: Miles Sound System 5.0f (1999), `mss32.dll` (about 60 functions used).
+- Music: DirectMusic content (`.sty` styles, `.dls` instruments, `.tpl` templates) through `ima.dll`.
+- Movies: 6 Smacker `.smk` files through `smackw32.dll`.
+
+## Observed behaviour on the test PC (zoli's dxwrapper in place)
+
+- In-game: a steady 60 fps (frames 16.7 ms, max about 19 ms).
+- Menus: a steady ~44 fps (frames about 22.7 ms).
+- Loading: long, irregular frames.
+- Injected into the game: RivaTuner Statistics Server (`RTSSHooks.dll`), Bitdefender (`atcuf32.dll`, `bdhkm32.dll`), and a Windows compatibility shim (`AcGenral.dll`).
+
+## 1.0 to 1.13 update contents
+
+15 files added, 13 changed, none deleted (`patcher/manifests/us_1.0_to_1.13.json`). `KPCPatch.rez` (17 MB) holds the new data. `AphexInstallFull10b5.EXE` is a GameSpy Arcade installer and can be dropped. `Dedicated.exe`, `server.cfg` and `server_bighead.cfg` are multiplayer-only.

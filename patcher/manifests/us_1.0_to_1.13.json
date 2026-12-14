@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "added": [
+    {
+      "path": "AphexInstallFull10b5.EXE",
+      "sha256": "ecd875d31c1285095c4e2d0d2d6a3f5b7da797e4415118beef58977f27696cdc"
+    },
+    {
+      "path": "changes.txt",
+      "sha256": "876505c5ae1d4750f5362c031639752d0f6c5387d3b38ad0e76ac2742f1e4571"
+    },
+    {
+      "path": "Dedicated.exe",
+      "sha256": "19d7766c949b2278ec1e99c9e559312d35fd26456bb2539d9e525abad8a829a8"
+    },
+    {
+      "path": "dedicated.txt",
+      "sha256": "35947bbdaaf76dfb13f79d839bdb6ac2322e231c5e6e19ed429cff504b7457cf"
+    },
+    {
+      "path": "KPCPatch.rez",
+      "sha256": "f740b787c684cc27830594f50395d2596a9de02fd7b0e49fddf0f6fd471f37fd"
+    },
+    {
+      "path": "MSS16.DLL",
+      "sha256": "9295c812620ae66db510dfaaaa05b81b488dff97abf6fb95a96b8b9e3a34b5dd"
+    },
+    {
+      "path": "MSSA3D.M3D",
+      "sha256": "eb1e1b769d4944f92436d4802158966c03455381f351ed42de050450151f2f48"
+    },
+    {
+      "path": "MSSB16.TSK",
+      "sha256": "9e610c299313f5a95d31e779b0b846f7006758ae416a27a62fa2e2fb13884b7e"
+    },
+    {
+      "path": "MSSDS3DH.M3D",
+      "sha256": "c806bfac676a8c9307dc40fb0d1ff91cd1fc419e1936019a311b74147b8b1447"
+    },
+    {
+      "path": "MSSDS3DS.M3D",
+      "sha256": "ad61f6ff128e02a10f01bcf57fe8ffc1a62b2494578cb4a48aa8d3765feb07ad"
+    },
+    {
+      "path": "MSSEAX.M3D",
+      "sha256": "9590614acf191d29cb0fdfe7a1bacd27d20270e8b1381258639ddaaafed1b8b0"
+    },
+    {
+      "path": "MSSFAST.M3D",
+      "sha256": "7e853d97248d9f70dedfe82220264534e1d1c125679bde1e6735eb1cf3ba91ea"
+    },
+    {
+      "path": "MSSRSX.M3D",
+      "sha256": "58089dfd2005310a908cfd478f64a8667e6f7ff241b13dd270745f38fc35d5c9"
+    },
+    {
+      "path": "server.cfg",
+      "sha256": "0dd37bb552ad75a6586e444f436ef8ed45be31dbba46df1bce3ee9b31553c205"
+    },
+    {
+      "path": "server_bighead.cfg",
+      "sha256": "19219128c53c1fb89de89ead8951336acf4bcfc84e2c6a9a7d68fb8a7a0cf121"
+    }
+  ],
+  "modified": [
+    {
+      "path": "client.exe",
+      "sha256": "16131ccf2f80a7569a347f8311158b38bab816e6d08a0c1d9a6e861df472f156"
+    },
+    {
+      "path": "cres.dll",
+      "sha256": "217571ade46ff4608245bd12d89ad33fa90f7ca88ccf662b125055e73a12a17b"
+    },
+    {
+      "path": "cshell.dll",
+      "sha256": "703813a4dff8da967f5cc81bd587ad63b3c20b2b3b15dbbdb04459cf9f0db5e9"
+    },
+    {
+      "path": "d3d.ren",
+      "sha256": "b021cc3640c8cca36805f916e34b4c773a40a260cc25c5229fbf9f59d0f9212a"
+    },
+    {
+      "path": "default.cfg",
+      "sha256": "2ea075fac9bf1407f050c9ce405cb8624af24c5d8414f6dd6c63db77f3194cc9"
+    },
+    {
+      "path": "help.txt",
+      "sha256": "bc5db88e05f8341bd647a0d3256980aa1044056463885e956e858d6a8b3cdc6c"
+    },
+    {
+      "path": "ima.dll",
+      "sha256": "1ea9897028f497e7313857f60d917dc5cbd65a211a3468666fd4246f1554463b"
+    },
+    {
+      "path": "MapLists/default_map_list.txt",
+      "sha256": "8480158a98f82ce6a05f893ac72d668e530b0bca13bb635c57ee79f4c1910298"
+    },
+    {
+      "path": "object.lto",
+      "sha256": "3a03f8796c482b1a7ad72755df33ee8f1f8056bb10957f6f700e64bd006b3e5b"
+    },
+    {
+      "path": "psycho.exe",
+      "sha256": "4c50092eeda3459905c57426d61802503e903844ebcbbe109e986bbe4bf841d3"
+    },
+    {
+      "path": "readme.txt",
+      "sha256": "f6504e2b6cc3160e790c1c1c678e00b824de5a13337b154aa558a5180e77e2b2"
+    },
+    {
+      "path": "server.dll",
+      "sha256": "93178237bf15f09b5f9316232309d30df623a9c62cc296874dd83c51aa5e40bf"
+    },
+    {
+      "path": "sres.dll",
+      "sha256": "873a8be32fc8fd15468c9a0254a85d9a6204b6aacdedd4c78e747ebff96447e0"
+    }
+  ],
+  "deleted": []
+}

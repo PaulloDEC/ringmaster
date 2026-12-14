@@ -1,0 +1,32 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dinput:
+    name: Input module (dinput.dll)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install 32-bit MinGW
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+
+      - name: Unit tests
+        working-directory: modules/dinput
+        run: make test
+
+      - name: Build dinput.dll
+        working-directory: modules/dinput
+        run: make
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ringmaster-dinput
+          path: |
+            modules/dinput/build/dinput.dll
+            modules/dinput/build/dinput_proxy.ini

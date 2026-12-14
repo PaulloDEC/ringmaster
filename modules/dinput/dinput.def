@@ -1,0 +1,7 @@
+LIBRARY dinput.dll
+EXPORTS
+    DirectInputCreateA = DirectInputCreateA@16
+    DirectInputCreateW = DirectInputCreateW@16
+    DirectInputCreateEx = DirectInputCreateEx@20
+    DllGetClassObject = DllGetClassObject@12 PRIVATE
+    DllCanUnloadNow = DllCanUnloadNow@0 PRIVATE

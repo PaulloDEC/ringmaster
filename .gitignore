@@ -1,0 +1,34 @@
+# Build output
+build/
+*.o
+*.obj
+
+# Game files never belong in this repository
+*.rez
+*.REZ
+*.ren
+*.lto
+*.smk
+*.exe
+*.EXE
+*.dll
+*.DLL
+*.m3d
+*.M3D
+
+# Logs from test runs
+*.log
+error.log
+dinput_proxy.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
