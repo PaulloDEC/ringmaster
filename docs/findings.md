@@ -97,3 +97,31 @@ rate = (ev.dwData * 10000 + rate) / span;
 ## 1.0 to 1.13 update contents
 
 15 files added, 13 changed, none deleted (`patcher/manifests/us_1.0_to_1.13.json`). `KPCPatch.rez` (17 MB) holds the new data. `AphexInstallFull10b5.EXE` is a GameSpy Arcade installer and can be dropped. `Dedicated.exe`, `server.cfg` and `server_bighead.cfg` are multiplayer-only.
+
+## Rainbow menus and videos (work PC, 14 Dec 2026)
+
+Symptom: full-screen 2D art (menu backgrounds, videos) shows rainbow noise and is
+squashed into the left half of the screen; text, buttons and the 3D world are fine.
+
+Confirmed by simulation (YouTube reference frame → RGB565 → bytes copied row by row
+into a 32-bit XRGB surface): the result matches the user's Print Screen exactly.
+So the engine writes 16-bit pixels straight into a 32-bit screen surface.
+
+Cause in `d3d.ren` 1.13, screen-format check at `0x1001a50f`–`0x1001a63d`:
+- Gets the primary surface's DDPIXELFORMAT (`vtbl+0x54`) and counts mask bits
+  (`0x1001ac40`).
+- R=G=B=5 → sets `is555` (`0x10166884`) = 1. R=5,G=6,B=5 → `is555` = 0.
+- Otherwise, if `dwRGBBitCount == 32` (`cmp [esp+0x2c], 0x20` at `0x1001a63d`),
+  it **accepts the 32-bit screen silently** and leaves `is555` = 0, so the engine
+  keeps believing the screen is 16-bit RGB565.
+- Any other format → "Unknown DirectDraw surface format." (not seen in logs).
+- `0x10022678` returns `is555` to the engine; the engine's 2D code formats its
+  pixels from that.
+
+Tests that made no difference: `"BitDepth"` in autoexec.cfg (not a real setting;
+the game removes it), Windows "Reduced color mode 16-bit" compatibility option.
+
+Fix direction: when the screen is 32-bit, give the engine a 16-bit RGB565 shadow
+buffer for its 2D writes and convert to 32-bit when it's presented (or make the
+renderer genuinely run a 16-bit display mode). The converting approach is more robust
+on modern Windows and carries over to the planned OpenGL renderer.
