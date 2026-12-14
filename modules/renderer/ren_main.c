@@ -15,6 +15,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <GL/gl.h>
+#include <dbghelp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +31,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 3"
+#define REN_VERSION "Ringmaster renderer test 4 (3D research)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -44,6 +45,43 @@ static void logf_(const char *fmt, ...)
     va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
     fputc('\n', g_log);
     fflush(g_log);
+}
+
+static void hexdump(const char *what, const void *p, size_t n)
+{
+    if (!g_log || !p) return;
+    MEMORY_BASIC_INFORMATION mi;
+    if (!VirtualQuery(p, &mi, sizeof mi) || mi.State != MEM_COMMIT) { logf_("%s %p: not readable", what, p); return; }
+    size_t avail = (size_t)((uint8_t *)mi.BaseAddress + mi.RegionSize - (uint8_t *)p);
+    if (n > avail) n = avail;
+    logf_("%s %p (%u bytes):", what, p, (unsigned)n);
+    const uint8_t *b = p;
+    for (size_t i = 0; i < n; i += 16) {
+        char line[128]; int k = sprintf(line, "  +%03x ", (unsigned)i);
+        for (size_t j = 0; j < 16 && i + j < n; j++) k += sprintf(line + k, "%02x ", b[i + j]);
+        fprintf(g_log, "%s\n", line);
+    }
+    fflush(g_log);
+}
+
+/* One memory snapshot per run, a little way into the first level, for offline study. */
+static int g_dumped, g_scenesSinceContext;
+static void write_snapshot(const char *why)
+{
+    if (g_dumped) return;
+    g_dumped = 1;
+    char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
+    char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
+    strncat(p, "ringmaster_snapshot.dmp", MAX_PATH - strlen(p) - 1);
+    HANDLE f = CreateFileA(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) { logf_("snapshot: cannot create %s (%lu)", p, GetLastError()); return; }
+    BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                                (MINIDUMP_TYPE)(MiniDumpWithDataSegs | MiniDumpWithPrivateReadWriteMemory |
+                                                MiniDumpWithIndirectlyReferencedMemory),
+                                NULL, NULL, NULL);
+    DWORD size = GetFileSize(f, NULL);
+    CloseHandle(f);
+    logf_("snapshot (%s): %s, %lu bytes, %s", why, ok ? "written" : "FAILED", (unsigned long)size, p);
 }
 
 /* Log the first few calls of each function, then a count every so often. */
@@ -274,7 +312,12 @@ static void __cdecl r_Term(void)
 }
 
 static void __cdecl r_SetSoftSky(void *p)             { CALL_LOG("SetSoftSky", "%p", p); }
-static void __cdecl r_BindTexture(void *t, int b)     { CALL_LOG("BindTexture", "%p %d", t, b); }
+static void __cdecl r_BindTexture(void *t, int b)
+{
+    static int n;
+    CALL_LOG("BindTexture", "%p %d", t, b);
+    if (n++ < 3) hexdump("SharedTexture", t, 0x60);
+}
 static void __cdecl r_UnbindTexture(void *t)          { CALL_LOG("UnbindTexture", "%p", t); }
 static int  __cdecl r_QueryDeletePalette(void *p)     { CALL_LOG("QueryDeletePalette", "%p", p); return 1; }
 static int  __cdecl r_SetMasterPalette(void *t)       { CALL_LOG("SetMasterPalette", "%p", t); return 1; }
@@ -282,7 +325,11 @@ static int  __cdecl r_SetMasterPalette(void *t)       { CALL_LOG("SetMasterPalet
 static void *__cdecl r_CreateContext(void *init)
 {
     CALL_LOG("CreateContext", "%p", init);
-    return calloc(1, 0x448);
+    hexdump("RenderContextInit", init, 0x100);
+    void *c = calloc(1, 0x448);
+    logf_("CreateContext -> our context %p", c);
+    g_scenesSinceContext = 0;
+    return c;
 }
 static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); free(c); }
 
@@ -302,7 +349,18 @@ static int __cdecl r_IsIn3D(void)           { return g_in3d; }
 static int __cdecl r_StartOptimized2D(void) { CALL_LOG("StartOptimized2D", ""); g_inOpt2d = 1; return 1; }
 static void __cdecl r_EndOptimized2D(void)  { CALL_LOG("EndOptimized2D", ""); g_inOpt2d = 0; }
 static int __cdecl r_IsInOptimized2D(void)  { return g_inOpt2d; }
-static int __cdecl r_RenderScene(void *desc){ CALL_LOG("RenderScene", "%p", desc); return 1; }
+static int __cdecl r_RenderScene(void *desc)
+{
+    static int dumped_descs;
+    CALL_LOG("RenderScene", "%p", desc);
+    g_scenesSinceContext++;
+    if (dumped_descs < 2) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
+    if (g_scenesSinceContext == 300 && !g_dumped) {
+        hexdump("SceneDesc at snapshot", desc, 0x120);
+        write_snapshot("300th scene of a level");
+    }
+    return 1;
+}
 
 static void __cdecl r_RenderCommand(int argc, const char **argv)
 {

@@ -8,7 +8,7 @@ CROSS   ?= i686-w64-mingw32-gcc
 HOSTCC  ?= gcc
 CFLAGS  := -O2 -Wall -Wextra -std=gnu11
 LDFLAGS := -shared -static-libgcc -s
-LIBS    := -lopengl32 -lgdi32 -luser32
+LIBS    := -lopengl32 -lgdi32 -luser32 -ldbghelp
 
 SRC := ren_main.c blit16.c fakedd.c
 OUT := build
