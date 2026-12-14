@@ -14,6 +14,26 @@ DLL. First pass, 14 Dec 2026; confidence is marked.
   options were set on `client.exe` (built-in Windows database).
 - Both: high-resolution mode changes fail.
 
+## Prior work
+
+**d_ren** (github.com/Five-Damned-Dollarz/LithTech-1-Renderer, D/Vulkan, 2021–22,
+no licence stated) reverse-engineered the LithTech 1.0 renderer interface and has a
+`LITHTECH_1_5` variant. Its 1.5 layout matches every offset found independently in
+KPC's binaries above, and supplied names for the entries marked "d_ren". Used as a
+reference only; no code taken. Notable points from it:
+- `Init(RenderStructInit*)`: the `RMode` (0x1a4 bytes) then the main window
+  (`+0x1a4`); returns 0 OK, 1 pixel-format error, 10 DirectDraw failure.
+- `GetHook` must serve "LPDIRECTDRAW" and "BACKBUFFER" for Smacker video.
+- The author reports OpenGL could not get a context on Shogo's window (so used
+  Vulkan); KPC's window is a plain class (style `0x0b`, black brush, style
+  `0x10810000`, created at `client.exe 0x1ca68ab`), and the engine imports no
+  graphics API itself. Test build 1 checks this directly.
+- A 5000-pixel surface limit in the engine (KPC: `0x1caf8fd`).
+
+Also relevant: the GPL "Jupiter Ex" LithTech source (much newer engine; names
+only) and Monolith's Shogo/Blood 2/NOLF game-code releases (the cshell side:
+camera/FOV, HUD).
+
 ## How a renderer is loaded
 
 1. The engine loads the DLL named by `renderdll` and calls its exports:
@@ -27,13 +47,20 @@ DLL. First pass, 14 Dec 2026; confidence is marked.
 
 | Offset | What | Confidence |
 |---|---|---|
-| +0x00..+0x3c | Engine callbacks, set at `0x1cf31fc`–`0x1cf3297` (`0x1cf2ad0`, `0x1cf32b0`, … `0x1cf34d0`) | to map |
-| +0x14 | Callback used by `+0x70` (texture related) | low |
+| +0x00 | GetAttachmentObject | d_ren |
+| +0x04 | GetTexture(SharedTexture*, …) → texture data | d_ren |
+| +0x08 | FreeTexture | d_ren |
+| +0x0c..+0x18 | palette helpers | d_ren (guesses) |
+| +0x1c | RunConsoleString | d_ren |
+| +0x20 | CPrint (console print) | d_ren |
 | +0x24 | GetParameter(name) → handle (renderer reads console variables: "windowed", "SysMem", "WorldWarbleSpeed", …) | high |
-| +0x28 | Parameter value as float | medium |
+| +0x28 | Parameter value as float | high (d_ren agrees) |
 | +0x2c | Parameter value as string | high |
 | +0x40, +0x44 | Screen width, height (renderer writes them; PsychoFixer reads `0x1d4c648`/`0x1d4c64c`) | high |
-| +0x48 | set by the engine | to map |
+| +0x30 | (does nothing in d3d.ren) | d_ren |
+| +0x34..+0x3c | 1.5-only: small alloc/free + unknown | d_ren |
+| +0x48 | is_init | high (d_ren 1.5 assert) |
+| +0x4c..+0x58 | stats (texture/lightmap memory) | d_ren |
 
 ## Renderer → engine (filled by `RenderDLLSetup`, `d3d.ren 0x1001a860`)
 
@@ -41,26 +68,26 @@ DLL. First pass, 14 Dec 2026; confidence is marked.
 |---|---|---|---|
 | +0x5c | `0x1001a1b0` | Init(RMode*) — `r_InitRender` | Reads `windowed`; sets mode; always asks DirectDraw for **16-bit** (`0x10166778 = 16`) |
 | +0x60 | `0x1001a160` | Term — `r_TermRender` | |
-| +0x64 | `0x100305d0` | (no-op in D3D) | called near sky/env texture setup |
+| +0x64 | `0x100305d0` | SetSoftSky (no-op in D3D) | |
 | +0x68 | `0x100256f0` | BindTexture | "Uploading a (%dx%d) texture" |
 | +0x6c | `0x100257e0` | UnbindTexture | |
-| +0x70 | `0x10025800` | texture query (uses engine +0x14) | to map |
+| +0x70 | `0x10025800` | QueryDeletePalette | |
 | +0x74 | `0x10025880` | SetMasterPalette | "Unable to set master palette" |
-| +0x78 | `0x10020300` | CreateContext (allocates 0x448) | medium |
-| +0x7c | `0x10020360` | DeleteContext | medium |
-| +0x80 | `0x1001bd00` | Clear — "ClearScreen" | |
+| +0x78 | `0x10020300` | CreateContext(RenderContextInit*) (allocates 0x448) | |
+| +0x7c | `0x10020360` | DeleteContext | |
+| +0x80 | `0x1001bd00` | Clear(Rect*, flags: 1 colour, 2 depth) — "ClearScreen" | |
 | +0x84 | `0x10020980` | Start3D | |
 | +0x88 | `0x100209b0` | End3D | |
 | +0x8c | `0x100209e0` | IsIn3D | returns flag `0x10167240` |
 | +0x90 | `0x10021270` | StartOptimized2D | |
 | +0x94 | `0x10021330` | EndOptimized2D | |
 | +0x98 | `0x100213e0` | IsInOptimized2D | flag `0x10167244` |
-| +0x9c | `0x1001d420` | RenderScene (world + objects) | the big one; "tried to render 3D while in optimized 2D mode" |
+| +0x9c | `0x1001d420` | RenderScene(SceneDesc*) (world + objects) | the big one; SceneDesc carries view rect, **fov_x/fov_y**, camera position/rotation, object list, model hook |
 | +0xa0 | `0x10020450` | RenderCommand (console: LISTDEVICES, …) | |
 | +0xa4 | `0x1001a000` | GetHook(name) | "BACKBUFFER" → screen surface, "LPDIRECTDRAW" → DirectDraw (used by the video player) |
 | +0xa8 | `0x1002267e` | SwapBuffers / Flip | gamma ("Gamma") |
-| +0xac | `0x10020970` | returns 0 | to map |
-| +0xb0 | `0x10022678` | Is555 (screen 16-bit layout) | engine and Smacker draw 2D in this layout |
+| +0xac | `0x10020970` | GetInfoFlags (returns 0) | |
+| +0xb0 | `0x10022678` | GetBufferFormat: 0 = 565, 1 = 555 | engine and Smacker draw 2D in this layout |
 | +0xb4 | `0x10021900` | CreateSurface(w, h) | 2D image (system memory, no pixel format) |
 | +0xb8 | `0x100219cb` | DeleteSurface | |
 | +0xbc | `0x100219ec` | GetSurfaceInfo(s, &w, &h, &pitch) | |
@@ -72,13 +99,13 @@ DLL. First pass, 14 Dec 2026; confidence is marked.
 | +0xd4 | `0x10021aec` | UnlockScreen | |
 | +0xd8 | `0x10021bf6` | BlitToScreen(params) | texture version → D3D quad; else DirectDraw Blt (`0x10021b14`), colour key |
 | +0xdc | `0x10022458` | MakeScreenShot — "Screenshot", `%s%d.bmp` | |
-| +0xe0 | `0x1001ab80` | to map | |
-| +0xe4 | `0x1002278e` | to map (screen desc; engine calls once at `0x1cb22c1`) | |
-| +0xe8 | `0x1001a6b0` | debug ("*** glup ***") | |
-| +0xec | `0x10021c36` | to map (saves PCX; engine `0x1cb22eb`) | |
-| +0xf0 | `0x100209f0` | set a global (`0x101671fc`) — sky/shadow texture setup | |
-| +0xf4 | `0x10020a00` | sky/shadow texture setup | |
-| +0xf8 | `0x10020a20` | set a flag (`0x10166fac`) at init | |
+| +0xe0 | `0x1001ab80` | ReadConsoleVariables | |
+| +0xe4 | `0x1002278e` | 1.5-only, 1 arg (d_ren guesses GetBackBufferCount; engine wrapper `0x1cb22b0`) | unsure |
+| +0xe8 | `0x1001a6b0` | 1.5-only, no args (debug "*** glup ***"; d_ren guesses CreateNewBackBuffer) | unsure |
+| +0xec | `0x10021c36` | 1.5-only, (file, w, h): writes an image file (PCX) | |
+| +0xf0 | `0x100209f0` | SetEnvironmentMapTexture | |
+| +0xf4 | `0x10020a00` | set a global pan (sky shadow / fog layer: texture, offset, scale) | |
+| +0xf8 | `0x10020a20` | (byte) flag, set at init | |
 
 ## The video player bypasses the interface
 
