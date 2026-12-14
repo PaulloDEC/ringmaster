@@ -770,11 +770,23 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         glDepthMask(GL_FALSE);
     }
     glColor4f(g_model_light, g_model_light, g_model_light, alpha / 255.0f);
+    /* Hidden nodes: object +0x194 points to a list of node indices ending in 0xff. The player
+       model uses it to hide the upper body that the separate torso and head models replace. */
+    uint8_t hidden[MDL_MAXNODES];
+    int any_hidden = 0;
+    memset(hidden, 0, sizeof hidden);
+    const uint8_t *hl = *(const uint8_t *const *)(o + 0x194);
+    if (hl && ok_ptr(hl, 1)) {
+        for (int k = 0; k < 64 && ok_ptr(hl + k, 1) && hl[k] != 0xff; k++)
+            if (hl[k] < nn) { hidden[hl[k]] = 1; any_hidden = 1; }
+    }
     static float va[65536 * 3][5];
     uint32_t nt = 0;
     for (uint32_t f = 0; f < nf && nt < 65536; f++) {
         const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
         if (fi[0] >= nv || fi[1] >= nv || fi[2] >= nv) continue;
+        if (any_hidden && (hidden[verts[(size_t)fi[0] * 28 + 23] % nn] || hidden[verts[(size_t)fi[1] * 28 + 23] % nn] ||
+                           hidden[verts[(size_t)fi[2] * 28 + 23] % nn])) continue;
         const float *uv = fuv + f * 6;
         for (int k = 0; k < 3; k++) {
             float *d = va[nt * 3 + k];

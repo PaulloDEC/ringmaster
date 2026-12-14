@@ -200,3 +200,8 @@ Test 13 feedback and the F11 snapshot (white triangle):
   the environment-mapped (shiny) areas, so models now ignore it.
 - In a level, draw mode 2 also appears (object list of 5, extra list 5) after the world;
   this is probably the first-person weapon.
+
+Hidden model nodes (cutscene snapshot, 15 Dec 2026): model object `+0x194` points to a list of
+node indices ending in 0xff. The player's PABLO.ABC lists 9 8 6 5 2 7 4 3 (torso, head and arms),
+because PABLO_TORSO.ABC and PABLO_HEAD.ABC are drawn on top; PABLO_TORSO hides its node 2.
+Faces using a hidden node's vertices are skipped.

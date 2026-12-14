@@ -14,7 +14,7 @@ Fixes to existing features, to look at before new ones.
 3. (test 15: ViewModelFlip=0) **First-person weapon is mirrored** (player is left-handed). The weapon arrives in draw
    mode 2 after the world. It probably needs a different mirror from world models (try the
    z mirror for view models only).
-4. **Two overlapping player models when a cutscene camera shows the player.** The F11
+4. (test 17: hidden node list at +0x194) **Two overlapping player models when a cutscene camera shows the player.** The F11
    snapshot has two client copies of `PABLO.ABC` at the player (flags 0xe208a and 0xac8a,
    both model flags 0xffff0013), plus torso and head pieces. One of them is probably meant to
    be hidden. Compare the two objects' fields in a snapshot taken during such a cutscene.
