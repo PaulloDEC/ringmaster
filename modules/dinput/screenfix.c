@@ -60,6 +60,7 @@ static PFN_LockScreen     g_realLock;
 static PFN_UnlockScreen   g_realUnlock;
 static uintptr_t          g_renBase;
 static PFN_Is555          g_realIs555;
+static int                g_fixOn = 1;   /* Fix32BitScreen */
 static int                g_force16;     /* 0 = as the renderer says, 555 or 565 = override */
 static int                g_loggedIs555;
 static PFN_DDCreateSurface g_realDDCreate;
@@ -339,13 +340,48 @@ static void ensure_dd_hooks(void)
         logf_("screenfix: DirectDraw Blt hooked");
 }
 
+/* Log what the renderer asked for and what Windows gave it. Read-only. */
+static void log_display_state(void)
+{
+    DWORD windowed = *(DWORD *)(g_renBase + 0x1667c4);
+    DWORD bpp      = *(DWORD *)(g_renBase + 0x166778);
+    DWORD w        = *(DWORD *)(g_renBase + 0x166840);
+    DWORD h        = *(DWORD *)(g_renBase + 0x166858);
+    logf_("screenfix: renderer windowed=%lu, requested %lux%lu at %lu-bit",
+          (unsigned long)windowed, (unsigned long)w, (unsigned long)h, (unsigned long)bpp);
+    void *dd = *(void **)(g_renBase + REN113_DDRAW);
+    if (dd) {
+        uint8_t desc[0x7c]; memset(desc, 0, sizeof desc); *(DWORD *)desc = sizeof desc;
+        typedef HRESULT (WINAPI *PFN_GetDisplayMode)(void *, void *);
+        HRESULT hr = ((PFN_GetDisplayMode)VT(dd, 0x30))(dd, desc);
+        PixFmt *pf = (PixFmt *)(desc + 0x48);
+        if (SUCCEEDED(hr))
+            logf_("screenfix: DirectDraw display mode %lux%lu %lu-bit (R %08lx G %08lx B %08lx)",
+                  (unsigned long)*(DWORD *)(desc + 0xc), (unsigned long)*(DWORD *)(desc + 8),
+                  (unsigned long)pf->dwRGBBitCount, (unsigned long)pf->dwRBitMask,
+                  (unsigned long)pf->dwGBitMask, (unsigned long)pf->dwBBitMask);
+        else
+            logf_("screenfix: DirectDraw GetDisplayMode failed 0x%08lx", (unsigned long)hr);
+    }
+    DEVMODEA dm; memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm))
+        logf_("screenfix: Windows display mode %lux%lu %lu-bit %lu Hz",
+              (unsigned long)dm.dmPelsWidth, (unsigned long)dm.dmPelsHeight,
+              (unsigned long)dm.dmBitsPerPel, (unsigned long)dm.dmDisplayFrequency);
+    DWORD bits = 0, m[3] = {0, 0, 0}; pix32_layout lay;
+    screen_layout(&lay, &bits, m);
+    logf_("screenfix: screen surface %lu-bit (R %08lx G %08lx B %08lx)",
+          (unsigned long)bits, (unsigned long)m[0], (unsigned long)m[1], (unsigned long)m[2]);
+}
+
 static int __cdecl my_Is555(void)
 {
-    ensure_dd_hooks();
+    if (g_fixOn) ensure_dd_hooks();
     int real = g_realIs555();
     int use = g_force16 == 555 ? 1 : g_force16 == 565 ? 0 : real;
     if (!g_loggedIs555) {
         g_loggedIs555 = 1;
+        log_display_state();
         logf_("screenfix: renderer says the 16-bit layout is %s; engine will draw %s%s",
               real ? "555" : "565", use ? "555" : "565", g_force16 ? " (Force16BitLayout)" : "");
     }
@@ -375,14 +411,14 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
     void *ret = g_realSetup(tab);
     void **slot_l = (void **)((uint8_t *)tab + RTAB_LOCKSCREEN);
     void **slot_u = (void **)((uint8_t *)tab + RTAB_UNLOCKSCREEN);
-    if (*slot_l != (void *)my_LockScreen) {
+    if (g_fixOn && *slot_l != (void *)my_LockScreen) {
         g_realLock = (PFN_LockScreen)*slot_l;
         g_realUnlock = (PFN_UnlockScreen)*slot_u;
         *slot_l = (void *)my_LockScreen;
         *slot_u = (void *)my_UnlockScreen;
     }
     void **slot_d = (void **)((uint8_t *)tab + 0xd8);
-    if (*slot_d != (void *)my_DrawToScreen) {
+    if (g_fixOn && *slot_d != (void *)my_DrawToScreen) {
         g_realDraw = (PFN_DrawToScreen)*slot_d;
         *slot_d = (void *)my_DrawToScreen;
     }
@@ -394,7 +430,7 @@ static void *__cdecl my_RenderDLLSetup(void *tab)
     g_loggedIs555 = 0;
     g_active = 0;
     g_loggedFormat = 0;   /* log the format again after a mode change */
-    logf_("screenfix: renderer set up, screen lock hooked");
+    logf_("screenfix: renderer set up%s", g_fixOn ? ", screen fixes on" : " (Fix32BitScreen=0: diagnostics only)");
     return ret;
 }
 
@@ -451,8 +487,9 @@ static void *iat_hook(const char *dll, const char *func, void *repl)
     return NULL;
 }
 
-void screenfix_install(int force16)
+void screenfix_install(int fix_on, int force16)
 {
+    g_fixOn = fix_on;
     g_force16 = (force16 == 555 || force16 == 565) ? force16 : 0;
     g_realGPA = (PFN_GetProcAddress)iat_hook("KERNEL32.dll", "GetProcAddress", (void *)my_GetProcAddress);
     logf_("screenfix: %s", g_realGPA ? "watching for the renderer" : "could not hook GetProcAddress; disabled");
