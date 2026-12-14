@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 15 (speed, blending, weapon)"
+#define REN_VERSION "Ringmaster renderer test 16 (speed 2)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -397,11 +397,15 @@ static void present(void)
     int ww = cr.right - cr.left, wh = cr.bottom - cr.top;
     if (ww <= 0 || wh <= 0) return;
 
+    static uint16_t *prev;          /* last frame's 2D layer, to skip unchanged rows */
+    int fresh = 0;
     if (g_texW != g_w || g_texH != g_h) {
-        free(g_overlay);
+        free(g_overlay); free(prev);
         g_overlay = malloc((size_t)g_w * g_h * 4);
+        prev = malloc((size_t)g_w * g_h * 2);
+        fresh = 1;
     }
-    if (!g_overlay) return;
+    if (!g_overlay || !prev) return;
     double t0 = now_ms();
     if (!g_lutReady) {
         for (uint32_t p = 0; p < 65536; p++) {
@@ -412,7 +416,19 @@ static void present(void)
         g_lut565[KEY565] = 0;
         g_lutReady = 1;
     }
-    for (int i = 0, n = g_w * g_h; i < n; i++) g_overlay[i] = g_lut565[g_screen[i]];
+    /* Only rows that changed since last frame are converted and sent to the card.
+       In play most of the layer is the transparent 3D area and the HUD rarely changes. */
+    int y0 = g_h, y1 = -1;
+    for (int y = 0; y < g_h; y++) {
+        const uint16_t *s = g_screen + (size_t)y * g_w;
+        uint16_t *p = prev + (size_t)y * g_w;
+        if (!fresh && memcmp(s, p, (size_t)g_w * 2) == 0) continue;
+        memcpy(p, s, (size_t)g_w * 2);
+        uint32_t *d = g_overlay + (size_t)y * g_w;
+        for (int x = 0; x < g_w; x++) d[x] = g_lut565[s[x]];
+        if (y < y0) y0 = y;
+        y1 = y;
+    }
 
     glBindTexture(GL_TEXTURE_2D, g_tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -424,8 +440,9 @@ static void present(void)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_w, g_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_overlay);
         g_texW = g_w; g_texH = g_h;
         logf_("GL: screen texture %dx%d created (glGetError %u)", g_w, g_h, (unsigned)glGetError());
-    } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGBA, GL_UNSIGNED_BYTE, g_overlay);
+    } else if (y1 >= y0) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, g_w, y1 - y0 + 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                        g_overlay + (size_t)y0 * g_w);
     }
 
     /* Fit the game screen inside the window, aspect kept (pillar/letterbox). */
