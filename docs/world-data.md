@@ -1,0 +1,101 @@
+# KPC (LithTech 1.5) world and texture data, as the renderer sees it
+
+Mapped from the test-5 memory snapshot (work PC, level "Bad Streets 1") and
+checked against what the original `d3d.ren` (US 1.13) reads. d_ren's LithTech 1.0
+layouts were the starting hypothesis; differences from 1.0 are noted.
+
+## Getting to the world
+
+- `CreateContext(RenderContextInit *init)`: the original keeps only `init[0]`, the
+  **main world**, storing it in its context at `+8` (context `+0xc` = 0xffff).
+  The rest of `init` is stack leftovers.
+- Each frame `SceneDesc +0x34` = the context we returned (see renderer-interface.md).
+
+## Main world (1.5)
+
+| Offset | Field |
+|---|---|
+| +0x08 | **main BSP** (the level geometry) — e.g. 12,823 polygons, 17,965 points, 78 textures |
+| +0x54..+0x68 | extents and 1/extents (floats) |
+| +0x6c..+0x98 | more extents (min/max, ±200) |
+| +0xa4 | world models array (`WorldData*`), +0xa8/+0xac count ×2 (163) |
+| +0xbc | world info string (`WorldName "Bad Streets 1"` …) |
+| +0xc8 | self |
+| +0xcc | render context (ours) |
+
+Differs from d_ren's 1.0 MainWorld (world models 12 bytes later; BSP at +8, not +4).
+
+`WorldData` (world model entry): `+0` BSP (original), `+4` BSP (transformed copy), `+8`, `+0xc` links, `+0x10` self.
+World models are doors, lifts etc. (small BSPs, positioned by their objects).
+
+## BSP (same layout as d_ren's 1.0 WorldBsp)
+
+| Offset | Field |
+|---|---|
+| +0x00 | memory used |
+| +0x04 | next section (file offset) |
+| +0x08 / +0x0c | planes / count (plane = normal xyz + dist, 16 bytes) |
+| +0x10 / +0x14 | nodes / count |
+| +0x20 / +0x24 | surfaces / count |
+| +0x30 / +0x34 | leaves / count |
+| +0x44 | root node |
+| +0x4c / +0x50 | **polygon pointer array** / count |
+| +0x54 / +0x58 | **points** (vec4) / count |
+| +0x5c / +0x60 | portals / count |
+| +0x64 | texture name block ("textures\R1M1\…") |
+| +0x68 / +0x6c | texture name pointers / count |
+
+## Polygon (1.5 = 1.0 shifted by 4 bytes)
+
+| Offset | Field |
+|---|---|
+| +0x00 | (new in 1.5; 0) |
+| +0x04 | centre (vec3) |
+| +0x10 | radius |
+| +0x14 | surface |
+| +0x30..+0x3c | lightmap page / info / data, frame code (to confirm) |
+| +0x44 | vertex count (u16), extra vertex count (u16, T-junction fix-up set) |
+| +0x48 | vertices, 24 bytes each: point pointer (vec4), texture UV (float ×2, in texels), lightmap UV (×2), colour (RGBA) |
+
+Drawn as a triangle fan over the first `vertex count` vertices.
+
+## Surface (1.5)
+
+| Offset | Field |
+|---|---|
+| +0x00..+0x3f | texture mapping vectors (O, P, Q, lightmap P/Q …) |
+| +0x40 | self pointer (list link?) |
+| +0x44 | **SharedTexture*** (what the engine passes to BindTexture) |
+| +0x48 | plane |
+| +0x4c | flags (1.0 SurfaceFlags: 0x1 solid, 0x4 invisible, 0x8 transparent, 0x10 sky, 0x20 bright, 0x80 lightmap, 0x1000 directional light …) |
+| +0x50 | u16 texture flags, u16 texture index |
+| +0x54 | index |
+
+## Textures
+
+`BindTexture(SharedTexture *t, int force)` in the original:
+1. if `t+0x10` (renderer's own handle) is set and not forced: nothing to do;
+2. `TextureData *d = engine->GetTexture(t, &tmp)` (RenderStruct `+0x04`);
+3. build the renderer's texture from `d` (`0x10025010`, `0x100242b0`), store the handle in `t+0x10`;
+4. `engine->FreeTexture(t)` (RenderStruct `+0x08`) — the pixel data is gone afterwards.
+
+`UnbindTexture(t)` releases `t+0x10`.
+
+TextureData (as read by `0x100242b0` / `0x10025010`):
+
+| Offset | Field |
+|---|---|
+| +0x0c / +0x0e | width / height (u16, DTX header) |
+| +0x10 | mipmap count (u16) |
+| +0x14 | flags: 0x1 full-bright, 0x2 **alpha mask present**, 0x20 … |
+| +0x1c | mip bias / group (byte) |
+| +0xb8 | **palette** (256 entries × 4 bytes after a header; colour bytes +1 R, +2 G, +3 B) |
+| +0xc4 | flags (bit 2 checked) |
+| +0xc8 + 20·i | mipmap i: width, height, stride, **pixels** (8-bit palette indices), **alpha** (4 bits per pixel, two per byte) |
+
+## Still to map
+
+- Lightmaps: per-polygon data and UV generation (`d3d.ren` near `0x100374c2` in 1.0 terms).
+- Objects in the scene list: models, sprites, particles, line systems, poly grids.
+- Sky, fog, environment map, global pans.
+- Visibility (leaves/portals) — not needed at first: a modern GPU can draw the whole level.
