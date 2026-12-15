@@ -33,3 +33,8 @@ Fixes to existing features, to look at before new ones.
    whichever instance the engine evaluated last, so they can't be compared directly. Next step:
    find where client.exe sets an attached object's position (writes to object `+64` for
    attachments) and copy its maths: socket offset, scale, or a different blend.
+   Confirmed not original behaviour (15 Dec, YouTube comparison): in the original the
+   torso sits higher and further forward; in Ringmaster it sinks into the legs and leans back.
+   The links between body and torso objects (body `+0x1ac`... and records like 0x18dd0a00) are
+   object-to-object link lists, not attachment records with a node or offset. Next: disassemble
+   the client.exe code that writes an attached object's position/rotation.
