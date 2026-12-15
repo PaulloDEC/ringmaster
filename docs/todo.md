@@ -18,3 +18,12 @@ Fixes to existing features, to look at before new ones.
    snapshot has two client copies of `PABLO.ABC` at the player (flags 0xe208a and 0xac8a,
    both model flags 0xffff0013), plus torso and head pieces. One of them is probably meant to
    be hidden. Compare the two objects' fields in a snapshot taken during such a cutscene.
+
+5. **Attached body parts don't quite meet** (cutscene, player torso/head on the body).
+   Checked against the 15 Dec cutscene snapshot with `tools/attach_check.py`: with the
+   renderer's mirroring, the torso object sits about 1.1 units from the body's Waist joint
+   (offset about (-0.3, +1.0, -0.2), the same at any blend value), and the head about 1.4 units
+   from the torso's Head joint. Since the error doesn't change with the blend, it's not
+   timing. Suspects: a socket offset the engine adds, or a root offset in the attached model
+   (the engine's evaluated root matrix for PABLO once had a (0, 0, 10) translation).
+6. Sky layers were alpha-tested (hard holes in clouds); test 19 blends them instead.

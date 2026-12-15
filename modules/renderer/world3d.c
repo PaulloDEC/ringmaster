@@ -983,6 +983,13 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     memcpy(d2 + 0xc4, c, 12);
     set_camera(d2, aspect);
     unsigned drawn = 0, lit = 0, count = 0;
+    /* Sky layers (clouds) use their textures' alpha as soft transparency, not cut-outs.
+       Alpha-testing them punched hard-edged holes in the cloud layers. */
+    GLboolean at = glIsEnabled(GL_ALPHA_TEST);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *o = objs[i];
         if (!o || !ok_ptr(o, 0x1c8) || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
@@ -993,6 +1000,9 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
         draw_bsp(world, wbsp, &drawn, &lit);
         count++;
     }
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    if (at) glEnable(GL_ALPHA_TEST);
     glClear(GL_DEPTH_BUFFER_BIT);
     set_camera(desc, aspect);
     return count;
