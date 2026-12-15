@@ -52,6 +52,9 @@ static inline uint16_t mix565(uint16_t s, uint16_t d, int blend, int a)
     return (uint16_t)((r << 11) | (g << 5) | b);
 }
 
+uint16_t g_blit_hole = 0xF81F;
+int g_blit_hole_on = 0;
+
 void blit16x(const uint16_t *src, int spitch, int sw, int sh, int sx1, int sy1, int sx2, int sy2,
              uint16_t *dst, int dpitch, int dw, int dh, int dx1, int dy1, int dx2, int dy2,
              int use_key, uint16_t key, int blend, int alpha)
@@ -76,6 +79,14 @@ void blit16x(const uint16_t *src, int spitch, int sw, int sh, int sx1, int sy1, 
             if (sx < 0 || sx >= sw) continue;
             uint16_t p = s[sx];
             if (use_key && p == key) continue;
+            if (g_blit_hole_on && d[x] == g_blit_hole) {
+                /* Nothing 2D here yet (the 3D view shows through). Blending with the marker
+                   colour gave magenta fringes; keep it see-through unless the pixel is strong. */
+                uint16_t q = mix565(p, 0, blend, alpha);
+                int r = q >> 11, g = (q >> 6) & 31, bl = q & 31;
+                if (blend == BLEND_ALPHA ? alpha >= 128 : (r + g + bl) >= 24) d[x] = (blend == BLEND_ALPHA) ? p : q;
+                continue;
+            }
             d[x] = mix565(p, d[x], blend, alpha);
         }
     }

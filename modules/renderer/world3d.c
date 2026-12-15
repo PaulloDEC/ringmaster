@@ -183,7 +183,8 @@ static void lm_free(void)
     memset(&g_lm, 0, sizeof g_lm);
 }
 
-void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); }
+static void lightlevel_flush(void);
+void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); lightlevel_flush(); }
 
 static int lm_new_page(void)
 {
@@ -609,10 +610,39 @@ static void m34_apply(const Mat34 *m, const float *v, float *out)
 }
 
 static unsigned g_models_drawn, g_model_tris;
+int g_sky_on = 1;            /* [Display] Sky */
 int g_viewmodel_flip = 0;    /* [Debug] ViewModelFlip */
 int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror x (default), 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
 static float g_model_light = 0.8f;
+
+
+/* Model brightness: the average of the lightmap on the BSP node the model hangs from
+   (a cheap stand-in for the original's per-vertex model lighting). */
+static const uint8_t *g_model_node_poly;
+static const uint8_t *g_ll_key[1024];
+static float g_ll_val[1024];
+static void lightlevel_flush(void) { memset(g_ll_key, 0, sizeof g_ll_key); }
+static float lightmap_level(const uint8_t *poly)
+{
+    const uint8_t **key = g_ll_key; float *val = g_ll_val;
+    if (!poly) return -1;
+    unsigned h = (unsigned)(((uintptr_t)poly >> 3) * 2654435761u) & 1023;
+    if (key[h] == poly) return val[h];
+    float v = -1;
+    const uint8_t *d = ok_ptr(poly, 0x3c) ? *(const uint8_t *const *)(poly + 0x38) : NULL;
+    if (d && ok_ptr(d, 2) && d[0] && d[1] && ok_ptr(d, 2 + (size_t)d[0] * d[1] * 2)) {
+        const uint16_t *px = (const uint16_t *)(d + 2);
+        unsigned n = (unsigned)d[0] * d[1]; double s = 0;
+        for (unsigned i = 0; i < n; i++) {
+            uint16_t p = px[i];
+            s += ((p >> 11) / 31.0 + ((p >> 5) & 63) / 63.0 + (p & 31) / 31.0) / 3.0;
+        }
+        v = (float)(s / n);
+    }
+    key[h] = poly; val[h] = v;
+    return v;
+}
 
 #define MDL_MAXNODES 128
 #define MDL_MAXVERTS 8192
@@ -769,7 +799,16 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
     }
-    glColor4f(g_model_light, g_model_light, g_model_light, alpha / 255.0f);
+    float lv = g_model_light;
+    if (g_model_node_poly) {
+        float l = lightmap_level(g_model_node_poly);
+        if (l >= 0) {
+            lv = l * (g_saturate ? 2.0f : 1.0f) * 1.5f;   /* lift a little: models were lit per vertex */
+            if (lv < 0.2f) lv = 0.2f;
+            if (lv > 1.0f) lv = 1.0f;
+        }
+    }
+    glColor4f(lv, lv, lv, alpha / 255.0f);
     /* Hidden nodes: object +0x194 points to a list of node indices ending in 0xff. The player
        model uses it to hide the upper body that the separate torso and head models replace. */
     uint8_t hidden[MDL_MAXNODES];
@@ -834,8 +873,10 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             if (seen[h] == o) continue;
             seen[h] = o;
             if (o[118] == 1) {
+                g_model_node_poly = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x04);
                 /* bit 2 of the model flags marks the server's copy of an object (no texture) */
                 if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris, g_model_flip)) g_models_drawn++;
+                g_model_node_poly = NULL;
                 continue;
             }
             const uint8_t *wd = *(const uint8_t **)(o + 320);
@@ -913,6 +954,50 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
     return 1;
 }
 
+
+/* Sky: SceneDesc +0xa0 objects[] / +0xa4 count are the sky's world models, built in a
+   separate box in the level. +0x70 / +0x7c hold that box's min / max. They are drawn first,
+   seen from the box's centre with the player's view direction; the level's sky surfaces
+   are left out, so the sky shows through them. */
+static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect)
+{
+    const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xa0);
+    uint32_t n = *(const uint32_t *)(desc + 0xa4);
+    if (!g_sky_on || !objs || !n || n > 256 || !ok_ptr(objs, n * 4)) return 0;
+    const float *mn = (const float *)(desc + 0x70), *mx = (const float *)(desc + 0x7c);
+    float c[3]; int okbox = 1;
+    for (int k = 0; k < 3; k++) { if (!(mx[k] > mn[k])) okbox = 0; c[k] = (mn[k] + mx[k]) * 0.5f; }
+    if (!okbox) {           /* fall back to the average of the sky objects' positions */
+        c[0] = c[1] = c[2] = 0; unsigned m = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            const uint8_t *o = objs[i];
+            if (!o || !ok_ptr(o, 0x150)) continue;
+            for (int k = 0; k < 3; k++) c[k] += ((const float *)(o + 64))[k];
+            m++;
+        }
+        if (!m) return 0;
+        for (int k = 0; k < 3; k++) c[k] /= (float)m;
+    }
+    uint8_t d2[0xf0];
+    memcpy(d2, desc, sizeof d2);
+    memcpy(d2 + 0xc4, c, 12);
+    set_camera(d2, aspect);
+    unsigned drawn = 0, lit = 0, count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *o = objs[i];
+        if (!o || !ok_ptr(o, 0x1c8) || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
+        const uint8_t *wd = *(const uint8_t *const *)(o + 320);
+        if (!wd || !ok_ptr(wd, 8)) continue;
+        const uint8_t *wbsp = *(const uint8_t *const *)(wd + 4);
+        if (!wbsp || !ok_ptr(wbsp, 0x70)) continue;
+        draw_bsp(world, wbsp, &drawn, &lit);
+        count++;
+    }
+    glClear(GL_DEPTH_BUFFER_BIT);
+    set_camera(desc, aspect);
+    return count;
+}
+
 int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
 {
     static int logged;
@@ -981,6 +1066,14 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f);
     glColor4f(1, 1, 1, 1);
+
+    {
+        const int *vr = (const int *)(desc + 0xa8);
+        float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+        unsigned ns = draw_sky(desc, world, aspect);
+        static int sky_logged;
+        if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }
+    }
 
     unsigned drawn = 0, lit = 0;
     draw_bsp(world, bsp, &drawn, &lit);

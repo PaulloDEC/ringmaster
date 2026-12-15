@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 17 (hidden parts)"
+#define REN_VERSION "Ringmaster renderer test 18 (sky, fringes, model light)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -515,11 +515,14 @@ static int __cdecl r_Init(RenderInit *in)
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
         extern int g_model_flip, g_models_on, g_viewmodel_flip;
         g_viewmodel_flip = (int)GetPrivateProfileIntA("Debug", "ViewModelFlip", 0, ini);
+        extern int g_sky_on;
+        g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 1, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
+        g_blit_hole = KEY565; g_blit_hole_on = 1;
         logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d DoorTransform=%d Models=%d ModelFlip=%d", hp, inv, g_snapshotOn, g_door_xform, g_models_on, g_model_flip);
     }
     fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);

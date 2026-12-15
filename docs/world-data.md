@@ -205,3 +205,9 @@ Hidden model nodes (cutscene snapshot, 15 Dec 2026): model object `+0x194` point
 node indices ending in 0xff. The player's PABLO.ABC lists 9 8 6 5 2 7 4 3 (torso, head and arms),
 because PABLO_TORSO.ABC and PABLO_HEAD.ABC are drawn on top; PABLO_TORSO hides its node 2.
 Faces using a hidden node's vertices are skipped.
+
+Sky (15 Dec 2026): SceneDesc `+0xa0` / `+0xa4` lists the sky's world models (flags 0x1001 /
+0x3001), which sit in a separate box in the level. `+0x70` and `+0x7c` hold that box's min and
+max; the objects are centred in it. `+0x88` and `+0x94` hold two more points, symmetric about the
+centre (possibly limits for moving the sky view). Test 18 draws the sky from the box centre
+with the player's view direction, then clears depth and draws the level.
