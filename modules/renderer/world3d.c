@@ -1081,6 +1081,24 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
 }
 
 
+
+/* ------------------------------------------------------------ fog */
+typedef struct { int on, sky_on; float nearz, farz, sky_near, sky_far, rgb[3]; } Fog;
+static Fog g_fog;
+int g_fog_setting = 1;        /* [Display] Fog */
+static void fog_apply(int sky, int black)
+{
+    int on = sky ? g_fog.sky_on : g_fog.on;
+    if (!on) { glDisable(GL_FOG); return; }
+    float c[4] = { black ? 0 : g_fog.rgb[0], black ? 0 : g_fog.rgb[1], black ? 0 : g_fog.rgb[2], 1 };
+    glEnable(GL_FOG);
+    glFogi(GL_FOG_MODE, GL_LINEAR);
+    glFogf(GL_FOG_START, sky ? g_fog.sky_near : g_fog.nearz);
+    glFogf(GL_FOG_END, sky ? g_fog.sky_far : g_fog.farz);
+    glFogfv(GL_FOG_COLOR, c);
+    glHint(GL_FOG_HINT, GL_NICEST);
+}
+
 /* Sky: SceneDesc +0xa0 objects[] / +0xa4 count are the sky's world models, built in a
    separate box in the level. +0x70 / +0x7c hold that box's min / max. They are drawn first,
    seen from the box's centre with the player's view direction; the level's sky surfaces
@@ -1108,6 +1126,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     memcpy(d2, desc, sizeof d2);
     memcpy(d2 + 0xc4, c, 12);
     set_camera(d2, aspect);
+    fog_apply(1, 0);
     unsigned drawn = 0, lit = 0, count = 0;
     /* Sky layers (clouds) use their textures' alpha as soft transparency, not cut-outs.
        Alpha-testing them punched hard-edged holes in the cloud layers. */
@@ -1129,6 +1148,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     if (at) glEnable(GL_ALPHA_TEST);
+    glDisable(GL_FOG);
     glClear(GL_DEPTH_BUFFER_BIT);
     set_camera(desc, aspect);
     return count;
@@ -1186,6 +1206,22 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             int sat = v && vf ? vf(v) >= 0.5f : 0;
             if (sat != g_saturate) g_log("Saturate %d", sat);
             g_saturate = sat;
+            /* fog: the same console variables the original renderer reads */
+#define CVAR(name, def) ((gv && vf && (v = gv(name)) != NULL) ? vf(v) : (def))
+            Fog nf;
+            nf.on = CVAR("FogEnable", 0) >= 0.5f;
+            nf.nearz = CVAR("FogNearZ", 0); nf.farz = CVAR("FogFarZ", 2000);
+            nf.rgb[0] = CVAR("FogR", 0) / 255.0f; nf.rgb[1] = CVAR("FogG", 0) / 255.0f; nf.rgb[2] = CVAR("FogB", 0) / 255.0f;
+            nf.sky_on = CVAR("SkyFog", 0) >= 0.5f;
+            nf.sky_near = CVAR("SkyFogNearZ", 0); nf.sky_far = CVAR("SkyFogFarZ", 2000);
+#undef CVAR
+            if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
+            if (nf.on != g_fog.on || nf.nearz != g_fog.nearz || nf.farz != g_fog.farz || nf.sky_on != g_fog.sky_on ||
+                nf.rgb[0] != g_fog.rgb[0] || nf.rgb[1] != g_fog.rgb[1] || nf.rgb[2] != g_fog.rgb[2])
+                g_log("fog: %s, %.0f-%.0f, colour %.0f %.0f %.0f; sky fog %s, %.0f-%.0f",
+                      nf.on ? "on" : "off", nf.nearz, nf.farz, nf.rgb[0] * 255, nf.rgb[1] * 255, nf.rgb[2] * 255,
+                      nf.sky_on ? "on" : "off", nf.sky_near, nf.sky_far);
+            g_fog = nf;
         }
     }
     if (logged < 2) {
@@ -1212,12 +1248,15 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     }
 
     unsigned drawn = 0, lit = 0;
+    fog_apply(0, 0);
     draw_bsp(world, bsp, &drawn, &lit);
     g_models_drawn = g_model_tris = 0;
     g_model_light = g_saturate ? 1.0f : 0.75f;
     g_nsprites = 0;
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
+    fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */
     unsigned nspr = draw_sprites();
+    glDisable(GL_FOG);
     {
         static unsigned fr2, last = 0xffffffff;
         if (++fr2 % 600 == 0 && nspr != last) { last = nspr; g_log("sprites: %u drawn", nspr); }

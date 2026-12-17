@@ -261,3 +261,11 @@ Ribbon follow-up (test 23 drew blocky, gappy streaks):
   +0 flags (bit 0 draw, bit 3 = vertices need the object transform), +4 four 40-byte vertices,
   +0xb4 SpriteRaw*, +0xb8 sprite data. In the snapshot each ribbon has 9-27 segments with v
   rising 0.031 -> 0.96 along it.
+
+## Fog (18 Dec 2026)
+
+The original d3d.ren reads console variables FogEnable, FogNearZ, FogFarZ, FogR, FogG, FogB
+(0-255), SkyFogNearZ, SkyFogFarZ (and has a "CoolFog" option). cshell.dll sets them from the
+level (ServerEnableFog, ServerFogR..., ServerSkyFog...) and its "EnableFog"/"FogClipping"
+options. Test 25 applies linear fog by distance with those values; the sky pass uses the sky
+fog values when SkyFog is on; additive glows fog towards black.

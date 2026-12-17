@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 24 (ribbons 2)"
+#define REN_VERSION "Ringmaster renderer test 25 (fog)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -517,7 +517,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
         extern int g_model_flip, g_models_on, g_viewmodel_flip;
         g_viewmodel_flip = (int)GetPrivateProfileIntA("Debug", "ViewModelFlip", 0, ini);
-        extern int g_sky_on, g_sprite_blend;
+        extern int g_sky_on, g_sprite_blend, g_fog_setting;
+        g_fog_setting = (int)GetPrivateProfileIntA("Display", "Fog", 1, ini);
         g_sprite_blend = (int)GetPrivateProfileIntA("Display", "SpriteBlend", 0, ini);
         g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
