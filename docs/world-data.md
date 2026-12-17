@@ -230,3 +230,8 @@ SpriteRaw (60 bytes): name[32] ("Untitled" for every sprite here), `+0x20` Share
 sparkles are 32x32 textures at scale ~0.06-0.17. Colour `+56` is RGBA (alpha fades out).
 Object flags seen: 0x10, 0x11, 0x18, 0x19, 0x218, 0x219, 0x4032011, 0xa2, 0xa3. Bit 0x8
 sprites carry real rotations (decals/oriented sprites). 0xa3 sprites have no sprite data.
+
+Line systems (type 8) in the 18 Dec snapshot: 6 visible ones around the player (flags 0x11),
+but every one had an empty line list (`+0x128` / `+0x12c` both point back at `+0x128`, the
+list head; d_ren's 1.0 layout has this sentinel at +304). `+0x140` points to a shared block
+(0x140a7e8), `+0x144` = 1. Need a snapshot while the streaks are visible to see a line entry.

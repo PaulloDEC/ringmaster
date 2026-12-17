@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 21 (models unmirrored)"
+#define REN_VERSION "Ringmaster renderer test 22 (more snapshots)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -83,11 +83,13 @@ static void hexdump(const char *what, const void *p, size_t n)
 static int g_dumped, g_scenesSinceContext;
 static void write_snapshot(const char *why)
 {
-    if (g_dumped) return;
-    g_dumped = 1;
+    if (g_dumped >= 9) return;      /* up to 9 per run: ringmaster_snapshot1.bin ... 9 */
+    g_dumped++;
     char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
     char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
-    strncat(p, "ringmaster_snapshot.bin", MAX_PATH - strlen(p) - 1);
+    char fn[40];
+    wsprintfA(fn, "ringmaster_snapshot%d.bin", g_dumped);
+    strncat(p, fn, MAX_PATH - strlen(p) - 1);
     FILE *f = fopen(p, "wb");
     if (!f) { logf_("snapshot: cannot create %s", p); return; }
     fwrite("RMSNAP01", 1, 8, f);
