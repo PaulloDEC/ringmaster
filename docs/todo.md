@@ -38,3 +38,24 @@ Fixes to existing features, to look at before new ones.
    The links between body and torso objects (body `+0x1ac`... and records like 0x18dd0a00) are
    object-to-object link lists, not attachment records with a node or offset. Next: disassemble
    the client.exe code that writes an attached object's position/rotation.
+
+## Testing round, 18 Dec 2026 (to fix after the missing features are in)
+
+7. **Cutscene timing above 60 fps.** At ~110 fps the fortune-teller intro runs 1:11 instead of
+   1:19; animations and dialogue drift. Suspect: the game mixes clocks. Proxy v12 gives client.exe
+   a 1 ms GetTickCount, but other modules (cshell.dll, server.dll) or other timers may still use
+   the 15.6 ms one, or the engine rounds each frame's time. First test: same run with
+   `PreciseTimer=0`.
+8. **Mirrored text on models** (logo on the floor drum). Together with 3 (weapon still
+   left-handed) and 5 (torso offset), this suggests every model is mirrored left-right.
+   `ModelFlip=0` (no mirror; the root's half-turn alone) should face models the right way AND
+   un-mirror them. Note: test 15's right-handed weapon fix likely never applied, because the
+   weapon's scene may not carry the level context the check looks for.
+9. **Sky parallax.** The intro flythrough shows a semi-transparent cloud layer moving in front
+   of the back layer. Ringmaster shows only the back layer. Suspects: the sky view should move
+   with the player inside the sky box (SceneDesc +0x88 / +0x94 look like limits for that), and
+   texture panning (SetGlobalPan) isn't applied.
+10. **Small animation pops** may remain on the fortune teller.
+11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
+    writes autoexec.cfg and registry settings, and runs
+    `CLIENT.EXE -windowtitle "The Nightmare Child" -rez ... ++Renderer ...`.
