@@ -612,7 +612,7 @@ static void m34_apply(const Mat34 *m, const float *v, float *out)
 static unsigned g_models_drawn, g_model_tris;
 int g_sky_on = 1;            /* [Display] Sky */
 int g_viewmodel_flip = 0;    /* [Debug] ViewModelFlip */
-int g_model_flip = 1;          /* [Debug] ModelFlip: 0 none, 1 mirror x (default), 2 mirror z */
+int g_model_flip = 0;          /* [Debug] ModelFlip: 0 none (default; the root half-turn faces models forward), 1 mirror x, 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
 static float g_model_light = 0.8f;
 

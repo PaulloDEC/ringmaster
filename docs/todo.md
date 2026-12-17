@@ -46,7 +46,7 @@ Fixes to existing features, to look at before new ones.
    a 1 ms GetTickCount, but other modules (cshell.dll, server.dll) or other timers may still use
    the 15.6 ms one, or the engine rounds each frame's time. First test: same run with
    `PreciseTimer=0`.
-8. **Mirrored text on models** (logo on the floor drum). Together with 3 (weapon still
+8. (fixed in test 21: ModelFlip=0 default) **Mirrored text on models** (logo on the floor drum). Together with 3 (weapon still
    left-handed) and 5 (torso offset), this suggests every model is mirrored left-right.
    `ModelFlip=0` (no mirror; the root's half-turn alone) should face models the right way AND
    un-mirror them. Note: test 15's right-handed weapon fix likely never applied, because the

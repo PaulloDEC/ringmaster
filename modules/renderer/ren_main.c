@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 20 (sprites)"
+#define REN_VERSION "Ringmaster renderer test 21 (models unmirrored)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -518,7 +518,7 @@ static int __cdecl r_Init(RenderInit *in)
         extern int g_sky_on, g_sprite_blend;
         g_sprite_blend = (int)GetPrivateProfileIntA("Display", "SpriteBlend", 0, ini);
         g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
-        g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 1, ini);
+        g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         apply_vsync();
