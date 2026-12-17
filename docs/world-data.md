@@ -269,3 +269,25 @@ The original d3d.ren reads console variables FogEnable, FogNearZ, FogFarZ, FogR,
 level (ServerEnableFog, ServerFogR..., ServerSkyFog...) and its "EnableFog"/"FogClipping"
 options. Test 25 applies linear fog by distance with those values; the sky pass uses the sky
 fog values when SkyFog is on; additive glows fog towards black.
+
+## Canvases: blood (18 Dec 2026)
+
+Object type 10 appears when enemies bleed (5 -> 11 in the two snapshots). It's sprite-like
+(texture list at `+0x144`/`+0x148`, SpriteControl at `+0x158`) plus `+0x164` a draw function in
+cshell.dll (0x2006f590) and `+0x168` its data (a C++ object; its vtable[7] draws). The original
+d3d.ren (0x10026760) calls `fn(&iface, object, data)` (cdecl) with iface at 0x1016a0d0, vtable
+0x100422b0, nine thiscall methods:
+
+| # | Method | Notes |
+|---|---|---|
+| 0 | DrawPoly(verts, count, flags) | world-space fan; 32-byte vertices {x,y,z,w, ARGB, specular, u, v} |
+| 1 | DrawPoly(verts, count, flags) | camera-space fan |
+| 2 | SetState(state, value) | 0 blend on, 1 z test, 2 z write, 3 src blend, 4 dst blend (D3DBLEND values) |
+| 3 | GetState(state, &value) | |
+| 4 | Get(&ptr) | returns iface+0x30 |
+| 5 | GetViewport(&info) | width/height floats per camera, index at +0x20, count at +0x24 |
+| 6 | SetTexture(x) | -1 none; 0 the object's own frame 0; else sprite struct with frames at +8 |
+| 7 / 8 | SetTexture(0) / SetTexture(-1) | |
+
+Defaults before each call: blend off, z test on, z write on, src alpha / inv src alpha.
+Test 26 implements this interface in OpenGL.

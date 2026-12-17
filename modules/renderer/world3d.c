@@ -63,6 +63,7 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, 
 /* ------------------------------------------------------------ textures */
 /* VirtualQuery is a system call; remember the last few committed regions so most checks
    are a couple of comparisons. Regions are re-queried every 256 frames (w3d_frame_tick). */
+static int g_vp_w = 640, g_vp_h = 480;
 static struct { const uint8_t *lo, *hi; } g_rgn[32];
 static unsigned g_rgn_next;
 static void ok_ptr_flush(void) { memset(g_rgn, 0, sizeof g_rgn); }
@@ -912,6 +913,127 @@ static unsigned draw_ribbons(const uint8_t *o)
     return drawn ? 1 : 0;
 }
 
+
+/* ------------------------------------------------------------ canvases
+ * Object type 10: the game draws it itself through a callback (blood splats and spray).
+ * Object +0x164 = draw function (in cshell.dll), +0x168 = its data; sprite-like texture list
+ * at +0x144 / +0x148. The renderer calls fn(&interface, object, data) (cdecl), and the game
+ * calls back into the interface (thiscall), as with the original d3d.ren (0x10026760):
+ *  0 DrawPoly(verts, count, flags)   world-space fan, 32-byte vertices
+ *  1 DrawPoly(verts, count, flags)   camera-space fan
+ *  2 SetState(state, value)  3 GetState(state, &value)
+ *      states: 0 blending, 1 depth test, 2 depth write, 3 source / 4 destination blend
+ *      (D3DBLEND: 1 zero, 2 one, 3 src colour, 4 1-src colour, 5 src alpha, 6 1-src alpha)
+ *  4 Get(&ptr)  5 GetViewport(&info)  6 SetTexture(x: -1 none, 0 the object's own, else sprite)
+ *  7 SetTexture(0)  8 SetTexture(-1)
+ * Vertex: x, y, z, w, colour (ARGB), specular, u, v.
+ */
+typedef struct CanvasIface { void **vtbl; uint32_t state[5]; uint8_t ctx[0x40]; } CanvasIface;
+static CanvasIface g_ci;
+static const uint8_t *g_canvas_obj;
+
+static GLenum d3dblend(uint32_t v)
+{
+    switch (v) {
+    case 1: return GL_ZERO;
+    case 3: return GL_SRC_COLOR;
+    case 4: return GL_ONE_MINUS_SRC_COLOR;
+    case 5: return GL_SRC_ALPHA;
+    case 6: return GL_ONE_MINUS_SRC_ALPHA;
+    case 7: return GL_DST_ALPHA;
+    case 8: return GL_ONE_MINUS_DST_ALPHA;
+    case 9: return GL_DST_COLOR;
+    case 10: return GL_ONE_MINUS_DST_COLOR;
+    default: return GL_ONE;
+    }
+}
+static void ci_apply(void)
+{
+    if (g_ci.state[0]) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (g_ci.state[1]) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    glDepthMask(g_ci.state[2] ? GL_TRUE : GL_FALSE);
+    glBlendFunc(d3dblend(g_ci.state[3]), d3dblend(g_ci.state[4]));
+}
+static void ci_poly(const uint8_t *v, int n, int camspace)
+{
+    if (!v || n < 3 || n > 4096 || !ok_ptr(v, (size_t)n * 32)) return;
+    ci_apply();
+    if (camspace) { glPushMatrix(); glLoadIdentity(); glScalef(1, 1, -1); }
+    glBegin(GL_TRIANGLE_FAN);
+    for (int i = 0; i < n; i++) {
+        const float *f = (const float *)(v + i * 32);
+        uint32_t c = *(const uint32_t *)(v + i * 32 + 16);
+        glColor4ub((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, (uint8_t)(c >> 24));
+        glTexCoord2f(f[6], f[7]);
+        glVertex3f(f[0], f[1], f[2]);
+    }
+    glEnd();
+    if (camspace) glPopMatrix();
+}
+static int __attribute__((thiscall)) ci_draw0(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; ci_poly(v, n, 0); return 0; }
+static int __attribute__((thiscall)) ci_draw1(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; ci_poly(v, n, 1); return 0; }
+static int __attribute__((thiscall)) ci_set(CanvasIface *s, uint32_t st, uint32_t val) { if (st >= 5) return 1; s->state[st] = val; return 0; }
+static int __attribute__((thiscall)) ci_get(CanvasIface *s, uint32_t st, uint32_t *out) { if (st >= 5 || !out) return 1; *out = s->state[st]; return 0; }
+static int __attribute__((thiscall)) ci_ctx(CanvasIface *s, void **out) { if (out) *out = s->ctx; return 0; }
+static int __attribute__((thiscall)) ci_viewport(CanvasIface *s, uint8_t *out)
+{
+    (void)s;
+    if (!out) return 1;
+    memset(out, 0, 0x28);
+    ((float *)out)[0] = (float)g_vp_w; ((float *)out)[1] = (float)g_vp_h;
+    *(uint32_t *)(out + 0x20) = 0; *(uint32_t *)(out + 0x24) = 1;
+    return 0;
+}
+static void ci_bind_shared(void *shared)
+{
+    Tex *t = NULL;
+    if (shared && ok_ptr(shared, 0x14)) {
+        t = *(Tex **)((uint8_t *)shared + 0x10);
+        if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
+    }
+    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); }
+    else glDisable(GL_TEXTURE_2D);
+}
+static int __attribute__((thiscall)) ci_settex(CanvasIface *s, intptr_t x)
+{
+    (void)s;
+    void *shared = NULL;
+    if (x == -1) { glDisable(GL_TEXTURE_2D); return 0; }
+    if (x == 0) {
+        const uint8_t *o = g_canvas_obj;
+        if (o && ok_ptr(o, 0x150) && *(void *const *)(o + 0x144)) {
+            void *const *fr = *(void *const *const *)(o + 0x148);
+            if (fr && ok_ptr(fr, 4)) shared = fr[0];
+        }
+    } else if (ok_ptr((void *)x, 12)) {
+        void *const *fr = *(void *const *const *)((const uint8_t *)x + 8);
+        if (fr && ok_ptr(fr, 4)) shared = fr[0];
+    }
+    ci_bind_shared(shared);
+    return 0;
+}
+static int __attribute__((thiscall)) ci_tex0(CanvasIface *s) { return ci_settex(s, 0); }
+static int __attribute__((thiscall)) ci_texnone(CanvasIface *s) { return ci_settex(s, -1); }
+static void *g_ci_vtbl[9] = { (void *)ci_draw0, (void *)ci_draw1, (void *)ci_set, (void *)ci_get, (void *)ci_ctx,
+                              (void *)ci_viewport, (void *)ci_settex, (void *)ci_tex0, (void *)ci_texnone };
+int g_canvas_on = 1;           /* [Display] Canvases */
+
+static unsigned draw_canvas(const uint8_t *o)
+{
+    if (!g_canvas_on || !ok_ptr(o, 0x170)) return 0;
+    typedef void (__cdecl *CanvasFn)(void *iface, const void *obj, void *data);
+    CanvasFn fn = *(CanvasFn const *)(o + 0x164);
+    if (!fn) return 0;
+    g_ci.vtbl = g_ci_vtbl;
+    g_ci.state[0] = 0; g_ci.state[1] = 1; g_ci.state[2] = 1; g_ci.state[3] = 5; g_ci.state[4] = 6;
+    g_canvas_obj = o;
+    fn(&g_ci, o, *(void *const *)(o + 0x168));
+    g_canvas_obj = NULL;
+    glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+    glColor4f(1, 1, 1, 1);
+    return 1;
+}
+
 static unsigned draw_sprites(void)
 {
     if (!g_nsprites) return 0;
@@ -930,6 +1052,14 @@ static unsigned draw_sprites(void)
     for (unsigned i = 0; i < g_nsprites; i++) {
         const uint8_t *o = g_sprites[i];
         if (o[118] == 8) { n += draw_ribbons(o); continue; }
+        if (o[118] == 10) {
+            n += draw_canvas(o);
+            /* restore the sprite pass's state */
+            glEnable(GL_BLEND);
+            if (g_sprite_blend) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glEnable(GL_TEXTURE_2D);
+            continue;
+        }
         if (!ok_ptr(o, 0x160)) continue;
         const uint8_t *sd = *(const uint8_t *const *)(o + 0x140);
         const uint8_t *raw = sd && ok_ptr(sd, 16) ? *(const uint8_t *const *)(sd + 12) : NULL;
@@ -989,12 +1119,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8) || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10) || !(*(const uint32_t *)(o + 40) & 1)) continue;
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
             if (seen[h] == o) continue;
             seen[h] = o;
-            if (o[118] == 3 || o[118] == 8) {
+            if (o[118] == 3 || o[118] == 8 || o[118] == 10) {
                 if (g_nsprites < MAX_SPRITES) g_sprites[g_nsprites++] = o;
                 continue;
             }
@@ -1156,6 +1286,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
 
 int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
 {
+    g_vp_w = gw; g_vp_h = gh;
     static int logged;
     if (!desc || !ok_ptr(desc, 0xf0)) return 0;
     uint8_t *ctx = *(uint8_t **)(desc + 0x34);
