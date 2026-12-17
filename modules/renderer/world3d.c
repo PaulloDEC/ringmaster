@@ -274,6 +274,43 @@ static void viewport_for(const int *rect, int gw, int gh, int ww, int wh, int *v
     *vy = fy + (int)((gh - rect[3]) * s + 0.5);   /* GL's y goes up */
 }
 
+
+/* The engine-side view parameters the original d3d.ren hands to game drawing code (canvas
+   interface "Get" method, see 0x100259b0): seven 4x4 row-major matrices, LithTech
+   convention (x right, y up, z forward; translation in the 4th column), then up, right,
+   forward, position. Matrix 3 is the world -> camera transform the blood code uses. */
+static float g_lt_mat[7][16];
+static float g_lt_vec[12];
+static void lt_view_params(float r[3][3], const float *pos, float tx, float ty, float n, float f)
+{
+    float *I = g_lt_mat[0], *iv = g_lt_mat[1], *v = g_lt_mat[2], *p = g_lt_mat[4];
+    memset(g_lt_mat, 0, sizeof g_lt_mat);
+    I[0] = I[5] = I[10] = I[15] = 1;
+    for (int i = 0; i < 3; i++) {                 /* view: rows = camera axes in world */
+        for (int j = 0; j < 3; j++) { v[i * 4 + j] = r[j][i]; iv[i * 4 + j] = r[i][j]; }
+        v[i * 4 + 3] = -(r[0][i] * pos[0] + r[1][i] * pos[1] + r[2][i] * pos[2]);
+        iv[i * 4 + 3] = pos[i];
+    }
+    v[15] = iv[15] = 1;
+    memcpy(g_lt_mat[3], v, sizeof g_lt_mat[3]);
+    p[0] = 1.0f / tx; p[5] = 1.0f / ty;
+    p[10] = f / (f - n); p[11] = -n * f / (f - n); p[14] = 1;
+    memcpy(g_lt_mat[5], p, sizeof g_lt_mat[5]);
+    float *full = g_lt_mat[6];
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) {
+            float s = 0;
+            for (int k = 0; k < 4; k++) s += p[i * 4 + k] * v[k * 4 + j];
+            full[i * 4 + j] = s;
+        }
+    for (int k = 0; k < 3; k++) {
+        g_lt_vec[0 + k] = r[k][1];      /* up */
+        g_lt_vec[3 + k] = r[k][0];      /* right */
+        g_lt_vec[6 + k] = r[k][2];      /* forward */
+        g_lt_vec[9 + k] = pos[k];
+    }
+}
+
 static void set_camera(const uint8_t *desc, float aspect)
 {
     float fovx = *(const float *)(desc + 0xb8), fovy = *(const float *)(desc + 0xbc);
@@ -311,6 +348,7 @@ static void set_camera(const uint8_t *desc, float aspect)
     m[3] = m[7] = m[11] = 0; m[15] = 1;
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(m);
+    lt_view_params(r, pos, tx, ty, nearz, farz);
 }
 
 /* ------------------------------------------------------------ drawing */
@@ -928,7 +966,7 @@ static unsigned draw_ribbons(const uint8_t *o)
  *  7 SetTexture(0)  8 SetTexture(-1)
  * Vertex: x, y, z, w, colour (ARGB), specular, u, v.
  */
-typedef struct CanvasIface { void **vtbl; uint32_t state[5]; uint8_t ctx[0x40]; } CanvasIface;
+typedef struct CanvasIface { void **vtbl; uint32_t state[5]; uint8_t ctx[0x80]; } CanvasIface;
 static CanvasIface g_ci;
 static const uint8_t *g_canvas_obj;
 volatile const char *g_ci_step = "none";   /* last canvas step, for the crash log */
@@ -1033,6 +1071,12 @@ static unsigned draw_canvas(const uint8_t *o)
     CanvasFn fn = *(CanvasFn const *)(o + 0x164);
     if (!fn) return 0;
     g_ci.vtbl = g_ci_vtbl;
+    {   /* view parameters block, laid out like the original's (iface + 0x30) */
+        uint8_t *c = g_ci.ctx;
+        memset(c, 0, sizeof g_ci.ctx);
+        for (int i = 0; i < 7; i++) ((float **)c)[i] = g_lt_mat[i];
+        memcpy(c + 0x1c, g_lt_vec, sizeof g_lt_vec);
+    }
     g_ci.state[0] = 0; g_ci.state[1] = 1; g_ci.state[2] = 1; g_ci.state[3] = 5; g_ci.state[4] = 6;
     g_canvas_obj = o;
     g_ci_step = "calling game";

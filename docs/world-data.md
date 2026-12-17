@@ -291,3 +291,9 @@ d3d.ren (0x10026760) calls `fn(&iface, object, data)` (cdecl) with iface at 0x10
 
 Defaults before each call: blend off, z test on, z write on, src alpha / inv src alpha.
 Test 26 implements this interface in OpenGL.
+- Test 27 crash: cshell.dll+0x6e69f read [ctx+0xc]+8, i.e. the canvas "Get" method's block
+  must be real. The original (0x100259b0) fills iface+0x30 with seven pointers to its 4x4
+  view matrices (0x101661a4 ... 0x10166324, 64 bytes apart), then copies 12 floats from
+  0x10166518 (three axis vectors and the camera position), a float from 0x10166554, two bytes and
+  two dwords. The blood code uses matrix 3 as world -> camera (row-major, translation in column 3).
+  Matrix 6 is the full world -> clip transform (DrawPoly multiplies by its 4th row).
