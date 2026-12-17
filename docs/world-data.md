@@ -211,3 +211,22 @@ Sky (15 Dec 2026): SceneDesc `+0xa0` / `+0xa4` lists the sky's world models (fla
 max; the objects are centred in it. `+0x88` and `+0x94` hold two more points, symmetric about the
 centre (possibly limits for moving the sky view). Test 18 draws the sky from the box centre
 with the player's view direction, then clears depth and draws the level.
+
+## Sprites (first-weapon cutscene snapshot, 18 Dec 2026)
+
+Object type 3. In the snapshot's level: 198 visible sprites, 6 line systems (type 8), no particle
+systems (type 6) in the BSP node lists.
+
+| Offset | Field |
+|---|---|
+| `+0x140` | SpriteData* {link[3], SpriteRaw*} |
+| `+0x148` | SharedTexture*[frames] (same list as SpriteRaw +0x20) |
+| `+0x14c` | time in the loop, ms |
+| `+0x150` | control flags (3 = play, loop) |
+| `+0x158` | SpriteControl vtable, `+0x15c` self |
+
+SpriteRaw (60 bytes): name[32] ("Untitled" for every sprite here), `+0x20` SharedTexture*[],
+`+0x24` frame count, `+0x28` loop length ms. Size on screen = texture size x scale (`+92`); the
+sparkles are 32x32 textures at scale ~0.06-0.17. Colour `+56` is RGBA (alpha fades out).
+Object flags seen: 0x10, 0x11, 0x18, 0x19, 0x218, 0x219, 0x4032011, 0xa2, 0xa3. Bit 0x8
+sprites carry real rotations (decals/oriented sprites). 0xa3 sprites have no sprite data.

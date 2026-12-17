@@ -850,6 +850,79 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     return 1;
 }
 
+
+/* ------------------------------------------------------------ sprites
+ * Sprite object (type 3): +0x140 SpriteData {link[3], SpriteRaw*}, SpriteRaw {name[32],
+ * +0x20 SharedTexture*[frames], +0x24 frame count, +0x28 loop length ms}; +0x148 the same
+ * texture list; +0x14c time in the loop (ms). Size = texture size x scale (+92).
+ * Object flag 0x8 = oriented by the object's rotation instead of facing the camera.
+ * Drawn after the level and models: depth-tested, not depth-written, blended by
+ * texture alpha x object alpha, added to what's behind (glows, sparkles).
+ */
+#define MAX_SPRITES 4096
+static const uint8_t *g_sprites[MAX_SPRITES];
+static unsigned g_nsprites;
+int g_sprite_blend = 0;        /* [Display] SpriteBlend: 0 additive, 1 normal transparency */
+
+static unsigned draw_sprites(void)
+{
+    if (!g_nsprites) return 0;
+    float mv[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    /* the view's right and up axes in world space (rows of the rotation part) */
+    float cr[3] = { mv[0], mv[4], mv[8] }, cu[3] = { mv[1], mv[5], mv[9] };
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    if (g_sprite_blend) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glEnable(GL_TEXTURE_2D);
+    unsigned n = 0;
+    for (unsigned i = 0; i < g_nsprites; i++) {
+        const uint8_t *o = g_sprites[i];
+        if (!ok_ptr(o, 0x160)) continue;
+        const uint8_t *sd = *(const uint8_t *const *)(o + 0x140);
+        const uint8_t *raw = sd && ok_ptr(sd, 16) ? *(const uint8_t *const *)(sd + 12) : NULL;
+        if (!raw || !ok_ptr(raw, 0x2c)) continue;
+        void *const *frames = *(void *const *const *)(raw + 0x20);
+        uint32_t nf = *(const uint32_t *)(raw + 0x24), len = *(const uint32_t *)(raw + 0x28);
+        if (!frames || !nf || nf > 4096 || !ok_ptr(frames, nf * 4)) continue;
+        uint32_t f = 0;
+        if (nf > 1 && len) f = (uint32_t)((uint64_t)(*(const uint32_t *)(o + 0x14c) % len) * nf / len);
+        void *shared = frames[f < nf ? f : 0];
+        if (!shared || !ok_ptr(shared, 0x14)) continue;
+        Tex *t = *(Tex **)((uint8_t *)shared + 0x10);
+        if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
+        if (!t) continue;
+        const float *p = (const float *)(o + 64), *sc = (const float *)(o + 92);
+        float hw = t->w * sc[0] * 0.5f, hh = t->h * sc[1] * 0.5f;
+        float r[3], u[3];
+        if (*(const uint32_t *)(o + 40) & 0x8) {
+            Mat34 R; static const float z[3] = { 0, 0, 0 };
+            m34_from(&R, z, (const float *)(o + 76));
+            for (int k = 0; k < 3; k++) { r[k] = R.m[k * 4 + 0]; u[k] = R.m[k * 4 + 1]; }
+        } else {
+            memcpy(r, cr, sizeof r); memcpy(u, cu, sizeof u);
+        }
+        const uint8_t *c = o + 56;
+        glBindTexture(GL_TEXTURE_2D, t->id);
+        glColor4ub(c[0], c[1], c[2], c[3]);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, 1); glVertex3f(p[0] - r[0] * hw - u[0] * hh, p[1] - r[1] * hw - u[1] * hh, p[2] - r[2] * hw - u[2] * hh);
+        glTexCoord2f(1, 1); glVertex3f(p[0] + r[0] * hw - u[0] * hh, p[1] + r[1] * hw - u[1] * hh, p[2] + r[2] * hw - u[2] * hh);
+        glTexCoord2f(1, 0); glVertex3f(p[0] + r[0] * hw + u[0] * hh, p[1] + r[1] * hw + u[1] * hh, p[2] + r[2] * hw + u[2] * hh);
+        glTexCoord2f(0, 0); glVertex3f(p[0] - r[0] * hw + u[0] * hh, p[1] - r[1] * hw + u[1] * hh, p[2] - r[2] * hw + u[2] * hh);
+        glEnd();
+        n++;
+    }
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glColor4f(1, 1, 1, 1);
+    g_nsprites = 0;
+    return n;
+}
+
 /* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
    KPC object: +40 flags (1 = visible), +64 position, +76 rotation, +118 type (2 = world model);
    world model +320 -> WorldData {+4 BSP in world space at its original placement}. */
@@ -867,11 +940,15 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || (o[118] != 2 && o[118] != 1) || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3) || !(*(const uint32_t *)(o + 40) & 1)) continue;
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
             if (seen[h] == o) continue;
             seen[h] = o;
+            if (o[118] == 3) {
+                if (g_nsprites < MAX_SPRITES) g_sprites[g_nsprites++] = o;
+                continue;
+            }
             if (o[118] == 1) {
                 g_model_node_poly = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x04);
                 /* bit 2 of the model flags marks the server's copy of an object (no texture) */
@@ -1089,7 +1166,13 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     draw_bsp(world, bsp, &drawn, &lit);
     g_models_drawn = g_model_tris = 0;
     g_model_light = g_saturate ? 1.0f : 0.75f;
+    g_nsprites = 0;
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
+    unsigned nspr = draw_sprites();
+    {
+        static unsigned fr2, last = 0xffffffff;
+        if (++fr2 % 600 == 0 && nspr != last) { last = nspr; g_log("sprites: %u drawn", nspr); }
+    }
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
