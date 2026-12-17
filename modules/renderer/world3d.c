@@ -931,6 +931,8 @@ static unsigned draw_ribbons(const uint8_t *o)
 typedef struct CanvasIface { void **vtbl; uint32_t state[5]; uint8_t ctx[0x40]; } CanvasIface;
 static CanvasIface g_ci;
 static const uint8_t *g_canvas_obj;
+volatile const char *g_ci_step = "none";   /* last canvas step, for the crash log */
+static int g_ci_tw = 1, g_ci_th = 1;
 
 static GLenum d3dblend(uint32_t v)
 {
@@ -970,18 +972,23 @@ static void ci_poly(const uint8_t *v, int n, int camspace)
     glEnd();
     if (camspace) glPopMatrix();
 }
-static int __attribute__((thiscall)) ci_draw0(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; ci_poly(v, n, 0); return 0; }
-static int __attribute__((thiscall)) ci_draw1(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; ci_poly(v, n, 1); return 0; }
-static int __attribute__((thiscall)) ci_set(CanvasIface *s, uint32_t st, uint32_t val) { if (st >= 5) return 1; s->state[st] = val; return 0; }
-static int __attribute__((thiscall)) ci_get(CanvasIface *s, uint32_t st, uint32_t *out) { if (st >= 5 || !out) return 1; *out = s->state[st]; return 0; }
-static int __attribute__((thiscall)) ci_ctx(CanvasIface *s, void **out) { if (out) *out = s->ctx; return 0; }
+static int __attribute__((thiscall)) ci_draw0(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; g_ci_step = "DrawPoly"; ci_poly(v, n, 0); return 0; }
+static int __attribute__((thiscall)) ci_draw1(CanvasIface *s, const uint8_t *v, int n, int fl) { (void)s; (void)fl; g_ci_step = "DrawPolyCam"; ci_poly(v, n, 1); return 0; }
+static int __attribute__((thiscall)) ci_set(CanvasIface *s, uint32_t st, uint32_t val) { g_ci_step = "SetState"; if (st >= 5) return 1; s->state[st] = val; return 0; }
+static int __attribute__((thiscall)) ci_get(CanvasIface *s, uint32_t st, uint32_t *out) { g_ci_step = "GetState"; if (st >= 5 || !out) return 1; *out = s->state[st]; return 0; }
+static int __attribute__((thiscall)) ci_ctx(CanvasIface *s, void **out) { g_ci_step = "GetContext"; if (out) *out = s->ctx; return 0; }
 static int __attribute__((thiscall)) ci_viewport(CanvasIface *s, uint8_t *out)
 {
     (void)s;
+    /* The original fills, per texture stage (16 bytes each): bound texture width, height
+       (as floats) and two texture-coordinate scales; +0x20 the current stage, +0x24 another
+       stage index. */
+    g_ci_step = "GetTextureInfo";
     if (!out) return 1;
     memset(out, 0, 0x28);
-    ((float *)out)[0] = (float)g_vp_w; ((float *)out)[1] = (float)g_vp_h;
-    *(uint32_t *)(out + 0x20) = 0; *(uint32_t *)(out + 0x24) = 1;
+    ((float *)out)[0] = (float)g_ci_tw; ((float *)out)[1] = (float)g_ci_th;
+    ((float *)out)[2] = 1.0f; ((float *)out)[3] = 1.0f;
+    *(uint32_t *)(out + 0x20) = 0; *(uint32_t *)(out + 0x24) = 0;
     return 0;
 }
 static void ci_bind_shared(void *shared)
@@ -991,12 +998,13 @@ static void ci_bind_shared(void *shared)
         t = *(Tex **)((uint8_t *)shared + 0x10);
         if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
     }
-    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); }
+    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); g_ci_tw = t->w; g_ci_th = t->h; }
     else glDisable(GL_TEXTURE_2D);
 }
 static int __attribute__((thiscall)) ci_settex(CanvasIface *s, intptr_t x)
 {
     (void)s;
+    g_ci_step = "SetTexture";
     void *shared = NULL;
     if (x == -1) { glDisable(GL_TEXTURE_2D); return 0; }
     if (x == 0) {
@@ -1005,7 +1013,7 @@ static int __attribute__((thiscall)) ci_settex(CanvasIface *s, intptr_t x)
             void *const *fr = *(void *const *const *)(o + 0x148);
             if (fr && ok_ptr(fr, 4)) shared = fr[0];
         }
-    } else if (ok_ptr((void *)x, 12)) {
+    } else if (ok_ptr((void *)x, 12) && *(void *const *)((const uint8_t *)x + 4)) {
         void *const *fr = *(void *const *const *)((const uint8_t *)x + 8);
         if (fr && ok_ptr(fr, 4)) shared = fr[0];
     }
@@ -1027,7 +1035,9 @@ static unsigned draw_canvas(const uint8_t *o)
     g_ci.vtbl = g_ci_vtbl;
     g_ci.state[0] = 0; g_ci.state[1] = 1; g_ci.state[2] = 1; g_ci.state[3] = 5; g_ci.state[4] = 6;
     g_canvas_obj = o;
+    g_ci_step = "calling game";
     fn(&g_ci, o, *(void *const *)(o + 0x168));
+    g_ci_step = "back from game";
     g_canvas_obj = NULL;
     glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glColor4f(1, 1, 1, 1);

@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 26 (blood canvases)"
+#define REN_VERSION "Ringmaster renderer test 27 (canvases 2, crash log)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -392,6 +392,37 @@ static void apply_vsync(void)
 static uint32_t g_lut565[65536];
 static int g_lutReady;
 
+
+/* ------------------------------------------------------------ crash log */
+extern volatile const char *g_ci_step;
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+    static int count;
+    EXCEPTION_RECORD *er = ep->ExceptionRecord;
+    /* vectored: sees exceptions the game may handle itself too, so log only real faults, a few times */
+    if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && er->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION &&
+        er->ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO && er->ExceptionCode != EXCEPTION_PRIV_INSTRUCTION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (++count > 4) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT *c = ep->ContextRecord;
+    char mod[MAX_PATH] = "?";
+    HMODULE hm = NULL;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)er->ExceptionAddress, &hm))
+        GetModuleFileNameA(hm, mod, MAX_PATH);
+    logf_("CRASH: code %08lx at %p (%s + 0x%lx), canvas step '%s'", er->ExceptionCode, er->ExceptionAddress, mod,
+          hm ? (unsigned long)((uintptr_t)er->ExceptionAddress - (uintptr_t)hm) : 0UL, (const char *)g_ci_step);
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
+        logf_("CRASH: %s address %p", er->ExceptionInformation[0] ? "writing" : "reading", (void *)er->ExceptionInformation[1]);
+    logf_("CRASH: eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
+          c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
+    const uint32_t *sp = (const uint32_t *)c->Esp;
+    MEMORY_BASIC_INFORMATION mi;
+    if (VirtualQuery(sp, &mi, sizeof mi) && mi.State == MEM_COMMIT)
+        logf_("CRASH: stack %08x %08x %08x %08x %08x %08x %08x %08x", sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 static void present(void)
 {
     if (!g_glrc || !g_screen) return;
@@ -528,6 +559,7 @@ static int __cdecl r_Init(RenderInit *in)
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
         g_blit_hole = KEY565; g_blit_hole_on = 1;
+        { static int added; if (!added) { added = 1; AddVectoredExceptionHandler(1, crash_filter); } }
         logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d DoorTransform=%d Models=%d ModelFlip=%d", hp, inv, g_snapshotOn, g_door_xform, g_models_on, g_model_flip);
     }
     fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);
