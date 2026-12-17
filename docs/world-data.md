@@ -243,3 +243,16 @@ descriptor at `+0x140`: element size 196). Segment: `+0` SpriteRaw* (texture; "U
 `+20` four 40-byte vertices {pos[3], u, v, 0, r, g, b, a}; v0/v1 and v2/v3 are the two edges at
 each end. Consecutive segments join end to end. Bounds at `+0x20c` (min), `+0x218` (max),
 `+0x224` (centre), `+0x230` (radius). The old `+0x128` line list stays empty.
+
+Ribbon follow-up (test 23 drew blocky, gappy streaks):
+- Every segment has the same 20-byte header {SpriteRaw*, 0x168472c8, 0, 3, 0x11}; 0x11 is not
+  a count. A "run of 17" was a wrong guess: consecutive pool elements belong to different
+  ribbons (their v ranges overlap), so test 23 drew a scattering of other ribbons' pieces.
+- Segments are 196-byte pool elements that start 0x20 before the 0x11 word:
+  `E+0` pointer (often another line system), `E+4` / `E+8` links, `E+0xc` pointer, `E+0x10`
+  SpriteRaw*, `E+0x20` 0x11, `E+0x24` four 40-byte vertices. Stored link values point at E+0x20.
+- Some walks through `E+4` from `+0x1f0`, or `E+8` from `+0x1f4`, end exactly at the object's
+  `+0x148` (d_ren's in-object sentinel line at +304, +24 for KPC) — so `+0x148` is the list
+  sentinel and `+0x1f0` / `+0x1f4` are probably its first / last. Other walks hit invalid
+  memory, so the link offsets are not fully right yet.
+- Ribbon texture: 16 x 64 with alpha; u runs across the ribbon (0.031..0.969), v along it.
