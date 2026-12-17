@@ -864,6 +864,53 @@ static const uint8_t *g_sprites[MAX_SPRITES];
 static unsigned g_nsprites;
 int g_sprite_blend = 0;        /* [Display] SpriteBlend: 0 additive, 1 normal transparency */
 
+
+/* "Line systems" (type 8) in KPC hold textured ribbons (the light streaks round the player
+   when picking up the first weapon). Object +0x1f0 and +0x1f4 each point 16 bytes into a run
+   of 196-byte segments: {SpriteRaw* texture, ?, 0, flags, u32 segment count (first only),
+   4 vertices of 40 bytes: pos[3], u, v, 0, r, g, b, a}. Vertices 0/1 and 2/3 are the two
+   edges of each segment's ends. */
+static unsigned draw_ribbons(const uint8_t *o)
+{
+    if (!ok_ptr(o, 0x1f8)) return 0;
+    unsigned drawn = 0;
+    for (int which = 0; which < 2; which++) {
+        const uint8_t *p = *(const uint8_t *const *)(o + 0x1f0 + which * 4);
+        if (!p) continue;
+        const uint8_t *st = p - 16;
+        if (!ok_ptr(st, 196)) continue;
+        uint32_t n = *(const uint32_t *)(st + 16);
+        if (!n || n > 256 || !ok_ptr(st, (size_t)n * 196)) continue;
+        const uint8_t *raw = *(const uint8_t *const *)st;
+        Tex *t = NULL;
+        if (raw && ok_ptr(raw, 0x2c)) {
+            void *const *fr = *(void *const *const *)(raw + 0x20);
+            if (fr && ok_ptr(fr, 4) && fr[0] && ok_ptr(fr[0], 0x14)) {
+                t = *(Tex **)((uint8_t *)fr[0] + 0x10);
+                if (!t) { w3d_bind_texture(fr[0], 0); t = *(Tex **)((uint8_t *)fr[0] + 0x10); }
+            }
+        }
+        if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); }
+        else glDisable(GL_TEXTURE_2D);
+        const uint8_t *oc = o + 56;
+        glBegin(GL_QUADS);
+        for (uint32_t k = 0; k < n; k++) {
+            const float *v = (const float *)(st + (size_t)k * 196 + 20);
+            static const int order[4] = { 0, 1, 3, 2 };
+            for (int j = 0; j < 4; j++) {
+                const float *q = v + order[j] * 10;
+                glColor4f(q[6] * oc[0] / 255.0f, q[7] * oc[1] / 255.0f, q[8] * oc[2] / 255.0f, q[9] * oc[3] / 255.0f);
+                glTexCoord2f(q[3], q[4]);
+                glVertex3f(q[0], q[1], q[2]);
+            }
+        }
+        glEnd();
+        glEnable(GL_TEXTURE_2D);
+        drawn++;
+    }
+    return drawn;
+}
+
 static unsigned draw_sprites(void)
 {
     if (!g_nsprites) return 0;
@@ -881,6 +928,7 @@ static unsigned draw_sprites(void)
     unsigned n = 0;
     for (unsigned i = 0; i < g_nsprites; i++) {
         const uint8_t *o = g_sprites[i];
+        if (o[118] == 8) { n += draw_ribbons(o); continue; }
         if (!ok_ptr(o, 0x160)) continue;
         const uint8_t *sd = *(const uint8_t *const *)(o + 0x140);
         const uint8_t *raw = sd && ok_ptr(sd, 16) ? *(const uint8_t *const *)(sd + 12) : NULL;
@@ -940,12 +988,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3) || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8) || !(*(const uint32_t *)(o + 40) & 1)) continue;
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
             if (seen[h] == o) continue;
             seen[h] = o;
-            if (o[118] == 3) {
+            if (o[118] == 3 || o[118] == 8) {
                 if (g_nsprites < MAX_SPRITES) g_sprites[g_nsprites++] = o;
                 continue;
             }

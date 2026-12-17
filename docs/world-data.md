@@ -235,3 +235,11 @@ Line systems (type 8) in the 18 Dec snapshot: 6 visible ones around the player (
 but every one had an empty line list (`+0x128` / `+0x12c` both point back at `+0x128`, the
 list head; d_ren's 1.0 layout has this sentinel at +304). `+0x140` points to a shared block
 (0x140a7e8), `+0x144` = 1. Need a snapshot while the streaks are visible to see a line entry.
+
+Line systems are ribbons in KPC (light-streak snapshots, 18 Dec): object `+0x1f0` and
+`+0x1f4` each point 16 bytes into a run of 196-byte segments from a shared pool (pool
+descriptor at `+0x140`: element size 196). Segment: `+0` SpriteRaw* (texture; "Untitled",
+1 frame), `+4` pointer, `+8` 0, `+12` flags (3), `+16` segment count (17, first segment only),
+`+20` four 40-byte vertices {pos[3], u, v, 0, r, g, b, a}; v0/v1 and v2/v3 are the two edges at
+each end. Consecutive segments join end to end. Bounds at `+0x20c` (min), `+0x218` (max),
+`+0x224` (centre), `+0x230` (radius). The old `+0x128` line list stays empty.
