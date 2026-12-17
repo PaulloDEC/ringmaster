@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 23 (light ribbons)"
+#define REN_VERSION "Ringmaster renderer test 24 (ribbons 2)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

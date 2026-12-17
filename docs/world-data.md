@@ -256,3 +256,8 @@ Ribbon follow-up (test 23 drew blocky, gappy streaks):
   sentinel and `+0x1f0` / `+0x1f4` are probably its first / last. Other walks hit invalid
   memory, so the link offsets are not fully right yet.
 - Ribbon texture: 16 x 64 with alpha; u runs across the ribbon (0.031..0.969), v along it.
+- Solved from the original d3d.ren (0x10027c40..0x10029030): the segment pointer is the 0x11
+  word itself. Walk p = object [+0x1f4], p = [p+0xac], until p == object+0x148. Segment:
+  +0 flags (bit 0 draw, bit 3 = vertices need the object transform), +4 four 40-byte vertices,
+  +0xb4 SpriteRaw*, +0xb8 sprite data. In the snapshot each ribbon has 9-27 segments with v
+  rising 0.031 -> 0.96 along it.
