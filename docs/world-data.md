@@ -351,3 +351,7 @@ fan is drawn, a triangle of vertices 0, 1, 3 (vertex 2 is junk). Texture from th
 SpriteRaw at +0xb4, UVs around -1..0. Line systems are drawn in two lists (0x10027890): additive
 (dest ONE) for one, normal transparency for the other, with fog off while drawing if
 0x101668c8 is set. Ringmaster picks additive by object flag 0x10, as for sprites (streaks are 0x11).
+- Line-system texture (0x10027d7b): object flag 0x2 -> [object +0x23c], else [segment +0xb8]; either
+  points at a SharedTexture* (the segment's +0xb8 equals SpriteRaw +0x20 frame 0). The sword trail
+  (4 line systems, flags 0x43) has flag 0x2 and segments with no texture of their own; test 37
+  reused the previously bound texture for it (test 38 fixes).

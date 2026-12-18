@@ -973,7 +973,7 @@ static unsigned draw_ribbons(const uint8_t *o)
     const uint8_t *end = o + 0x148;
     const uint8_t *p = *(const uint8_t *const *)(o + 0x1f4);
     unsigned drawn = 0;
-    const uint8_t *last_raw = NULL;
+    const void *last_shared = NULL; int first_seg = 1;
     const uint8_t *oc = o + 56;
     /* As the original (0x10027890): line systems with object flag 0x10 are added to the scene
        (glow streaks); the rest use normal transparency (debris pieces). */
@@ -983,20 +983,31 @@ static unsigned draw_ribbons(const uint8_t *o)
     for (int guard = 0; p && p != end && guard < 4096; guard++, p = *(const uint8_t *const *)(p + 0xac)) {
         if (!ok_ptr(p, 0xb8)) break;
         if (!(*(const uint32_t *)p & 1)) continue;
-        const uint8_t *raw = *(const uint8_t *const *)(p + 0xb4);
-        if (raw != last_raw) {
-            last_raw = raw;
-            Tex *t = NULL;
+        /* Texture, as the original (0x10027d7b): object flag 0x2 -> the object's own texture
+           (+0x23c, e.g. the sword trail, whose segments carry none); otherwise the segment's
+           (+0xb8). Either points at a SharedTexture* list. */
+        const uint8_t *holder = (*(const uint32_t *)(o + 40) & 0x2) ? *(const uint8_t *const *)(o + 0x23c)
+                                                                   : *(const uint8_t *const *)(p + 0xb8);
+        void *shared = (holder && ok_ptr(holder, 4)) ? *(void *const *)holder : NULL;
+        if (!shared) {           /* fall back to the segment's sprite (+0xb4 -> frames) */
+            const uint8_t *raw = *(const uint8_t *const *)(p + 0xb4);
             if (raw && ok_ptr(raw, 0x2c)) {
                 void *const *fr = *(void *const *const *)(raw + 0x20);
-                if (fr && ok_ptr(fr, 4) && fr[0] && ok_ptr(fr[0], 0x14)) {
-                    t = *(Tex **)((uint8_t *)fr[0] + 0x10);
-                    if (!t) { w3d_bind_texture(fr[0], 0); t = *(Tex **)((uint8_t *)fr[0] + 0x10); }
-                }
+                if (fr && ok_ptr(fr, 4)) shared = fr[0];
+            }
+        }
+        if (!first_seg && shared == last_shared) goto have_tex;
+        first_seg = 0; last_shared = shared;
+        {
+            Tex *t = NULL;
+            if (shared && ok_ptr(shared, 0x14)) {
+                t = *(Tex **)((uint8_t *)shared + 0x10);
+                if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
             }
             if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); }
             else glDisable(GL_TEXTURE_2D);
         }
+    have_tex:;
         const float *v = (const float *)(p + 4);
         uint32_t sfl = *(const uint32_t *)p;
         /* segment flag 0x8: vertices are relative to the object (position, rotation, scale);
