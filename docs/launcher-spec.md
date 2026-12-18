@@ -137,7 +137,8 @@ The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), 
 
 ## 5. Review answers (Paul, 18 Dec)
 
-1. Tabs: no changes asked for.
-2. Original effects: a group on the Graphics tab (shown openly while the launcher is a testing tool).
+1. Tabs: agreed as drafted.
+2. Original effects: a clearly marked group on the Graphics tab, shown openly for now; may be
+   hidden by default later.
 3. Frame-rate cap: off by default.
 4. Desktop shortcut and Steam entry: yes (section 3a).
