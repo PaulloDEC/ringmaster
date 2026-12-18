@@ -228,7 +228,9 @@ static void lm_free(void)
 
 static void lightlevel_flush(void);
 static int g_sky_log;
-void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); lightlevel_flush(); g_sky_log = 0; }
+static void mirror_forget(void);
+static float g_cam_pos[3];          /* main camera position (world) */
+void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); lightlevel_flush(); g_sky_log = 0; mirror_forget(); }
 
 static int lm_new_page(void)
 {
@@ -398,6 +400,7 @@ static void set_camera(const uint8_t *desc, float aspect)
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(m);
     lt_view_params(r, pos, tx, ty, nearz, farz);
+    memcpy(g_cam_pos, pos, sizeof g_cam_pos);
 }
 
 /* ------------------------------------------------------------ drawing */
@@ -1216,9 +1219,10 @@ static unsigned draw_canvas(const uint8_t *o)
 }
 
 int g_flares_on = 1;          /* [Display] LensFlares */
+static unsigned g_spr_first;   /* draw_sprites draws g_sprites[g_spr_first..] */
 static unsigned draw_sprites(void)
 {
-    if (!g_nsprites) return 0;
+    if (g_nsprites <= g_spr_first) { g_nsprites = g_spr_first; return 0; }
     float mv[16];
     glGetFloatv(GL_MODELVIEW_MATRIX, mv);
     /* the view's right and up axes in world space (rows of the rotation part) */
@@ -1239,7 +1243,7 @@ static unsigned draw_sprites(void)
        Pass 0 draws the depth-tested ones, pass 1 the 0x80 ones (lens flares). */
     for (int pass = 0; pass < 2; pass++) {
     if (pass == 1) glDisable(GL_DEPTH_TEST);
-    for (unsigned i = 0; i < g_nsprites; i++) {
+    for (unsigned i = g_spr_first; i < g_nsprites; i++) {
         const uint8_t *o = g_sprites[i];
         uint32_t ofl = *(const uint32_t *)(o + 40);
         if (((o[118] == 3 && (ofl & 0x80)) ? 1 : 0) != pass) continue;
@@ -1311,8 +1315,190 @@ static unsigned draw_sprites(void)
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glColor4f(1, 1, 1, 1);
-    g_nsprites = 0;
+    g_nsprites = g_spr_first;
     return n;
+}
+
+
+/* ------------------------------------------------------------ mirrors
+ * A mirror is a level surface whose +0x58 word (low 15 bits) is 0x7ffe, set by the engine's
+ * "Mirror" surface effect (client.exe 0x1cc92b0, surfaces with flag 0x80000); the original
+ * d3d.ren (0x1001cc0c) draws the reflected view for each one the camera is in front of.
+ * Here: mark the mirror's visible pixels in the stencil buffer, push its depth to the far
+ * plane, draw the level, world models, models and effects reflected across its plane
+ * (clipped to the room side), then lay the mirror's own texture on top if it has alpha.
+ */
+typedef struct { const uint8_t *bsp; int n; uint32_t idx[8]; } MirrorCache;
+static MirrorCache g_mcache[64]; static int g_nmcache;
+typedef struct { const uint8_t *poly; float xf[16]; int has_xf; } Mirror;
+static Mirror g_mirrors[8]; static int g_nmirrors;
+static int g_in_mirror;
+int g_mirrors_on = 1;                 /* [Display] Mirrors */
+
+static void mirror_forget(void) { g_nmcache = 0; }
+
+static const MirrorCache *mirror_scan(const uint8_t *bsp)
+{
+    for (int i = 0; i < g_nmcache; i++) if (g_mcache[i].bsp == bsp) return &g_mcache[i];
+    if (g_nmcache >= 64) return NULL;
+    MirrorCache *c = &g_mcache[g_nmcache++];
+    c->bsp = bsp; c->n = 0;
+    uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return c;
+    for (uint32_t k = 0; k < npoly && c->n < 8; k++) {
+        const uint8_t *p = polys[k];
+        if (!p || !ok_ptr(p, 0x48)) continue;
+        const uint8_t *sf = *(const uint8_t *const *)(p + 0x14);
+        if (!sf || !ok_ptr(sf, 0x5c)) continue;
+        if ((*(const uint16_t *)(sf + 0x58) & 0x7fff) != 0x7ffe) continue;
+        if (*(const uint32_t *)(sf + 0x4c) & 0x4) continue;     /* invisible */
+        c->idx[c->n++] = k;
+    }
+    if (c->n) g_log("mirrors: %d mirror polygon(s) in BSP %p", c->n, (const void *)bsp);
+    return c;
+}
+
+/* note the mirrors of a BSP drawn this frame; a (object +324, row-major) may be NULL */
+static void mirror_collect(const uint8_t *bsp, const float *a)
+{
+    if (!g_mirrors_on || g_in_mirror) return;
+    const MirrorCache *c = mirror_scan(bsp);
+    if (!c || !c->n) return;
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    for (int i = 0; i < c->n && g_nmirrors < 8; i++) {
+        Mirror *m = &g_mirrors[g_nmirrors++];
+        m->poly = polys[c->idx[i]];
+        m->has_xf = a != NULL;
+        if (a) for (int r = 0; r < 4; r++) for (int k = 0; k < 4; k++) m->xf[k * 4 + r] = a[r * 4 + k];
+    }
+}
+
+static void mirror_vert(const Mirror *m, const float *v, float out[3])
+{
+    if (!m->has_xf) { out[0] = v[0]; out[1] = v[1]; out[2] = v[2]; return; }
+    const float *x = m->xf;
+    for (int r = 0; r < 3; r++) out[r] = x[r] * v[0] + x[4 + r] * v[1] + x[8 + r] * v[2] + x[12 + r];
+}
+
+static void mirror_poly_gl(const Mirror *m)
+{
+    unsigned nv = *(const uint16_t *)(m->poly + 0x44);
+    glBegin(GL_TRIANGLE_FAN);
+    for (unsigned k = 0; k < nv && k < 64; k++) {
+        float w[3]; mirror_vert(m, *(const float *const *)(m->poly + 0x48 + 24 * k), w);
+        glVertex3fv(w);
+    }
+    glEnd();
+}
+
+static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit);
+static unsigned draw_sprites(void);
+static void fog_apply(int sky, int black);
+
+static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
+{
+    int nm = g_nmirrors; g_nmirrors = 0;
+    if (!nm) return;
+    GLint sb = 0; glGetIntegerv(GL_STENCIL_BITS, &sb);
+    if (sb <= 0) { static int warned; if (!warned++) g_log("mirrors: no stencil buffer; mirrors not drawn"); return; }
+    for (int i = 0; i < nm; i++) {
+        Mirror *m = &g_mirrors[i];
+        const uint8_t *p = m->poly;
+        if (!ok_ptr(p, 0x48)) continue;
+        unsigned nv = *(const uint16_t *)(p + 0x44);
+        if (nv < 3 || nv > 64 || !ok_ptr(p, 0x48 + 24 * nv)) continue;
+        /* plane from the first three (transformed) vertices; the facing test picks its side */
+        float v0[3], v1[3], v2[3];
+        mirror_vert(m, *(const float *const *)(p + 0x48), v0);
+        mirror_vert(m, *(const float *const *)(p + 0x48 + 24), v1);
+        mirror_vert(m, *(const float *const *)(p + 0x48 + 48), v2);
+        float u[3] = { v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2] }, w[3] = { v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2] };
+        float n[3] = { u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0] };
+        float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len < 1e-6f) continue;
+        n[0] /= len; n[1] /= len; n[2] /= len;
+        float d = n[0] * v0[0] + n[1] * v0[1] + n[2] * v0[2];
+        float side = n[0] * g_cam_pos[0] + n[1] * g_cam_pos[1] + n[2] * g_cam_pos[2] - d;
+        if (side <= 0.1f) continue;             /* camera behind the mirror: nothing to see */
+
+        /* 1: stencil = 1 where the mirror is visible */
+        glEnable(GL_STENCIL_TEST);
+        glClearStencil(0); glClear(GL_STENCIL_BUFFER_BIT);
+        glStencilFunc(GL_ALWAYS, 1, 0xff); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDisable(GL_TEXTURE_2D); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST);
+        glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
+        mirror_poly_gl(m);
+        /* 2: inside it, depth = far */
+        glStencilFunc(GL_EQUAL, 1, 0xff); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE); glDepthRange(1, 1);
+        mirror_poly_gl(m);
+        glDepthRange(0, 1); glDepthFunc(GL_LEQUAL);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+        /* 3: the scene reflected across the plane, clipped to the room side */
+        float R[16] = {
+            1 - 2 * n[0] * n[0], -2 * n[1] * n[0],     -2 * n[2] * n[0],     0,
+            -2 * n[0] * n[1],    1 - 2 * n[1] * n[1],  -2 * n[2] * n[1],     0,
+            -2 * n[0] * n[2],    -2 * n[1] * n[2],     1 - 2 * n[2] * n[2],  0,
+            2 * d * n[0],        2 * d * n[1],         2 * d * n[2],         1 };
+        glMatrixMode(GL_MODELVIEW);
+        glPushMatrix();
+        glMultMatrixf(R);
+        GLdouble cp[4] = { n[0], n[1], n[2], -(d + 0.5) };   /* keep only what is in front of the glass */
+        glClipPlane(GL_CLIP_PLANE0, cp);
+        glEnable(GL_CLIP_PLANE0);
+        g_in_mirror = 1;
+        unsigned dr = 0, li = 0;
+        glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+        fog_apply(0, 0);
+        draw_bsp(world, bsp, &dr, &li);
+        unsigned first = g_spr_first;
+        g_spr_first = g_nsprites;             /* keep the main view's sprites for later */
+        draw_world_models(world, bsp, &dr, &li);
+        fog_apply(0, !g_sprite_blend);
+        draw_sprites();
+        g_spr_first = first;
+        glDisable(GL_FOG);
+        g_in_mirror = 0;
+        glDisable(GL_CLIP_PLANE0);
+        glPopMatrix();
+
+        /* 4: the mirror's own texture over the reflection (if it has alpha) */
+        void *shared = NULL; Tex *t = NULL;
+        const uint8_t *sf = *(const uint8_t *const *)(p + 0x14);
+        if (sf && ok_ptr(sf, 0x48)) shared = *(void *const *)(sf + 0x44);
+        if (shared && ok_ptr(shared, 0x14)) t = *(Tex **)((uint8_t *)shared + 0x10);
+        if (t && t->alpha) {
+            glDisable(GL_DEPTH_TEST); glDisable(GL_ALPHA_TEST);
+            glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id);
+            glColor4f(1, 1, 1, 1);
+            float iw = 1.0f / t->w, ih = 1.0f / t->h;
+            glBegin(GL_TRIANGLE_FAN);
+            for (unsigned k = 0; k < nv; k++) {
+                const uint8_t *vv = p + 0x48 + 24 * k;
+                const float *uv = (const float *)(vv + 4);
+                float wv[3]; mirror_vert(m, *(const float *const *)vv, wv);
+                glTexCoord2f(uv[0] * iw, uv[1] * ih);
+                glVertex3fv(wv);
+            }
+            glEnd();
+            glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST);
+        }
+        /* 5: put the mirror's own depth back, so later drawing sorts against the glass */
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDisable(GL_TEXTURE_2D);
+        glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE);
+        mirror_poly_gl(m);
+        glDepthFunc(GL_LEQUAL);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDisable(GL_STENCIL_TEST);
+        glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+        glEnable(GL_TEXTURE_2D);
+        glColor4f(1, 1, 1, 1);
+    }
 }
 
 /* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
@@ -1352,6 +1538,10 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             if (!wd || !ok_ptr(wd, 8)) continue;
             const uint8_t *wbsp = *(const uint8_t **)(wd + 4);
             if (!wbsp || wbsp == bsp || !ok_ptr(wbsp, 0x70)) continue;
+            {
+                const float *ma = (const float *)(o + 324);
+                mirror_collect(wbsp, (g_door_xform && ok_ptr(ma, 64) && ma[15] == 1.0f) ? ma : NULL);
+            }
             /* +324: 4x4 row-major transform from the stored geometry to where the object is now
                (+388 holds its inverse). The engine does not move the geometry itself. */
             const float *a = (const float *)(o + 324);
@@ -1655,7 +1845,10 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     g_models_drawn = g_model_tris = 0;
     g_model_light = g_saturate ? 1.0f : 0.75f;
     g_nsprites = 0;
+    g_nmirrors = 0;
+    mirror_collect(bsp, NULL);
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
+    draw_mirrors(world, bsp);           /* before the main view's effects, which sit in front */
     fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */
     unsigned nspr = draw_sprites();
     glDisable(GL_FOG);

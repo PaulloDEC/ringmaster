@@ -26,7 +26,9 @@ Fixes to existing features, to look at before new ones.
    from the torso's Head joint. Since the error doesn't change with the blend, it's not
    timing. Suspects: a socket offset the engine adds, or a root offset in the attached model
    (the engine's evaluated root matrix for PABLO once had a (0, 0, 10) translation).
-6. Sky layers were alpha-tested (hard holes in clouds); test 19 blends them instead.
+6. **Fire-spitting dogs' legs detach mid-leap** (18 Dec): when they jump at the player their legs
+   separate from the body and rejoin on landing. Probably the same attachment problem as 5.
+   Sky note (old): Sky layers were alpha-tested (hard holes in clouds); test 19 blends them instead.
    More (15 Dec): the body's animation puts Waist about 2 units above Root (y 1.95-1.98 across
    keyframes), and the torso object sits about 1 unit below where the renderer puts Waist. So the
    gap isn't the root offset or keyframe timing. ModelData `+0xcc` node matrices belong to

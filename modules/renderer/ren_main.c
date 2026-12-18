@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 43 (camera-facing particles, glow blending)"
+#define REN_VERSION "Ringmaster renderer test 44 (mirrors)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -206,10 +206,15 @@ static int gl_setup(HWND hwnd)
     memset(&pfd, 0, sizeof pfd);
     pfd.nSize = sizeof pfd; pfd.nVersion = 1;
     pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-    pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cDepthBits = 24;
+    pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 32; pfd.cDepthBits = 24; pfd.cStencilBits = 8;   /* stencil: mirrors */
     pfd.iLayerType = PFD_MAIN_PLANE;
     int pf = ChoosePixelFormat(g_hdc, &pfd);
     logf_("GL: ChoosePixelFormat -> %d", pf);
+    {
+        PIXELFORMATDESCRIPTOR got; memset(&got, 0, sizeof got);
+        if (DescribePixelFormat(g_hdc, pf, sizeof got, &got))
+            logf_("GL: pixel format %d: colour %d, depth %d, stencil %d", pf, got.cColorBits, got.cDepthBits, got.cStencilBits);
+    }
     if (!pf) return 0;
     if (cur == 0) {
         if (!SetPixelFormat(g_hdc, pf, &pfd)) {
@@ -575,7 +580,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_pm_key = (int)GetPrivateProfileIntA("Display", "FrameMonitorKey", VK_F10, ini);
         g_pm_trace_key = (int)GetPrivateProfileIntA("Display", "FrameTraceKey", VK_SCROLL, ini);
         g_pm_log = logf_;
-        extern int g_sky_parallax, g_sky_sharp, g_flares_on;
+        extern int g_sky_parallax, g_sky_sharp, g_flares_on, g_mirrors_on;
+        g_mirrors_on = (int)GetPrivateProfileIntA("Display", "Mirrors", 1, ini);
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
         g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);

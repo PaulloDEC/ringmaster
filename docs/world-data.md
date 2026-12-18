@@ -373,3 +373,23 @@ particles 0xd1. Both camera-facing.
   canvases without byte +0x134 bit 0x10 start with blending ON and depth writes OFF (0x10025b50);
   with it, blending off and depth writes on (0x10025a80). Object flag 0x80 turns fog off while
   the canvas draws. Test 43 applies all of this; glow cards use the texture as is (no black key).
+
+## Mirrors (mirror snapshot, 18 Dec, test 44)
+
+client.exe registers surface effects Pan, Rotate, Warble, Portal, Mirror (table 0x1d419d0, 16-byte
+entries {name, handlers}). "Mirror" (0x1cc92b0) applies to surfaces with flag 0x80000 that aren't
+invisible: it sets the surface's +0x58 word to 0x7ffe and +0x5a from its arguments. The original
+d3d.ren finds mirrors by (+0x58 & 0x7fff) == 0x7ffe (0x10012021, 0x1001cc0c) and draws the
+reflected view when the camera is in front of the plane. The snapshot's mirror: one 4-sided
+polygon on a world model (two copies, server/client), surface flags 0x80108, +0x5a = 1, plane
+z = 3052 facing -z, 128x128 texture with alpha. Test 44: stencil-masked reflected pass (level,
+world models, models, effects), clipped to the room side, then the glass texture blended on top.
+
+## Blood decals (corner snapshot, 18 Dec)
+
+The game's splats are sprites (cshell/object.lto: sprites/surface/Splat1-5.spr, GreenSplat1-4.spr).
+None existed in the snapshot: no sprite at floor height, none outside the node lists either
+(memory scan for sprite objects: 495 found, 455 in node lists, the rest effects at the origin or
+far away). So the game hadn't created any splats at that moment. Possibly they depend on a game
+setting, or are short-lived. Next: check the original shows splats in the same situation, and
+look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
