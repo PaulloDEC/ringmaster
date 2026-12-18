@@ -44,8 +44,8 @@
 0x1001a6b0	r_Glup	f
 0x10021c36	r_WritePCX	f
 0x100209f0	r_SetEnvironmentMap	f
-0x10020a00	r_SetGlobalPan	f
-0x10020a20	r_SetInitFlag	f
+0x10020a00	r_SetSkyBox	f
+0x10020a20	r_EnableSkyBox	f
 0x1001a860	RenderDLLSetup_impl	f
 0x10020aa0	ConvertSurface16	f
 0x10021b14	BlitDDraw	f
@@ -145,6 +145,11 @@
 0x1001ada0	State_AdditiveProbeEnd	f
 0x1000d460	QueuePolygonDecals	f
 0x100279b0	DrawLineSystemObject	f
-0x1001e2d0	DrawWorld_Prepass_1001e2d0	f
 0x1000c6f0	DrawLightmapPass2	f
 0x100325d0	DrawLightmap1Pass	f
+0x1001dc90	BuildSkyBox	f
+0x1001e2d0	DrawSkyBox	f
+0x10016b60	SetupProjection	f
+0x1016724c	g_SkyBoxTextures	l
+0x10166fac	g_SkyBoxOn	l
+0x10166948	g_SkyBoxTris	l

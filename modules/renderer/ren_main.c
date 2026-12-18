@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 69 (object walk as the original: server copies skipped; translucent world models by surface flag)"
+#define REN_VERSION "Ringmaster renderer test 70 (skybox; 2D behind object-list scenes; no Hor+ for part-screen views)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -194,6 +194,7 @@ static HWND  g_hwnd;
 static HDC   g_hdc;
 static HGLRC g_glrc;
 static GLuint g_tex;
+static GLuint g_bgtex;    /* 2D drawn behind object-list scenes (draw_2d_under) */
 static int g_w, g_h;                /* game screen size */
 static uint16_t *g_screen;          /* RGB565, g_w x g_h */
 static int g_texW, g_texH;
@@ -243,6 +244,8 @@ static void gl_teardown(void)
     if (g_glrc) {
         if (g_tex) glDeleteTextures(1, &g_tex);
         g_tex = 0;
+        if (g_bgtex) glDeleteTextures(1, &g_bgtex);
+        g_bgtex = 0;
         w3d_gl_lost(); pm_gl_lost();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(g_glrc);
@@ -548,6 +551,75 @@ static void apply_vsync(void)
 
 static uint32_t g_lut565[65536];
 static int g_lutReady;
+static void lut_build(void)
+{
+    if (g_lutReady) return;
+    for (uint32_t p = 0; p < 65536; p++) {
+        uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+        r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
+        g_lut565[p] = r | (g << 8) | (b << 16) | 0xFF000000u;
+    }
+    g_lut565[KEY565] = 0;
+    g_lutReady = 1;
+}
+
+/* The original draws the 3D view straight over the back buffer, so 2D the game drew earlier in
+   the frame stays behind it wherever the 3D draws nothing. Object-list scenes (draw mode 2: the
+   intermission's player portrait, character select) rely on that: their background is 2D art.
+   Before the view's rectangle is handed to the 3D, its current 2D pixels are drawn into the
+   frame as the background (KEY565 = nothing drawn stays as is). Levels (draw mode 1) cover their
+   whole view and keep the old behaviour. */
+static void draw_2d_under(int x1, int y1, int x2, int y2, int ww, int wh)
+{
+    if (x1 < 0) x1 = 0;
+    if (y1 < 0) y1 = 0;
+    if (x2 > g_w) x2 = g_w;
+    if (y2 > g_h) y2 = g_h;
+    int w = x2 - x1, h = y2 - y1;
+    if (w <= 0 || h <= 0 || ww <= 0 || wh <= 0) return;
+    lut_build();
+    uint32_t *rgba = malloc((size_t)w * h * 4);
+    if (!rgba) return;
+    int any = 0;
+    for (int y = 0; y < h; y++) {
+        const uint16_t *src = g_screen + (size_t)(y1 + y) * g_w + x1;
+        uint32_t *d = rgba + (size_t)y * w;
+        for (int x = 0; x < w; x++) { d[x] = g_lut565[src[x]]; any |= src[x] != KEY565; }
+    }
+    if (any) {
+        if (!g_bgtex) glGenTextures(1, &g_bgtex);
+        glBindTexture(GL_TEXTURE_2D, g_bgtex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        /* the game screen fitted into the window, as present() */
+        double sa = (double)g_w / g_h, wa = (double)ww / wh;
+        int vw = ww, vh = wh;
+        if (wa > sa) vw = (int)(wh * sa + 0.5); else vh = (int)(ww / sa + 0.5);
+        glViewport((ww - vw) / 2, (wh - vh) / 2, vw, vh);
+        glMatrixMode(GL_PROJECTION); glLoadIdentity();
+        glOrtho(0, g_w, g_h, 0, -1, 1);
+        glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+        glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+        glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+        glEnable(GL_TEXTURE_2D);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        glColor4f(1, 1, 1, 1);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, 0); glVertex2f((float)x1, (float)y1);
+        glTexCoord2f(1, 0); glVertex2f((float)x2, (float)y1);
+        glTexCoord2f(1, 1); glVertex2f((float)x2, (float)y2);
+        glTexCoord2f(0, 1); glVertex2f((float)x1, (float)y2);
+        glEnd();
+        glDisable(GL_TEXTURE_2D); glDisable(GL_ALPHA_TEST);
+        static int logged;
+        if (logged < 3) { logged++; logf_("object-list scene: 2D under the view (%d,%d)-(%d,%d) drawn as its background", x1, y1, x2, y2); }
+    }
+    free(rgba);
+}
 
 
 /* ------------------------------------------------------------ crash log */
@@ -597,15 +669,7 @@ static void present(void)
     }
     if (!g_overlay || !prev) return;
     double t0 = now_ms();
-    if (!g_lutReady) {
-        for (uint32_t p = 0; p < 65536; p++) {
-            uint32_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
-            r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
-            g_lut565[p] = r | (g << 8) | (b << 16) | 0xFF000000u;
-        }
-        g_lut565[KEY565] = 0;
-        g_lutReady = 1;
-    }
+    lut_build();
     /* Only rows that changed since last frame are converted and sent to the card.
        In play most of the layer is the transparent 3D area and the HUD rarely changes. */
     int y0 = g_h, y1 = -1;
@@ -884,6 +948,13 @@ static int __cdecl r_RenderScene(void *desc)
         const int *vr = (const int *)((const uint8_t *)desc + 0xa8);
         int x1 = vr[0], y1 = vr[1], x2 = vr[2], y2 = vr[3];
         if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = g_w; y2 = g_h; }
+        {   /* object-list scenes: 2D behind them. Not for the first-person weapon (a full-screen
+               object list over a level), which follows the level's own view every frame. */
+            const uint8_t *d8 = (const uint8_t *)desc;
+            int full = x1 <= 0 && y1 <= 0 && x2 >= g_w && y2 >= g_h;
+            if (*(const uint32_t *)d8 == 2 && !(full && *(void *const *)(d8 + 0x34)))
+                draw_2d_under(x1, y1, x2, y2, cr.right - cr.left, cr.bottom - cr.top);
+        }
         fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();
         {   /* main 3D view (a level, not an object list): note the camera turn for the monitor */
@@ -1024,8 +1095,12 @@ static void __cdecl r_SetEnvMap(void *p)
     if (p != g_shadow_tex) logf_("SetEnvironmentMap (shadow texture) %p", p);
     g_shadow_tex = p;
 }
-static void __cdecl r_SetGlobalPan(void *p)         { CALL_LOG("SetGlobalPan", "%p", p); }
-static void __cdecl r_SetFlagF8(int b)              { CALL_LOG("SetFlagF8", "%d", b & 0xff); }
+/* +0xf4 / +0xf8 were thought to be a "global pan" and an init flag. The original (d3d.ren
+   0x10020a00 copies six dwords; 0x10020a20 stores a byte read by RenderSceneBody 0x1001c270)
+   uses them as the skybox: six textures, and on / off (character select: SKY_DN, LF, FR, RT,
+   BK, UP). See world3d.c draw_skybox. */
+static void __cdecl r_SetSkyBox(void *const *tex6) { CALL_LOG("SetSkyBox", "%p", (void *)tex6); w3d_set_skybox(tex6); }
+static void __cdecl r_EnableSkyBox(int b)          { CALL_LOG("EnableSkyBox", "%d", b & 0xff); w3d_skybox_enable(b & 0xff); }
 
 /* ------------------------------------------------------------ exports */
 static void add_mode(RMode **head, int w, int h, uint32_t depth)
@@ -1091,7 +1166,7 @@ __declspec(dllexport) void *__cdecl RenderDLLSetup(void *rs)
     SET(0xdc, r_MakeScreenShot);  SET(0xe0, r_ReadConsoleVariables);
     SET(0xe4, r_GetBackBufferCount);       SET(0xe8, r_UnknownE8);
     SET(0xec, r_UnknownEC);       SET(0xf0, r_SetEnvMap);
-    SET(0xf4, r_SetGlobalPan);    SET(0xf8, r_SetFlagF8);
+    SET(0xf4, r_SetSkyBox);       SET(0xf8, r_EnableSkyBox);
     return rs;
 }
 

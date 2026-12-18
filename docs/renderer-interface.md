@@ -104,8 +104,8 @@ camera/FOV, HUD).
 | +0xe8 | `0x1001a6b0` | 1.5-only, no args (debug "*** glup ***"; d_ren guesses CreateNewBackBuffer) | unsure |
 | +0xec | `0x10021c36` | 1.5-only, (file, w, h): writes an image file (PCX) | |
 | +0xf0 | `0x100209f0` | SetEnvironmentMapTexture | |
-| +0xf4 | `0x10020a00` | set a global pan (sky shadow / fog layer: texture, offset, scale) | |
-| +0xf8 | `0x10020a20` | (byte) flag, set at init | |
+| +0xf4 | `0x10020a00` | **SetSkyBox**(SharedTexture *tex[6]): copies six pointers (DN, LF, FR, RT, BK, UP) | corrected 19 Dec (was "global pan") |
+| +0xf8 | `0x10020a20` | **EnableSkyBox**(byte): the box is drawn while 1 | corrected 19 Dec (character select sets 1) |
 
 ## The video player bypasses the interface
 

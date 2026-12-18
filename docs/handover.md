@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 69 (19 Dec; untested). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 70 (19 Dec; untested). Test 69 confirmed: water perfect. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -57,11 +57,13 @@ Open:
 - Renderer test 69 (committed, built, not yet packaged): walks node lists as the original and makes
   world models translucent by surface flag 0x8 alone.
 
+- Test 70: skybox (render table +0xf4 / +0xf8, character select nebula), Hor+ only for views
+  spanning the screen width (intermission portrait), 2D drawn behind object-list scenes.
+
 ## Next session
-1. Paul's verdict on test 69 (water above and below, pier and fences now blended, doors no longer
-   drawn twice). Build the package only after asking.
-2. Then, from the decompilation: polygon decals (0x1000d460 / 0x1002ba70), polygrids
-   (0x1002d8e0 / 0x1002d990), the alpha-test question for canvases and fences, animated textures.
+1. Paul's verdict on test 70 (character select backdrop, intermission model size and backdrop).
+2. Then docs/todo.md "Paul's list (19 Dec)": fortune teller frame / crystal ball, projectile streak
+   width, detaching body parts, object-list lighting (todo 10), chrome fallback.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

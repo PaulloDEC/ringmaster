@@ -195,9 +195,9 @@ Still missing or unconfirmed (need a snapshot where each appears):
 
 ## Paul's list (19 Dec 2026), ranked by how much the d3d.ren decompilation helps
 Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, intermission, fortune teller).
-1. Character select: no backdrop (should be a starry nebula, four coloured sections). Draw mode 2:
+1. (test 70: skybox) Character select: no backdrop (should be a starry nebula, four coloured sections). Draw mode 2:
    original's path in RenderSceneBody 0x1001c270 (0x1001dc90 / 0x1001e2d0, object handlers, passes).
-2. Intermission screen: player model too large (head off the top) and black backdrop instead of
+2. (test 70: no Hor+ for part-screen views; 2D behind object lists) Intermission screen: player model too large (head off the top) and black backdrop instead of
    alpha. Draw mode 2 view rect / FOV (SetupSceneView 0x100198c0) and what the original clears.
 3. Fortune teller: gold mirror frame now too dark; crystal ball surface looks wrong. Check model
    lighting (DrawModel 0x1000fae0), chrome (0x1002ac50) and see-through model order against the code.
@@ -209,3 +209,6 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 7. Missing chrome on some levels: optional fallback to Textures\metal2.dtx (no decomp needed).
 8. Frame rate tops out ~115 fps: frame pacing (MaxFPS, engine clock, present); client.exe main loop.
 9. Cutscene timing above 60 fps: item 7 above; game-side.
+10. Object-list scenes (character select, intermission): the original runs every listed object
+   through its handler and the full pass sequence, so the scene's own lights (intermission: white,
+   red, green, blue type-4 lights) colour the models. Ringmaster draws models only, at a fixed light.

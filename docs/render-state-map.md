@@ -216,6 +216,28 @@ Effect in the snapshot (client copies only, visible): 4 water containers and 11 
 To check in game: the water from above and below, and the pier and fences (they now blend instead of
 alpha-testing, with no depth writes, as the original), and doors (previously drawn twice: both copies).
 
+## Draw mode 2 (object lists) and the skybox (19 Dec, character select and intermission snapshots)
+
+- `RenderSceneBody` in draw mode 2: if the skybox is on, `BuildSkyBox` (0x1001dc90) + `DrawSkyBox`
+  (0x1001e2d0); then every listed object goes through its type handler (lights, models, sprites,
+  world models...), then the normal `DrawScenePasses`. No level, no sky list, fog forced off.
+- Skybox: render table +0xf4 copies six SharedTexture pointers (0x1016724c), +0xf8 stores the
+  on flag (0x10166fac). The box is 12 triangles, x and z +-2, y +-1.25, UVs 1/256..255/256, centred on
+  the camera in world axes; two triangles per texture in the order DN, LF, FR, RT, BK, UP; white,
+  z test, z write, alpha test and fog off. Draw mode 1 draws it after the sky and before the level.
+  At character select the textures are `TEXTURES\SKYBOX\SKY_*.DTX`: the nebula backdrop.
+- View: `SetupSceneView` hands fov x and fov y unchanged to `SetupProjection` (0x10016b60) with the
+  rect (x2, y2 less 0.1) and a near plane of 7. No aspect correction.
+- The original draws the view straight over the back buffer: whatever 2D the game drew earlier in
+  the frame stays behind anything the 3D leaves empty (it clears colour only through r_Clear).
+- The intermission's list also has four type-4 lights (white, red, green, blue) next to the player;
+  the original lights the models with them. Ringmaster's object-list path uses a fixed light
+  (0.9) for now.
+
+Ringmaster renderer test 70: skybox (both modes), no Hor+ for views that don't span the screen's
+width (the intermission portrait at (32, 36)-(624, 624)), and object-list scenes get the 2D drawn
+under their rectangle as their background (except the full-screen first-person weapon list).
+
 ## Other open items this settles or touches
 
 - **Blood decals** (todo): the original draws flat sprites on world polygons from per-polygon lists

@@ -363,10 +363,22 @@ static void lt_view_params(float r[3][3], const float *pos, float tx, float ty, 
     }
 }
 
+/* Hor+ widens views that span the game screen's width (the level, the first-person weapon, the
+   character select band). A view in part of the screen (the intermission's player portrait,
+   592 x 588 at (32, 36)) keeps the game's own angles, as the original uses them (SetupSceneView
+   0x100198c0 passes fov x / fov y straight to the projection, 0x10016b60): Hor+ squeezed its
+   vertical view to 3/4 of the horizontal, which cut off the player's head. */
+static int g_cam_fullwidth = 1;
+static void cam_note_rect(const uint8_t *desc)
+{
+    const int *vr = (const int *)(desc + 0xa8);
+    g_cam_fullwidth = (vr[2] <= vr[0]) || (vr[0] <= 0 && vr[2] >= g_vp_w);
+}
+
 static void set_camera(const uint8_t *desc, float aspect)
 {
     float fovx = *(const float *)(desc + 0xb8), fovy = *(const float *)(desc + 0xbc);
-    if (g_horPlus && aspect > 0.1f) {
+    if (g_horPlus && aspect > 0.1f && g_cam_fullwidth) {
         /* keep the vertical view a 4:3 screen would have, widen sideways */
         float ty43 = tanf(fovx * 0.5f) * 0.75f;
         /* The game varies the two angles itself for effects (underwater: a slow wave, 18 Dec).
@@ -2355,6 +2367,78 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
    (e.g. the character-select screen). SceneDesc +0xe0 objects[] / +0xe4 count. */
 static void set_camera(const uint8_t *desc, float aspect);
 static void viewport_for(const int *r, int gw, int gh, int ww, int wh, int *x, int *y, int *w, int *h);
+
+/* ------------------------------------------------------------ skybox
+   Render table +0xf4 hands the renderer six textures (copied, d3d.ren 0x10020a00; at character
+   select TEXTURES\SKYBOX\SKY_DN, _LF, _FR, _RT, _BK, _UP) and +0xf8 switches the box on
+   (0x10020a20 -> 0x10166fac). While it is on, the original (RenderSceneBody 0x1001c270) builds a
+   box of 12 triangles (0x1001dc90: x and z +-2, y +-1.25, UVs inset by 1/256) and draws it
+   centred on the camera in world axes, two triangles per texture in that order, white, with depth
+   test, depth writes and fog off (0x1001e2d0): in draw mode 2 before the objects, in draw mode 1
+   after the sky and before the level. Here the box is scaled up about the eye (the picture is
+   the same) so it stays clear of the near plane. */
+static void *g_skybox_tex[6];
+static int g_skybox_on;
+void w3d_set_skybox(void *const *tex6)
+{
+    for (int i = 0; i < 6; i++) g_skybox_tex[i] = (tex6 && ok_ptr(tex6, 24)) ? tex6[i] : NULL;
+}
+void w3d_skybox_enable(int on) { g_skybox_on = on & 0xff; }
+static const float k_skybox[12][3][5] = {
+    {{-2.0f, -1.25f, -2.0f, 0.0039f, 0.9961f}, {-2.0f, -1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}},
+    {{-2.0f, -1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, 2.0f, 0.9961f, 0.0039f}, {2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}},
+    {{-2.0f, -1.25f, -2.0f, 0.0039f, 0.9961f}, {-2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {-2.0f, -1.25f, 2.0f, 0.9961f, 0.9961f}},
+    {{-2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {-2.0f, -1.25f, 2.0f, 0.9961f, 0.9961f}, {-2.0f, 1.25f, 2.0f, 0.9961f, 0.0039f}},
+    {{-2.0f, -1.25f, 2.0f, 0.0039f, 0.9961f}, {-2.0f, 1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, 2.0f, 0.9961f, 0.9961f}},
+    {{-2.0f, 1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, 2.0f, 0.9961f, 0.9961f}, {2.0f, 1.25f, 2.0f, 0.9961f, 0.0039f}},
+    {{2.0f, -1.25f, 2.0f, 0.0039f, 0.9961f}, {2.0f, 1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}},
+    {{2.0f, 1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}, {2.0f, 1.25f, -2.0f, 0.9961f, 0.0039f}},
+    {{2.0f, -1.25f, -2.0f, 0.0039f, 0.9961f}, {2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {-2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}},
+    {{2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {-2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}, {-2.0f, 1.25f, -2.0f, 0.9961f, 0.0039f}},
+    {{-2.0f, 1.25f, 2.0f, 0.0039f, 0.9961f}, {-2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {2.0f, 1.25f, 2.0f, 0.9961f, 0.9961f}},
+    {{-2.0f, 1.25f, -2.0f, 0.0039f, 0.0039f}, {2.0f, 1.25f, 2.0f, 0.9961f, 0.9961f}, {2.0f, 1.25f, -2.0f, 0.9961f, 0.0039f}}
+};
+static void draw_skybox(void)
+{
+    if (!g_skybox_on) return;
+    static int logged;
+    const float S = 100.0f;
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_FOG);
+    glDisable(GL_CULL_FACE);
+    glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glColor4f(1, 1, 1, 1);
+    int faces = 0;
+    for (int f = 0; f < 6; f++) {
+        uint8_t *sh = (uint8_t *)g_skybox_tex[f];
+        if (!sh || !ok_ptr(sh, 0x14)) continue;
+        w3d_bind_texture(sh, 0);
+        const Tex *t = *(Tex *const *)(sh + 0x10);
+        if (!t || !t->id) continue;
+        glBindTexture(GL_TEXTURE_2D, t->id);
+        glBegin(GL_TRIANGLES);
+        for (int k = 0; k < 2; k++)
+            for (int v = 0; v < 3; v++) {
+                const float *p = k_skybox[f * 2 + k][v];
+                glTexCoord2f(p[3], p[4]);
+                glVertex3f(g_cam_pos[0] + S * p[0], g_cam_pos[1] + S * p[1], g_cam_pos[2] + S * p[2]);
+            }
+        glEnd();
+        faces++;
+    }
+    if (logged < 2) { logged++; g_log("skybox: %d of 6 faces drawn", faces); }
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
+}
+
 static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
 {
     const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xe0);
@@ -2369,7 +2453,9 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glDisable(GL_SCISSOR_TEST);
     const int *vr = (const int *)(desc + 0xa8);
     float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+    cam_note_rect(desc);
     set_camera(desc, aspect);
+    draw_skybox();
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDisable(GL_CULL_FACE);
@@ -2565,6 +2651,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     {
         const int *vr = (const int *)(desc + 0xa8);
         float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+        cam_note_rect(desc);
         set_camera(desc, aspect);
     }
 
@@ -2653,6 +2740,10 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         unsigned ns = draw_sky(desc, world, aspect);
         static int sky_logged;
         if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }
+    }
+    if (g_skybox_on) {      /* after the sky, before the level (RenderSceneBody 0x1001c270) */
+        draw_skybox();
+        glColor4f(1, 1, 1, 1);
     }
 
     {   /* animated chrome pan (object flags2 0x20): the frame time, as the original 0x1001d4ed */

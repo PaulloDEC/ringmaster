@@ -6,6 +6,8 @@ void w3d_forget_world(void);   /* level unloaded: drop the lightmap cache */
 void w3d_gl_lost(void);        /* GL context going away: forget texture names */
 void w3d_bind_texture(void *shared, int force);
 void w3d_unbind_texture(void *shared);
+void w3d_set_skybox(void *const *tex6);   /* render table +0xf4: six textures */
+void w3d_skybox_enable(int on);           /* render table +0xf8 */
 /* Draws the level for one SceneDesc into the current GL back buffer.
    gw/gh = game screen size, ww/wh = window client size. Returns 1 if drawn. */
 int  w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh);
