@@ -124,3 +124,8 @@ Still missing or unconfirmed (need a snapshot where each appears):
   what differs from the defaults, "Reset to Ringmaster defaults".
 - Test on Windows 10/11: Miles 3D sound providers, DirectMusic music.
 - Decide what to do about dead options in the in-game Options menus.
+
+## Alt-tab crash (reported 18 Dec 2026)
+
+- The game crashes soon after alt-tab or any switch away from it (Ringmaster renderer, fullscreen
+  borderless). Needs a log from a run that crashed this way.

@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 54 (blob shadows, dynamic lights)"
+#define REN_VERSION "Ringmaster renderer test 55 (logs the command line)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -540,6 +540,7 @@ static int __cdecl r_Init(RenderInit *in)
              in->mode.width, in->mode.height, in->mode.depth, in->mode.is_hardware,
              in->mode.driver_name, (void *)in->main_window);
     g_hwnd = in->main_window;
+    logf_("command line: %s", GetCommandLineA());
     g_w = in->mode.width; g_h = in->mode.height;
     if (g_w <= 0 || g_h <= 0) { g_w = 640; g_h = 480; }
     const char *win = cvar_string("windowed");
