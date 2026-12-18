@@ -371,3 +371,8 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
 - Only the first start ran bring_to_front, which toggled HWND_TOPMOST on a window covering the
   monitor. Test 62 drops the toggle (AttachThreadInput + SetForegroundWindow remain) and adds
   [Display] Overscan=1 (window one pixel taller than the monitor) as a fallback to try.
+- Paul (18 Dec): test 62 alone did not cure it; Overscan=1 did, and alt-tab now works from the
+  menus and in-game. Overscan is now on by default (renderer test 63) and on the launcher's
+  Display tab with MinimizeOnSwitch and FocusFallback. Worth watching: a window that is not an
+  exact match may be composed by DWM instead of flipped, so check the frame monitor for added
+  latency or pacing changes.

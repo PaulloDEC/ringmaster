@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 6)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 7)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };

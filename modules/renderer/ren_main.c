@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 62 (first alt-tab: no topmost toggle)"
+#define REN_VERSION "Ringmaster renderer test 63 (overscan on by default)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -268,10 +268,11 @@ static void place_window(void)
     GetMonitorInfoA(mon, &mi);
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     int front = GetForegroundWindow() == g_hwnd;
-    /* [Display] Overscan=1: one pixel taller than the monitor, so the driver never sees an
-       exact full-screen window (an exclusive-fullscreen workaround; off by default). */
+    /* [Display] Overscan=1 (default since 18 Dec, confirmed by Paul): one pixel taller than the
+       monitor, so the driver never puts the window in exclusive fullscreen, which held back
+       the activation messages and left the picture on screen at the first alt-tab. */
     char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
-    int over = (int)GetPrivateProfileIntA("Display", "Overscan", 0, ini) ? 1 : 0;
+    int over = (int)GetPrivateProfileIntA("Display", "Overscan", 1, ini) ? 1 : 0;
     SetWindowPos(g_hwnd, front ? HWND_TOP : NULL, mi.rcMonitor.left, mi.rcMonitor.top,
                  mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top + over,
                  SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE | (front ? 0 : SWP_NOZORDER));

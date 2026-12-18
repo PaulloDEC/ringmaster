@@ -43,6 +43,15 @@ Setting g_settings[] = {
       "With Fill, wider screens see more at the sides.", "c_FOV", ST_NUMBER, "90", NULL, 60, 130, 0),
     R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
       "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
+    R(TAB_DISPLAY, "Switching away", "Overscan by one pixel", "On: the fullscreen window is one pixel taller than the "
+      "screen, so the graphics driver never treats it as exclusive fullscreen; without it the first alt-tab "
+      "can leave the game's picture on screen. Off: exactly the screen.",
+      "Display", "Overscan", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_DISPLAY, "Switching away", "Minimise when switched away", "Fullscreen only, as the original game did.",
+      "Display", "MinimizeOnSwitch", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_DISPLAY, "Switching away", "Tell the game when switched away", "Windows' OpenGL layer can hold back the "
+      "message that tells the game you switched away; Ringmaster then tells it itself.",
+      "Display", "FocusFallback", ST_CHECK, "1", ONOFF, 0, 0, 0),
     LATER(TAB_DISPLAY, "Timing", "Frame-rate cap", "Through the engine's MaxFPS (to examine first)."),
 
     /* ---- Graphics */
