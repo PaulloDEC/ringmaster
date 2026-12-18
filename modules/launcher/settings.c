@@ -14,15 +14,15 @@
 char g_game[260];
 
 #define A(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
-    { tab, grp, label, help, SRC_AUTOEXEC, NULL, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+    { tab, grp, label, help, SRC_AUTOEXEC, NULL, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define R(tab, grp, label, help, sec, key, type, def, ch, mn, mx, fl) \
-    { tab, grp, label, help, SRC_REN, sec, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+    { tab, grp, label, help, SRC_REN, sec, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define P(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
-    { tab, grp, label, help, SRC_PROXY, "Proxy", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+    { tab, grp, label, help, SRC_PROXY, "Proxy", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define LATER(tab, grp, label, help) \
-    { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+    { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define NOTE(tab, grp, label) \
-    { tab, grp, label, NULL, SRC_NONE, NULL, NULL, NULL, ST_NOTE, "", NULL, 0, 0, 0, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+    { tab, grp, label, NULL, SRC_NONE, NULL, NULL, NULL, ST_NOTE, "", NULL, 0, 0, 0, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 
 #define ONOFF  "1|0"
 #define ONOFFF "1.0|0.0"
@@ -35,7 +35,7 @@ Setting g_settings[] = {
     { TAB_DISPLAY, "Screen", "Menu and HUD resolution",
       "The 3D view always draws at the monitor's full resolution; this sets the size of the menus, HUD and text "
       "(and the window size when windowed).", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
-      0, 0, 0, {0}, {0}, 0, {0}, {0}, {0}, {0} },
+      0, 0, 0, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} },
     R(TAB_DISPLAY, "View", "Widescreen view", "Fill: keep the 4:3 vertical view and show more at the sides. "
       "Original: the game's own field of view (crops the top and bottom on wide screens).",
       "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),
@@ -164,17 +164,6 @@ int g_nsettings = sizeof g_settings / sizeof g_settings[0];
 /* ------------------------------------------------------------ helpers */
 static void path_of(char *out, size_t len, const char *name) { snprintf(out, len, "%s\\%s", g_game, name); }
 
-const char *src_file(Src s)
-{
-    switch (s) {
-    case SRC_AUTOEXEC: return "autoexec.cfg";
-    case SRC_REN: return "ringmaster_ren.ini";
-    case SRC_PROXY: return "dinput_proxy.ini";
-    case SRC_SELF: return "ringmaster.ini";
-    default: return "";
-    }
-}
-
 static void trim(char *s)
 {
     char *p = s;
@@ -234,7 +223,25 @@ void setting_reset(Setting *s)
 
 /* ------------------------------------------------------------ autoexec.cfg / default.cfg */
 typedef struct { char **line; int n, cap, crlf, exists; } TextFile;
-static TextFile g_ae, g_dc;
+static TextFile g_ae, g_dc, g_pf;
+char g_profile[64];
+static char g_profile_rel[160];     /* "profiles\\<name>.cfg" */
+int profile_in_use(void) { return g_pf.exists; }
+
+const char *src_file(Src s)
+{
+    static char both[128];
+    switch (s) {
+    case SRC_AUTOEXEC:
+        if (g_profile_rel[0] && g_pf.exists) { snprintf(both, sizeof both, "autoexec.cfg + %s", g_profile_rel); return both; }
+        return "autoexec.cfg";
+    case SRC_REN: return "ringmaster_ren.ini";
+    case SRC_PROXY: return "dinput_proxy.ini";
+    case SRC_SELF: return "ringmaster.ini";
+    default: return "";
+    }
+}
+
 static int g_cfg_fix[4096];
 int g_cfg_fix_pending;
 
@@ -362,14 +369,29 @@ int settings_load(void)
 {
     tf_load(&g_ae, "autoexec.cfg");
     tf_load(&g_dc, "default.cfg");
+    g_profile[0] = 0; g_profile_rel[0] = 0; tf_free(&g_pf);
+    if (tf_find(&g_ae, "c_ProfileName", g_profile, sizeof g_profile) >= 0 && g_profile[0]
+        && !strpbrk(g_profile, "\\/:*?\"<>|")) {
+        snprintf(g_profile_rel, sizeof g_profile_rel, "profiles\\%s.cfg", g_profile);
+        tf_load(&g_pf, g_profile_rel);
+    }
     memset(g_cfg_fix, 0, sizeof g_cfg_fix); g_cfg_fix_pending = 0;
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
         s->file_val[0] = s->file_val2[0] = 0; s->present = 0;
         if (s->src == SRC_NONE) { s->cur[0] = 0; continue; }
+        s->sync = 0; s->ae_val[0] = s->ae_val2[0] = 0; s->ae_present = 0;
         if (s->src == SRC_AUTOEXEC) {
-            s->present = tf_find(&g_ae, s->key, s->file_val, RM_VAL) >= 0;
-            if (s->key2) tf_find(&g_ae, s->key2, s->file_val2, RM_VAL);
+            s->ae_present = tf_find(&g_ae, s->key, s->ae_val, RM_VAL) >= 0;
+            if (s->key2) tf_find(&g_ae, s->key2, s->ae_val2, RM_VAL);
+            if (g_pf.exists && tf_find(&g_pf, s->key, s->file_val, RM_VAL) >= 0) {
+                s->present = 1;     /* the profile's value is what applies in play */
+                if (s->key2 && tf_find(&g_pf, s->key2, s->file_val2, RM_VAL) < 0) snprintf(s->file_val2, RM_VAL, "%s", s->ae_val2);
+            } else {
+                s->present = s->ae_present;
+                snprintf(s->file_val, RM_VAL, "%s", s->ae_val);
+                snprintf(s->file_val2, RM_VAL, "%s", s->ae_val2);
+            }
         } else {
             s->present = ini_get(s->src, s->section, s->key, s->file_val, RM_VAL);
         }
@@ -395,10 +417,20 @@ static int setting_changed(const Setting *s)
     return s->type == ST_RES && !val_equal(s->cur2, effective2(s));
 }
 
+/* autoexec.cfg holds a different value from the one shown (the profile's) */
+static int ae_out_of_step(const Setting *s)
+{
+    if (!g_pf.exists || s->src != SRC_AUTOEXEC) return 0;
+    const char *a = s->ae_present ? s->ae_val : (s->type == ST_RES ? "640" : setting_default(s));
+    if (!val_equal(s->cur, a)) return 1;
+    return s->type == ST_RES && !val_equal(s->cur2, s->ae_val2[0] ? s->ae_val2 : "480");
+}
+
 int settings_dirty(void)
 {
     if (g_cfg_fix_pending) return 1;
-    for (int i = 0; i < g_nsettings; i++) if (setting_changed(&g_settings[i])) return 1;
+    for (int i = 0; i < g_nsettings; i++)
+        if (setting_changed(&g_settings[i]) || (g_settings[i].sync && ae_out_of_step(&g_settings[i]))) return 1;
     return 0;
 }
 
@@ -450,30 +482,46 @@ static int backup_file(const char *name)
         if (!CreateDirectoryA(g_backup_dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) { g_backup_dir[0] = 0; return 0; }
         prune_backups(root);
     }
-    char dst[MAX_PATH]; snprintf(dst, sizeof dst, "%s\\%s", g_backup_dir, name);
+    char flat[MAX_PATH]; snprintf(flat, sizeof flat, "%s", name);
+    for (char *c = flat; *c; c++) if (*c == '\\') *c = ' ';     /* profiles\\x.cfg -> "profiles x.cfg" */
+    char dst[MAX_PATH]; snprintf(dst, sizeof dst, "%s\\%s", g_backup_dir, flat);
     if (GetFileAttributesA(dst) != INVALID_FILE_ATTRIBUTES) return 1;   /* already backed up this session */
     return CopyFileA(src, dst, TRUE) != 0;
 }
 
 int settings_save(char *err, int errlen)
 {
-    int need[5] = { 0 };
-    for (int i = 0; i < g_nsettings; i++) if (setting_changed(&g_settings[i])) need[g_settings[i].src] = 1;
+    int need[5] = { 0 }, need_pf = 0;
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (setting_changed(s)) { need[s->src] = 1; if (s->src == SRC_AUTOEXEC && g_pf.exists) need_pf = 1; }
+        if (s->sync && ae_out_of_step(s)) need[SRC_AUTOEXEC] = 1;
+    }
     int need_dc = g_cfg_fix_pending;
     /* back up everything first */
     for (int s = SRC_AUTOEXEC; s <= SRC_PROXY; s++)
         if (need[s] && !backup_file(src_file((Src)s))) { snprintf(err, errlen, "Couldn't back up %s; nothing was changed.", src_file((Src)s)); return 0; }
     if (need_dc && !backup_file("default.cfg")) { snprintf(err, errlen, "Couldn't back up default.cfg; nothing was changed."); return 0; }
+    if (need_pf && !backup_file(g_profile_rel)) { snprintf(err, errlen, "Couldn't back up %s; nothing was changed.", g_profile_rel); return 0; }
 
     if (need[SRC_AUTOEXEC]) {
         for (int i = 0; i < g_nsettings; i++) {
             Setting *s = &g_settings[i];
-            if (s->src != SRC_AUTOEXEC || !setting_changed(s)) continue;
+            if (s->src != SRC_AUTOEXEC || !(setting_changed(s) || (s->sync && ae_out_of_step(s)))) continue;
             tf_set(&g_ae, s->key, s->cur);
             if (s->key2) tf_set(&g_ae, s->key2, s->cur2);
         }
         if (!g_ae.exists) g_ae.crlf = 1;
         if (!tf_save(&g_ae, "autoexec.cfg")) { snprintf(err, errlen, "Couldn't write autoexec.cfg (is the game running?)."); return 0; }
+    }
+    if (need_pf) {
+        for (int i = 0; i < g_nsettings; i++) {
+            Setting *s = &g_settings[i];
+            if (s->src != SRC_AUTOEXEC || !setting_changed(s)) continue;
+            tf_set(&g_pf, s->key, s->cur);
+            if (s->key2) tf_set(&g_pf, s->key2, s->cur2);
+        }
+        if (!tf_save(&g_pf, g_profile_rel)) { snprintf(err, errlen, "Couldn't write %s (is the game running?).", g_profile_rel); return 0; }
     }
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
@@ -572,6 +620,19 @@ int checks_run(CheckRow *rows, int max)
         value_label(s, s->cur, cl, sizeof cl); value_label(s, setting_default(s), wl, sizeof wl);
         add_row(rows, &n, max, 1, s->label, src_file(s->src), cl, wl, s->help, i, -1);
     }
+    if (g_pf.exists)
+        for (int i = 0; i < g_nsettings; i++) {
+            Setting *s = &g_settings[i];
+            if (s->src != SRC_AUTOEXEC || s->sync || setting_changed(s) || !ae_out_of_step(s)) continue;
+            char what[160], cl[RM_VAL], wl[RM_VAL], why[256];
+            snprintf(what, sizeof what, "%s: autoexec.cfg differs from profile %s", s->label, g_profile);
+            if (s->type == ST_RES) snprintf(cl, sizeof cl, "%s x %s", s->ae_present ? s->ae_val : "640", s->ae_val2[0] ? s->ae_val2 : "480");
+            else value_label(s, s->ae_present ? s->ae_val : setting_default(s), cl, sizeof cl);
+            value_label(s, s->cur, wl, sizeof wl);
+            snprintf(why, sizeof why, "The game starts with autoexec.cfg's value, then switches to the profile's when %s is picked "
+                     "(a resolution switch crashed the game on 18 Dec). Fix: copy the profile's value into autoexec.cfg.", g_profile);
+            if (add_row(rows, &n, max, 1, what, "autoexec.cfg", cl, wl, why, i, -1)) rows[n - 1].sync_fix = 1;
+        }
     for (int i = 0; i < g_dc.n && i < 4096; i++) {
         char nm[128], v[RM_VAL];
         if (g_cfg_fix[i] || !var_line(g_dc.line[i], nm, sizeof nm, v, sizeof v)) continue;
@@ -595,7 +656,8 @@ int checks_run(CheckRow *rows, int max)
 
 void checks_fix(const CheckRow *r)
 {
-    if (r->setting >= 0) setting_reset(&g_settings[r->setting]);
+    if (r->setting >= 0 && r->sync_fix) g_settings[r->setting].sync = 1;
+    else if (r->setting >= 0) setting_reset(&g_settings[r->setting]);
     if (r->cfg_line >= 0 && r->cfg_line < 4096) { g_cfg_fix[r->cfg_line] = 1; g_cfg_fix_pending = 1; }
 }
 

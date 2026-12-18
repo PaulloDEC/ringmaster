@@ -164,7 +164,6 @@ int main(int argc, char **argv)
         shim_clock_offset = 10 + k;
         settings_load();
         snprintf(g_settings[fov].cur, RM_VAL, "%d", 80 + k);
-        extern void settings_new_session(void);
         settings_new_session();
         settings_save(err, sizeof err);
     }
@@ -177,6 +176,72 @@ int main(int argc, char **argv)
     snprintf(want, sizeof want, "\"%s\\CLIENT.EXE\" -windowtitle \"The Nightmare Child\" -exedir \"%s\" -rez \"%s\\psycho.rez\" -rez \"%s\" -rez \"%s\\KPCPatch.rez\"",
              work, work, work, work, work);
     CHECK(!strcmp(cl, want), "command line:\n  %s", cl);
+
+    /* 9. a profile file (18 Dec crash): autoexec.cfg 1280 x 720 and FOV 110, profile 1920 x 1080 and 90 */
+    {
+        snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s/profiles' && cp '%s'/* '%s'/ 2>/dev/null; true", work, work, data, work);
+        if (system(cmd) != 0) return 1;
+        char p[1024];
+        settings_new_session();
+        snprintf(g_game, sizeof g_game, "%s", work);
+        settings_load();
+        int pn = find("c_ProfileName");
+        (void)pn;
+        /* autoexec: the launcher's values; profile: the old ones */
+        snprintf(p, sizeof p, "%s/autoexec.cfg", work);
+        char *s = slurp(work, "autoexec.cfg"); char *buf = malloc(strlen(s) + 256), *o = buf; const char *q = s;
+        while (*q) {
+            const char *e = strchr(q, '\n'); size_t l = e ? (size_t)(e - q + 1) : strlen(q);
+            if (!strncmp(q, "\"ScreenWidth\"", 13)) o += sprintf(o, "\"ScreenWidth\" \"1280\"\r\n");
+            else if (!strncmp(q, "\"ScreenHeight\"", 14)) o += sprintf(o, "\"ScreenHeight\" \"720\"\r\n");
+            else if (!strncmp(q, "\"c_FOV\"", 7)) o += sprintf(o, "\"c_FOV\" \"110\"\r\n");
+            else { memcpy(o, q, l); o += l; }
+            q += l;
+        }
+        *o = 0;
+        FILE *f = fopen(p, "wb"); fputs(buf, f); fclose(f);
+        char *prof = malloc(strlen(s) + 256); o = prof; q = s;
+        while (*q) {   /* the profile: the original values */
+            const char *e = strchr(q, '\n'); size_t l = e ? (size_t)(e - q + 1) : strlen(q);
+            memcpy(o, q, l); o += l; q += l;
+        }
+        *o = 0;
+        char *name = strstr(s, "\"c_ProfileName\" \""); char pname[64] = "Tester";
+        if (name) sscanf(name + 16, "\"%63[^\"]", pname);
+        snprintf(p, sizeof p, "%s/profiles/%s.cfg", work, pname);
+        f = fopen(p, "wb"); fputs(prof, f); fclose(f);
+        free(buf); free(prof); free(s);
+
+        settings_load();
+        CHECK(profile_in_use(), "profile file found");
+        CHECK(!strcmp(g_settings[fov].cur, "90") && !strcmp(g_settings[res].cur, "1920"), "profile values shown (FOV %s, width %s)", g_settings[fov].cur, g_settings[res].cur);
+        CHECK(!settings_dirty(), "not dirty after load with a profile");
+        n = checks_run(rows, 256); int mism = 0;
+        for (int i = 0; i < n; i++) if (rows[i].sync_fix) { mism++; printf("  mismatch: %s (%s -> %s)\n", rows[i].what, rows[i].cur, rows[i].want); }
+        CHECK(mism == 2, "2 mismatches expected (resolution, FOV), got %d", mism);
+        for (int i = 0; i < n; i++) if (rows[i].sync_fix) checks_fix(&rows[i]);
+        CHECK(settings_dirty(), "dirty after fixing mismatches");
+        CHECK(settings_save(err, sizeof err), "save: %s", err);
+        char *a2 = slurp(work, "autoexec.cfg");
+        CHECK(strstr(a2, "\"c_FOV\" \"90\"") && strstr(a2, "\"ScreenWidth\" \"1920\"") && strstr(a2, "\"ScreenHeight\" \"1080\""), "autoexec.cfg now matches the profile");
+        settings_load();
+        n = checks_run(rows, 256); mism = 0;
+        for (int i = 0; i < n; i++) if (rows[i].sync_fix) mism++;
+        CHECK(mism == 0, "no mismatches after the fix");
+
+        /* a change goes to both files */
+        snprintf(g_settings[fov].cur, RM_VAL, "100");
+        settings_new_session();
+        CHECK(settings_save(err, sizeof err), "save: %s", err);
+        char rel[128]; snprintf(rel, sizeof rel, "profiles/%s.cfg", pname);
+        char *a3 = slurp(work, "autoexec.cfg"), *p3 = slurp(work, rel);
+        CHECK(a3 && strstr(a3, "\"c_FOV\" \"100\""), "FOV 100 in autoexec.cfg");
+        CHECK(p3 && strstr(p3, "\"c_FOV\" \"100\""), "FOV 100 in the profile");
+        CHECK(diff_lines(slurp(work, "autoexec.cfg"), a3) == 0, "sanity");
+        /* the profile was backed up */
+        snprintf(cmd, sizeof cmd, "ls '%s/Ringmaster backups'/*/'profiles %s.cfg' >/dev/null 2>&1", work, pname);
+        CHECK(system(cmd) == 0, "profile backed up");
+    }
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;

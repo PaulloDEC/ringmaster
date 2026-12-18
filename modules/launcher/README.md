@@ -18,6 +18,9 @@ folder, next to CLIENT.EXE. Spec: `docs/launcher-spec.md`; what each setting doe
   Default.cfg lines are commented out (`// [Ringmaster: removed]`), never deleted.
 - **Direct start**: tick "Start the game directly next time", or run `Ringmaster.exe -play`.
   Hold Shift while it starts, or run `Ringmaster.exe -settings`, to get the window anyway.
+- **Profiles**: the game replays the active profile's `profiles\<name>.cfg` over autoexec.cfg
+  when the profile is picked, so the launcher shows the profile's values, writes changes to both
+  files, and the Check tab lists any setting where the two disagree.
 - Its own settings (direct start, last tab) are in `ringmaster.ini`.
 
 ## Building

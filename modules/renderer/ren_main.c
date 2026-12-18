@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 55 (logs the command line)"
+#define REN_VERSION "Ringmaster renderer test 56 (back-buffer count fix)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -842,7 +842,15 @@ static void __cdecl r_BlitToScreen(BlitRequest *q)
 
 static void __cdecl r_MakeScreenShot(const char *f) { CALL_LOG("MakeScreenShot", "'%s'", f ? f : ""); }
 static void __cdecl r_ReadConsoleVariables(void)    { CALL_LOG("ReadConsoleVariables", ""); }
-static void __cdecl r_UnknownE4(void *p)            { CALL_LOG("UnknownE4", "%p", p); }
+/* +0xe4: back-buffer count. The original (0x1002278e) writes the primary surface's
+   dwBackBufferCount (1 fullscreen, 0 windowed) to *p. cshell (0x200e2770) prints it as
+   "BackBufferCount" and sizes a loop with it; leaving *p unwritten gave it stack garbage, which
+   crashed the game after a mid-game resolution change (profile select, 18 Dec). */
+static void __cdecl r_GetBackBufferCount(uint32_t *p)
+{
+    CALL_LOG("GetBackBufferCount", "%p", (void *)p);
+    if (p) *p = g_windowed ? 0 : 1;
+}
 static void __cdecl r_UnknownE8(void)               { CALL_LOG("UnknownE8", ""); }
 static void __cdecl r_UnknownEC(void *a, int b, int c) { CALL_LOG("UnknownEC", "%p %d %d", a, b, c); }
 /* The engine passes the game's ShadowTexture (textures\\shadow.dtx, a SharedTexture*) here:
@@ -918,7 +926,7 @@ __declspec(dllexport) void *__cdecl RenderDLLSetup(void *rs)
     SET(0xcc, r_UnoptimizeSurface); SET(0xd0, r_LockScreen);
     SET(0xd4, r_UnlockScreen);    SET(0xd8, r_BlitToScreen);
     SET(0xdc, r_MakeScreenShot);  SET(0xe0, r_ReadConsoleVariables);
-    SET(0xe4, r_UnknownE4);       SET(0xe8, r_UnknownE8);
+    SET(0xe4, r_GetBackBufferCount);       SET(0xe8, r_UnknownE8);
     SET(0xec, r_UnknownEC);       SET(0xf0, r_SetEnvMap);
     SET(0xf4, r_SetGlobalPan);    SET(0xf8, r_SetFlagF8);
     return rs;

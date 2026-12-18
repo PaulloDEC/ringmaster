@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 1)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 2)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -236,7 +236,8 @@ static void layout_page(int tab)
     g_page_height[tab] = y + g_page_scroll[tab] + m;
     SCROLLINFO si = { sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, g_page_height[tab], (UINT)rc.bottom, g_page_scroll[tab], 0 };
     SetScrollInfo(page, SB_VERT, &si, TRUE);
-    InvalidateRect(page, NULL, TRUE);
+    /* repaint the page and every control on it: moved controls otherwise leave old text behind */
+    RedrawWindow(page, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 static void layout(void)

@@ -129,3 +129,10 @@ Still missing or unconfirmed (need a snapshot where each appears):
 
 - The game crashes soon after alt-tab or any switch away from it (Ringmaster renderer, fullscreen
   borderless). Needs a log from a run that crashed this way.
+
+## Launcher test 1 feedback (18 Dec 2026)
+
+- Fixed in launcher test 2: scrolling left old text behind; profiles (profiles\<name>.cfg) now
+  read and written; Check tab flags autoexec.cfg / profile mismatches.
+- Fixed in renderer test 56: crash after a mid-game resolution change (back-buffer count).
+- To check: does a mid-game resolution change (profile pick, in-game Display options) now work?

@@ -223,3 +223,16 @@ The 5-second perf line in the log now also has the 1% low, jitter and hitch coun
   smooth and the monitor agrees. v13 only adds the counters, so the installed proxy was most
   likely older than v12 (without the 1 ms frame clock, PreciseTimer). The proxy log's first
   line names the version ("kpc_dinput proxy vNN").
+
+## Back-buffer count left unwritten: crash after a mid-game resolution change (18 Dec 2026)
+
+RenderStruct +0xe4 is GetBackBufferCount(uint32_t *out): the original (d3d.ren 0x1002278e) reads
+the primary surface's description and writes dwBackBufferCount (1 fullscreen, 0 windowed). The
+engine passes it to cshell through ILTClient +0x1b8 (client.exe 0x1cb22b0); cshell 0x200e2770
+prints "BackBufferCount: %i" in error.log and stores count + 1 in its screen-fade state, which
+sizes a loop. Ringmaster only logged the call ("UnknownE4"), so cshell read stack garbage: 0 and
+4 by luck at startup, but 64395512 after Paul's profile switched the resolution mid-game
+(launcher test 1 had set autoexec.cfg to 1280 x 720; the profile said 1920 x 1080). cshell then
+created surfaces until it overran memory (crash at cshell+0x23f19). Fixed in renderer test 56.
+Also seen in that run: psycho.exe passes `+DisableJoystick 1` (a registry value left from the
+crash tests); harmless while the proxy hides joysticks.

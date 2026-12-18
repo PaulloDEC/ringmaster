@@ -43,6 +43,10 @@ typedef struct {
     char file_val[RM_VAL];  /* as found in the file ("" if absent) */
     char file_val2[RM_VAL];
     int present;
+    char ae_val[RM_VAL];    /* autoexec.cfg's value when a profile file is in use */
+    char ae_val2[RM_VAL];
+    int ae_present;
+    int sync;               /* write autoexec.cfg too even if unchanged (Check tab fix) */
     char cur[RM_VAL];       /* current value, maybe not saved yet */
     char cur2[RM_VAL];
     char defbuf[RM_VAL], defbuf2[RM_VAL];
@@ -59,6 +63,7 @@ void settings_set_monitor_default(int w, int h);
 int  settings_load(void);                    /* read all files; returns 0 if autoexec.cfg is missing */
 int  settings_dirty(void);                   /* unsaved changes? */
 int  settings_save(char *err, int errlen);   /* back up and write changed values; 1 on success */
+void settings_new_session(void);             /* next save gets a new backup folder */
 int  val_equal(const char *a, const char *b);
 const char *setting_default(const Setting *s);
 const char *setting_default2(const Setting *s);
@@ -71,11 +76,17 @@ typedef struct {
     char what[160], file[48], cur[RM_VAL], want[RM_VAL];
     char why[256];
     int setting;            /* index into g_settings, or -1 */
+    int sync_fix;           /* the fix copies the profile's value into autoexec.cfg */
     int cfg_line;           /* default.cfg line to remove, or -1 */
 } CheckRow;
 int  checks_run(CheckRow *rows, int max);
 void checks_fix(const CheckRow *r);          /* fix or reset one row (pending until saved) */
 extern int g_cfg_fix_pending;                /* default.cfg lines to comment out at the next save */
+
+/* the active profile (c_ProfileName): the game replays profiles\<name>.cfg over autoexec.cfg
+   when the profile is picked, so the launcher reads its values and writes both files */
+extern char g_profile[64];
+int profile_in_use(void);
 
 /* launching */
 int  build_command_line(char *out, int len);

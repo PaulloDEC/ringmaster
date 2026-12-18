@@ -30,6 +30,19 @@ Status key:
 Load order (client.exe 0x1cb2b92..): `default.cfg`, then `autoexec.cfg`, then the command line.
 The command line wins.
 
+### Profiles (found 18 Dec, after a crash)
+
+Each player profile has its own `profiles\<name>.cfg` in the game folder (cshell 0x200cc2c0:
+`%s%sprofiles`, `%s\%s.cfg`). It is a full copy of the saved variables, written with the
+engine's save-config call (ILTClient +0x64), so it holds the same settings as autoexec.cfg. When
+the profile is picked, the game runs it ("Executed user profile") over the values loaded from
+autoexec.cfg, then saves it again. So **in play the profile's values win**; autoexec.cfg's only
+apply until a profile is picked. If the two disagree on the resolution, the game switches mode
+mid-game. The active profile is `c_ProfileName` in autoexec.cfg.
+
+The launcher (test 2) therefore shows the active profile's values, writes every change to both
+files, and the Check tab lists any setting where autoexec.cfg and the profile disagree.
+
 ### How old-launcher changes stick (the testing hazard)
 
 The launcher's Advanced options reach the game like this:
