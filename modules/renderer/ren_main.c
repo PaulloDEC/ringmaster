@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 63 (overscan on by default)"
+#define REN_VERSION "Ringmaster renderer test 64 (water surfaces; underwater logging)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

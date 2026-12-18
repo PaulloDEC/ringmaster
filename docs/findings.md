@@ -376,3 +376,42 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
   Display tab with MinimizeOnSwitch and FocusFallback. Worth watching: a window that is not an
   exact match may be composed by DWM instead of flipped, so check the frame monitor for added
   latency or pacing changes.
+
+## Water (18 Dec 2026, renderer test 64)
+
+Paul's snapshot looking down at water (R1M1 area, camera (2050, -433, -67)) and screenshots:
+vanilla shows a textured, see-through surface; underwater a strong blue tint and a slow wavy
+distortion of the world and the weapon. Ringmaster showed no surface and a white wash underwater.
+
+- **The surface is a container, not a polygrid.** Object type 9 (CWater), world data with 56
+  polygons; the top is `textures\r1m1\ct_water1.dtx` (plain 128x128 DTX, no animation or
+  command string), surface flags 0x1089 (0x8 see-through). Client copy: flags 0x41210101,
+  colour 255 255 255 alpha 178. Server copy (same world data, also in the level's node lists):
+  flags 0x40000101, colour 0 0 0 alpha 255. In all 22 shared pairs only the client copy has
+  object flag 0x200000.
+- d3d.ren's type table (0x10046058, 20 bytes a type) gives type 9 the world-model handler
+  (0x100305e0); type 7 is VS_POLYGRIDS (handler 0x1002d890), type 6 VS_PARTICLESYSTEMS.
+  World models whose first polygon has surface flag 0x8 go to VS_WORLDMODELS_TRANSLUCENT
+  (0x10030af1..0x10030b2e), drawn sorted by 0x10030ce0 / 0x10030d00.
+- Ringmaster's object walk skipped type 9 altogether. Test 64 draws containers as world
+  models; see-through ones (first polygon flag 0x8) after the solid scene, client copy only,
+  blended by object alpha through glBlendColor (constant alpha), depth writes off.
+- Polygrids exist only for the game's water-surface special effects (cshell 0x200596xx:
+  CreateObject type 7, SetupPolyGrid, FitPolyGrid, SetPolyGridTexture, "FlowingWater" updates),
+  driven by server messages; none at this spot. Still to do where levels use them.
+- **Underwater, the game** (cshell 0x200cc990 each frame -> 0x200b9a10 per container at the
+  camera) sets for water: a light scale (camera-FX object +0xd8..+0xe0 via 0x200b75b0, flag
+  +0xd4), a light add (engine +0x250), fog on 0..2048 colour (191, 216.75, 242) via the Fog
+  console variables, and a "warble" flag (+0x180); on leaving it runs `ModelWarble 0`. The
+  white wash in Ringmaster is that pale fog without the blue light scale.
+- **The original's warble** (d3d.ren console variables, table 0x10044xxx {name, ?, int*, float*,
+  default}): WarbleScale 0x10166828 (0.92), WarbleSpeed 0x10166888 (25), WarbleWorld int
+  0x10166928, WorldWarbleScale 0x100443c4 (16), WorldWarbleSpeed 0x100443c8 (90), ModelWarble int
+  0x101668b0. Per-vertex warble (0x10011040): a 32-entry table (0x100114a0) of
+  WarbleScale + (1 - WarbleScale) * sin(...) with phase advancing by WarbleSpeed * frame time
+  (0x1001db66) scales each camera-space vertex before projection. World warble: 256-entry
+  sin/cos tables x WorldWarbleScale (0x10016360), phase by WorldWarbleSpeed. WarbleWorld sets
+  0x10166574. What turns them on underwater is not found yet: test 64 logs these variables, the
+  scene's light colour/scale/add (+0x38..+0x64) and the FOV whenever they change.
+- Also resolved: the model-lighting unknown console variable at 0x100443cc is **TintModels**
+  (default 1).

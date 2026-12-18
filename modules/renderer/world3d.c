@@ -2167,6 +2167,52 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
    no-depth sprites never cover the weapon, and the weapon never sinks into walls. */
 static int g_close_pass, g_close_seen;
 
+/* A world model is see-through when its first polygon's surface has flag 0x8 (the original's
+   test, 0x10030af1..0x10030b0c). */
+static int wm_see_through(const uint8_t *o)
+{
+    if (!ok_ptr(o, 0x150)) return 0;
+    const uint8_t *wd = *(const uint8_t *const *)(o + 320);
+    if (!wd || !ok_ptr(wd, 8)) return 0;
+    const uint8_t *wbsp = *(const uint8_t *const *)(wd + 4);
+    if (!wbsp || !ok_ptr(wbsp, 0x70)) return 0;
+    uint32_t np = *(const uint32_t *)(wbsp + 0x50);
+    uint8_t *const *pl = *(uint8_t *const *const *)(wbsp + 0x4c);
+    if (!np || !pl || !ok_ptr(pl, 4) || !pl[0] || !ok_ptr(pl[0], 0x18)) return 0;
+    const uint8_t *sf = *(const uint8_t *const *)(pl[0] + 0x14);
+    return sf && ok_ptr(sf, 0x50) && (*(const uint32_t *)(sf + 0x4c) & 0x8);
+}
+
+/* Blend a see-through world model by its object alpha (+59; the water is 178 of 255) through
+   the GL constant colour, since its polygons carry their own vertex colours and lightmaps. */
+typedef void (APIENTRY *PFN_BlendColor)(float, float, float, float);
+static PFN_BlendColor glBlendColor_;
+static void wm_blend_begin(const uint8_t *o)
+{
+    static int tried, logged;
+    if (!tried) { tried = 1; glBlendColor_ = (PFN_BlendColor)(void *)wglGetProcAddress("glBlendColor"); }
+    float a = o[59] / 255.0f;
+    glEnable(GL_BLEND);
+    if (glBlendColor_) {
+        glBlendColor_(0, 0, 0, a);
+        glBlendFunc(0x8003 /* GL_CONSTANT_ALPHA */, 0x8004 /* GL_ONE_MINUS_CONSTANT_ALPHA */);
+    } else {
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    glDepthMask(GL_FALSE);
+    if (logged < 6) {
+        logged++;
+        g_log("see-through world model %p (type %u, flags %08x): colour %u %u %u alpha %u%s", (const void *)o,
+              o[118], *(const uint32_t *)(o + 40), o[56], o[57], o[58], o[59], glBlendColor_ ? "" : " (no glBlendColor)");
+    }
+}
+static void wm_blend_end(void)
+{
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     static const uint8_t *seen[8192];
@@ -2181,7 +2227,11 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10)) continue;
+            if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10)) continue;
+            /* type 9 = container (water, lava...): a world model to draw, as the original
+               (d3d.ren type table 0x10046058 gives it the world-model handler 0x100305e0) */
+            int is_wm = o[118] == 2 || o[118] == 9;
+            int wm_trans = is_wm && wm_see_through(o);
             {
                 /* As the original (d3d.ren 0x10036337): in a mirror, objects flagged 0x400 are drawn
                    even when hidden - the player's own body. The first-person weapon and other
@@ -2189,17 +2239,23 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 uint32_t of = *(const uint32_t *)(o + 40);
                 if (g_in_mirror) { if (!(of & 0x401) || (of & 0x40)) continue; }
                 else if (!(of & 1)) continue;
-                if (!g_in_mirror && o[118] != 2) {
+                if (!g_in_mirror && !is_wm) {
                     int close = (of & 0x40) != 0;
                     if (close != g_close_pass) { if (close) g_close_seen++; continue; }
                 }
                 /* phases: 1 = world models only, 2 = everything else (see w3d_render_scene) */
-                if (g_wm_phase == 1 && o[118] != 2) continue;
-                if (g_wm_phase >= 2 && o[118] == 2) continue;
+                /* see-through world models (first polygon's surface flag 0x8, as the original's
+                   0x10030b08 sends them to VS_WORLDMODELS_TRANSLUCENT) go with the see-through
+                   pass, blended by the object's alpha; only the client's copy (flag 0x200000):
+                   the server's copy shares the geometry and is black and opaque */
+                if (wm_trans && !(of & 0x200000)) continue;
+                if (g_wm_phase == 1 && !(is_wm && !wm_trans)) continue;
+                if (g_wm_phase == 2 && is_wm) continue;
+                if (g_wm_phase == 3 && is_wm && !wm_trans) continue;
                 {   /* 2 = solid models, 3 = see-through models (colour alpha < 255) and effects */
                     int solid_model = o[118] == 1 && o[59] == 255;
-                    if (g_wm_phase == 2 && !solid_model) continue;
-                    if (g_wm_phase == 3 && solid_model) continue;
+                    if (!is_wm && g_wm_phase == 2 && !solid_model) continue;
+                    if (!is_wm && g_wm_phase == 3 && solid_model) continue;
                 }
             }
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
@@ -2241,10 +2297,14 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 glMatrixMode(GL_MODELVIEW);
                 glPushMatrix();
                 glMultMatrixf(m);
+                if (wm_trans) wm_blend_begin(o);
                 draw_bsp(world, wbsp, drawn, lit);
+                if (wm_trans) wm_blend_end();
                 glPopMatrix();
             } else {
+                if (wm_trans) wm_blend_begin(o);
                 draw_bsp(world, wbsp, drawn, lit);
+                if (wm_trans) wm_blend_end();
             }
             count++;
         }
@@ -2499,6 +2559,29 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             g_env_scale = CVAR("EnvScale", 1.0f);
             g_env_pan = CVAR("EnvPanSpeed", 0.0005f);
             if (!(g_env_scale > 0.001f)) g_env_scale = 1.0f;
+            {   /* underwater research (18 Dec): the original's warble and tint variables and the
+                   scene's light scale / add, logged whenever they change */
+                float w[7] = { CVAR("WarbleWorld", 0), CVAR("ModelWarble", 0), CVAR("WarbleScale", 0.92f),
+                               CVAR("WarbleSpeed", 25), CVAR("WorldWarbleScale", 16), CVAR("WorldWarbleSpeed", 90),
+                               CVAR("TintModels", 1) };
+                static float lastw[7] = { -1, -1, -1, -1, -1, -1, -1 };
+                static uint8_t lastd[0x30];     /* +38..+67 (not +68, the frame time) */
+                static float lastfov[2];
+                static int nlog;
+                const uint8_t *dl = desc + 0x38;     /* global light colour, direction, scale, ... */
+                const float *fv = (const float *)(desc + 0xb8);
+                if (nlog < 60 && (memcmp(w, lastw, sizeof w) || memcmp(dl, lastd, sizeof lastd) ||
+                                  fv[0] != lastfov[0] || fv[1] != lastfov[1])) {
+                    nlog++;
+                    memcpy(lastw, w, sizeof w); memcpy(lastd, dl, sizeof lastd);
+                    lastfov[0] = fv[0]; lastfov[1] = fv[1];
+                    const float *f = (const float *)dl;
+                    g_log("water vars: WarbleWorld %g ModelWarble %g WarbleScale %g WarbleSpeed %g WorldWarbleScale %g "
+                          "WorldWarbleSpeed %g TintModels %g; scene +38 %g %g %g | +44 %g %g %g | +50 %g %g %g | "
+                          "+5c %g %g %g; fov %g %g", w[0], w[1], w[2], w[3], w[4], w[5], w[6],
+                          f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], fv[0], fv[1]);
+                }
+            }
 #undef CVAR
             if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
             static int fog_logged_tick = -1000;
