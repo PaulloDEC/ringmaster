@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 47 (portal sky window)"
+#define REN_VERSION "Ringmaster renderer test 48 (decal diagnostics)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -679,6 +679,13 @@ static int __cdecl r_RenderScene(void *desc)
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         double d3 = now_ms() - t0;
         g_perf.t3d += d3; g_f3d += d3;
+    }
+    {   /* one automatic snapshot when the first splat appears (diagnostic) */
+        extern int g_w3d_snap_request;
+        if (g_w3d_snap_request == 1) {
+            g_w3d_snap_request = 2;
+            if (g_snapshotOn) { hexdump("SceneDesc at snapshot", desc, 0x120); write_snapshot("first decal"); }
+        }
     }
     if (g_snapshotOn && (GetAsyncKeyState(VK_F11) & 1)) {
         hexdump("SceneDesc at snapshot", desc, 0x120);

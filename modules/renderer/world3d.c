@@ -1218,6 +1218,48 @@ static unsigned draw_canvas(const uint8_t *o)
     return 1;
 }
 
+
+/* ---- splat / decal tracking (diagnostic): splats are sprites with flags 0xd (cshell 0x200662e2).
+   Logs each new one in detail, how long each lasts, and asks for one automatic snapshot. */
+int g_w3d_snap_request;               /* 1 = please write a snapshot (ren_main) */
+typedef struct { const uint8_t *o; float pos[3]; unsigned first, last; } DecalTrack;
+static DecalTrack g_dtrack[64]; static int g_ndtrack; static unsigned g_dframe, g_dlogs, g_dgone;
+static void decal_seen(const uint8_t *o, const Tex *t, uint32_t nf, uint32_t len)
+{
+    const float *p = (const float *)(o + 64);
+    for (int i = 0; i < g_ndtrack; i++)
+        if (g_dtrack[i].o == o && g_dtrack[i].pos[0] == p[0] && g_dtrack[i].pos[1] == p[1] && g_dtrack[i].pos[2] == p[2]) {
+            g_dtrack[i].last = g_dframe; return;
+        }
+    if (g_ndtrack < 64) {
+        DecalTrack *d = &g_dtrack[g_ndtrack++];
+        d->o = o; memcpy(d->pos, p, sizeof d->pos); d->first = d->last = g_dframe;
+    }
+    if (g_dlogs < 40) {
+        g_dlogs++;
+        const float *q = (const float *)(o + 76), *sc = (const float *)(o + 92);
+        g_log("decal new %p: flags %x at (%.1f %.1f %.1f) rot (%.3f %.3f %.3f %.3f) scale %.2f colour %u %u %u %u; "
+              "texture %dx%d alpha %d, frames %u, loop %u ms, time %u, control %x",
+              (const void *)o, *(const uint32_t *)(o + 40), p[0], p[1], p[2], q[0], q[1], q[2], q[3], sc[0],
+              o[56], o[57], o[58], o[59], t ? t->w : 0, t ? t->h : 0, t ? t->alpha : -1, nf, len,
+              *(const uint32_t *)(o + 0x14c), *(const uint32_t *)(o + 0x150));
+    }
+    if (!g_w3d_snap_request) g_w3d_snap_request = 1;
+}
+static void decal_frame_end(void)
+{
+    for (int i = 0; i < g_ndtrack; ) {
+        if (g_dtrack[i].last != g_dframe) {
+            if (g_dgone < 40) {
+                g_dgone++;
+                g_log("decal gone %p: lasted %u frames", (const void *)g_dtrack[i].o, g_dtrack[i].last - g_dtrack[i].first + 1);
+            }
+            g_dtrack[i] = g_dtrack[--g_ndtrack];
+        } else i++;
+    }
+    g_dframe++;
+}
+
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
 static int g_sky_window;       /* drawing the sky inside a portal surface */
@@ -1279,15 +1321,7 @@ static unsigned draw_sprites(void)
         float r[3], u[3];
         const uint8_t *c = o + 56;
         unsigned alpha = c[3];
-        if ((ofl & 0xc) == 0xc && !g_in_mirror) {   /* splat / decal type (cshell 0x200662e2: flags 0xd) */
-            static unsigned seen_decals;
-            if (seen_decals < 20) {
-                seen_decals++;
-                g_log("decal sprite %p: flags %x at (%.0f %.0f %.0f), colour %u %u %u %u, scale %.2f",
-                      (const void *)o, ofl, ((const float *)(o + 64))[0], ((const float *)(o + 64))[1],
-                      ((const float *)(o + 64))[2], o[56], o[57], o[58], o[59], ((const float *)(o + 92))[0]);
-            }
-        }
+        if ((ofl & 0xc) == 0xc && !g_in_mirror) decal_seen(o, t, (uint32_t)nf, len);   /* splat (flags 0xd) */
         if (ofl & 0x8) {
             /* flat sprites lie on walls and floors (splats): pull them slightly towards the camera */
             glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -4.0f);
@@ -1331,6 +1365,7 @@ static unsigned draw_sprites(void)
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glColor4f(1, 1, 1, 1);
+    if (!g_in_mirror) decal_frame_end();
     g_nsprites = g_spr_first;
     return n;
 }

@@ -415,3 +415,9 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   no modifiers (+0x5a == 0) as sky windows: the sky pieces are painted inside the stencil from the
   sky camera, no depth clears. This rule is inferred from the two examples so far, not yet traced
   in the original's code.
+- 18 Dec run (test 46): splat sprites ARE created in Ringmaster: flags 0xd, on the floor (y 0),
+  colour 255 255 255 229, scale 0.11-0.50. But the same few addresses reappear with new positions
+  every 20-30 ms, i.e. each splat is removed almost at once and the memory reused, so none stays
+  on screen (the original keeps them for minutes). Test 48 logs each new splat in full (rotation,
+  texture, frames, loop, time +0x14c, control +0x150), how many frames each lasts, and writes one
+  automatic snapshot at the first splat when Snapshot=1.
