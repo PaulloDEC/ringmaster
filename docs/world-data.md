@@ -393,3 +393,10 @@ None existed in the snapshot: no sprite at floor height, none outside the node l
 far away). So the game hadn't created any splats at that moment. Possibly they depend on a game
 setting, or are short-lived. Next: check the original shows splats in the same situation, and
 look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
+- Splat code traced (18 Dec): cshell 0x2005fc10 creates a splat when [this+0x21] == 0, the hit
+  record's +0x14 != -1, c_AllowBlood (settings +0x1090, group 4 item 0) is exactly 1, and an engine
+  value (client interface 0x201c8de4 vtable +0x48) equals the record's +0x10; it picks a random
+  sprites/surface/SplatN.spr and creates (0x200661c0) a sprite object with flags 0xd (visible,
+  0x4, rotateable 0x8). Blood canvases need c_AllowBlood == 1 too and the "CanvasParticles"
+  console variable == 1, so the setting itself is fine. Test 45 logs "decal sprite" lines when
+  any flags-0xd sprite exists, and offsets flat (0x8) sprites towards the camera.

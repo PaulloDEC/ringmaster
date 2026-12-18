@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 44 (mirrors)"
+#define REN_VERSION "Ringmaster renderer test 45 (mirrors, decal log)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

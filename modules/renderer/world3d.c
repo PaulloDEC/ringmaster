@@ -1275,7 +1275,18 @@ static unsigned draw_sprites(void)
         float r[3], u[3];
         const uint8_t *c = o + 56;
         unsigned alpha = c[3];
+        if ((ofl & 0xc) == 0xc && !g_in_mirror) {   /* splat / decal type (cshell 0x200662e2: flags 0xd) */
+            static unsigned seen_decals;
+            if (seen_decals < 20) {
+                seen_decals++;
+                g_log("decal sprite %p: flags %x at (%.0f %.0f %.0f), colour %u %u %u %u, scale %.2f",
+                      (const void *)o, ofl, ((const float *)(o + 64))[0], ((const float *)(o + 64))[1],
+                      ((const float *)(o + 64))[2], o[56], o[57], o[58], o[59], ((const float *)(o + 92))[0]);
+            }
+        }
         if (ofl & 0x8) {
+            /* flat sprites lie on walls and floors (splats): pull them slightly towards the camera */
+            glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -4.0f);
             Mat34 R; static const float z[3] = { 0, 0, 0 };
             m34_from(&R, z, (const float *)(o + 76));
             for (int k = 0; k < 3; k++) { r[k] = R.m[k * 4 + 0]; u[k] = R.m[k * 4 + 1]; }
@@ -1308,6 +1319,7 @@ static unsigned draw_sprites(void)
         glTexCoord2f(1, 0); glVertex3f(p[0] + r[0] * hw + u[0] * hh, p[1] + r[1] * hw + u[1] * hh, p[2] + r[2] * hw + u[2] * hh);
         glTexCoord2f(0, 0); glVertex3f(p[0] - r[0] * hw + u[0] * hh, p[1] - r[1] * hw + u[1] * hh, p[2] - r[2] * hw + u[2] * hh);
         glEnd();
+        glDisable(GL_POLYGON_OFFSET_FILL);
         n++;
     }
     }
