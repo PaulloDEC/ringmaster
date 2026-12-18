@@ -35,3 +35,17 @@
 5. **Steam Deck direct-start mode.**
 6. **Patcher**: 1.0 to 1.13 with checks, backups and undo (manifest:
    `patcher/manifests/us_1.0_to_1.13.json`), folded into the same program.
+
+## Step 1 result (18 Dec): the original launcher's command line
+
+From Paul's ringmaster_ren.log (test 55), with default Advanced options and no display overrides:
+
+```
+"<game>\CLIENT.EXE" -windowtitle "The Nightmare Child" -exedir "<game>"
+    -rez "<game>\psycho.rez" -rez "<game>" -rez "<game>\KPCPatch.rez"
+```
+
+Resource order: the main archive, the loose files in the game folder, then the 1.13 patch archive
+(each later one overrides). No `++screenwidth` etc.: display settings come from autoexec.cfg.
+Paths must not end in a backslash inside quotes (Windows command-line parsing would swallow the
+quote). Test: `start_ringmaster.bat` (same command line, no psycho.exe).
