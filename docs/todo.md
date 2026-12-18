@@ -192,3 +192,20 @@ Still missing or unconfirmed (need a snapshot where each appears):
   solid world model since test 65 (+0x13c marks server copies; the black alpha-255 container is
   the client's). Renderer test 69: object walk as the original. Needs Paul's in-game check (water
   above/below, pier, fences, doors).
+
+## Paul's list (19 Dec 2026), ranked by how much the d3d.ren decompilation helps
+Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, intermission, fortune teller).
+1. Character select: no backdrop (should be a starry nebula, four coloured sections). Draw mode 2:
+   original's path in RenderSceneBody 0x1001c270 (0x1001dc90 / 0x1001e2d0, object handlers, passes).
+2. Intermission screen: player model too large (head off the top) and black backdrop instead of
+   alpha. Draw mode 2 view rect / FOV (SetupSceneView 0x100198c0) and what the original clears.
+3. Fortune teller: gold mirror frame now too dark; crystal ball surface looks wrong. Check model
+   lighting (DrawModel 0x1000fae0), chrome (0x1002ac50) and see-through model order against the code.
+4. Projectile streaks too thin at high resolution: find the original's primitive/width; add an
+   option to scale thickness with resolution.
+5. Body parts detaching (player waist, enemy legs mid-animation): items 5/6 above; compare posing
+   with 0x10034e90 and client.exe's attachment placement.
+6. Other liquids (poison etc.): surfaces may be fixed by test 69; check. Dive effects are cshell's.
+7. Missing chrome on some levels: optional fallback to Textures\metal2.dtx (no decomp needed).
+8. Frame rate tops out ~115 fps: frame pacing (MaxFPS, engine clock, present); client.exe main loop.
+9. Cutscene timing above 60 fps: item 7 above; game-side.
