@@ -451,3 +451,19 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   depth, so in test 49 the portal covered the rim, and in test 50 the plate covered the portal.
   Order now: world models, solid models, mirrors/portals (portal depth restored like a mirror's),
   then see-through models and effects.
+
+## "Environment map" is the blob shadow; sprite lighting (18 Dec, test 52)
+
+- SetEnvironmentMap (RenderStruct +0xf0, d3d.ren 0x100209f0) stores a texture at 0x101671fc. Its
+  only user is 0x10029f20, called from the model draw (0x1002af8b) when the object has flag 0x2
+  (LithTech FLAG_SHADOW): it casts down into the world (0x10011290), samples the light there and
+  draws one textured fan (blob shadow) with alpha blending. KPC's renderer has no shine pass; in
+  the freezer snapshot only the player's own models (PABLO, flags 0xac8a / 0xe208a / 0x10d2c8b)
+  carry 0x2, and the first-person sword (flags 0x80061) doesn't.
+- Sprite lighting (plain 0x1002ec00, oriented 0x1002f350 and glow 0x1002e110 paths alike): unless
+  object flag 0x200, colour = object colour x scene light scale (SceneDesc +0x50, copied to
+  0x10166580..) + light grid at the position (0x10010af0) + dynamic lights (0x100164b0), each
+  channel clamped to 255. Light grid at world +0x30: cells (4 bytes, B G R -), row stride +0x08,
+  layer stride +0x20, max index +0x14/+0x18/+0x1c, 1/cell size +0x30.., origin +0x3c..; sampled
+  trilinearly. Freezer level: 10 x 6 x 14 cells of 350 units, mostly 255 255 255, so the blue
+  (0, 0, 255) frost sprites come out white. Test 52 does this (dynamic lights not yet).

@@ -1263,6 +1263,47 @@ static void decal_frame_end(void)
     g_dframe++;
 }
 
+
+/* ---- level light grid (world +0x30), as the original's sprite lighting reads it (d3d.ren
+   0x10010af0): +0x00 cells (4 bytes: B, G, R, -), +0x08 row stride, +0x20 layer stride (in cells),
+   +0x14/+0x18/+0x1c largest index per axis, +0x30.. 1/cell size, +0x3c.. origin. Trilinear. */
+static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3])
+{
+    if (!world || !ok_ptr(world + 0x30, 0x48)) return 0;
+    const uint8_t *g = world + 0x30;
+    const uint8_t *cells = *(const uint8_t *const *)g;
+    uint32_t sy = *(const uint32_t *)(g + 0x08), sz = *(const uint32_t *)(g + 0x20);
+    const uint32_t *mx = (const uint32_t *)(g + 0x14);
+    const float *inv = (const float *)(g + 0x30), *org = (const float *)(g + 0x3c);
+    if (!cells || !sy || !sz || mx[0] > 4096 || mx[1] > 4096 || mx[2] > 4096) return 0;
+    size_t total = (size_t)(mx[2] + 1) * sz;
+    if (!ok_ptr(cells, total * 4)) return 0;
+    int i0[3]; float fr[3];
+    for (int k = 0; k < 3; k++) {
+        float f = (p[k] - org[k]) * inv[k];
+        float fl = floorf(f);
+        int i = (int)fl;
+        fr[k] = f - fl;
+        if (i < 0) { i = 0; fr[k] = 0; }
+        if (i >= (int)mx[k]) { i = (int)mx[k]; fr[k] = 0; }
+        i0[k] = i;
+    }
+    float acc[3] = { 0, 0, 0 };
+    for (int c = 0; c < 8; c++) {
+        int dx = c & 1, dy = (c >> 1) & 1, dz = (c >> 2) & 1;
+        int x = i0[0] + dx, y = i0[1] + dy, z = i0[2] + dz;
+        if (x > (int)mx[0]) x = (int)mx[0];
+        if (y > (int)mx[1]) y = (int)mx[1];
+        if (z > (int)mx[2]) z = (int)mx[2];
+        float w = (dx ? fr[0] : 1 - fr[0]) * (dy ? fr[1] : 1 - fr[1]) * (dz ? fr[2] : 1 - fr[2]);
+        const uint8_t *cell = cells + ((size_t)x + (size_t)sy * y + (size_t)sz * z) * 4;
+        acc[0] += w * cell[2]; acc[1] += w * cell[1]; acc[2] += w * cell[0];
+    }
+    rgb[0] = acc[0]; rgb[1] = acc[1]; rgb[2] = acc[2];
+    return 1;
+}
+int g_sprite_light = 1;                /* [Display] SpriteLighting */
+static const uint8_t *g_cur_world;
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
 static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 solid models, 3 the rest */
@@ -1354,7 +1395,18 @@ static unsigned draw_sprites(void)
         if (g_sprite_blend || !(ofl & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glBindTexture(GL_TEXTURE_2D, t->id);
-        glColor4ub(c[0], c[1], c[2], (uint8_t)alpha);
+        {   /* As the original: unless flagged 0x200, a sprite's colour is its own colour times
+               the scene's light scale (SceneDesc +0x50) plus the level's light at its position */
+            unsigned cr8 = c[0], cg8 = c[1], cb8 = c[2];
+            float lrgb[3];
+            if (g_sprite_light && !(ofl & 0x200) && lightgrid_sample(g_cur_world, p, lrgb)) {
+                const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
+                float sr = ls ? ls[0] : 1, sg = ls ? ls[1] : 1, sb = ls ? ls[2] : 1;
+                float r = c[0] * sr + lrgb[0], g = c[1] * sg + lrgb[1], b = c[2] * sb + lrgb[2];
+                cr8 = r > 255 ? 255 : (unsigned)r; cg8 = g > 255 ? 255 : (unsigned)g; cb8 = b > 255 ? 255 : (unsigned)b;
+            }
+            glColor4ub((uint8_t)cr8, (uint8_t)cg8, (uint8_t)cb8, (uint8_t)alpha);
+        }
         glBegin(GL_QUADS);
         glTexCoord2f(0, 1); glVertex3f(p[0] - r[0] * hw - u[0] * hh, p[1] - r[1] * hw - u[1] * hh, p[2] - r[2] * hw - u[2] * hh);
         glTexCoord2f(1, 1); glVertex3f(p[0] + r[0] * hw - u[0] * hh, p[1] + r[1] * hw - u[1] * hh, p[2] + r[2] * hw - u[2] * hh);
@@ -1926,7 +1978,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     {
         const int *vr = (const int *)(desc + 0xa8);
         float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
-        g_cur_desc = desc; g_cur_aspect = aspect;
+        g_cur_desc = desc; g_cur_aspect = aspect; g_cur_world = world;
         unsigned ns = draw_sky(desc, world, aspect);
         static int sky_logged;
         if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }

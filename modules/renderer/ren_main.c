@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 51 (portal depth order)"
+#define REN_VERSION "Ringmaster renderer test 52 (sprite lighting)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -583,6 +583,7 @@ static int __cdecl r_Init(RenderInit *in)
         extern int g_sky_parallax, g_sky_sharp, g_flares_on, g_mirrors_on;
         g_mirrors_on = (int)GetPrivateProfileIntA("Display", "Mirrors", 1, ini);
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
+        { extern int g_sprite_light; g_sprite_light = (int)GetPrivateProfileIntA("Display", "SpriteLighting", 1, ini); }
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
         g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);

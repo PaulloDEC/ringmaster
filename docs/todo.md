@@ -97,8 +97,9 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Water and other polygrids (object type 7).
 - Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
-- Environment-map shine on models (SetEnvironmentMap is called with a texture in levels).
+- ~~Environment-map shine~~: there is none; SetEnvironmentMap's texture is the blob shadow drawn
+  under flag-0x2 models (the player). Blob shadow still to do (visible in cutscenes / mirrors).
 - Mirrors and portals.
 - Model shadows (if KPC uses them).
-- Sprite lighting: sprites without flag 0x200 are lit from the level's light grid in the original.
+- Sprite lighting: done in test 52 (light grid); dynamic lights still to add.
 - Animation smoothing for objects between server updates.
