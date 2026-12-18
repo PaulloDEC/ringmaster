@@ -104,3 +104,11 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Model shadows (if KPC uses them).
 - Sprite lighting: done in test 52 (light grid); dynamic lights still to add.
 - Animation smoothing for objects between server updates.
+
+## HUD (v0.1, added 18 Dec 2026)
+
+- Ultrawide HUD placement (elements anchored to the screen edges, not stretched or centred in 4:3).
+- HUD scaling in general: elements correctly sized at any resolution.
+- A user-chosen HUD scale setting.
+- Popup text during play (pickup / objective messages, etc.): check whether the HUD work covers
+  it; scale and place it the same way.
