@@ -1025,7 +1025,9 @@ static int __attribute__((thiscall)) ci_viewport(CanvasIface *s, uint8_t *out)
     if (!out) return 1;
     memset(out, 0, 0x28);
     ((float *)out)[0] = (float)g_ci_tw; ((float *)out)[1] = (float)g_ci_th;
-    ((float *)out)[2] = 1.0f; ((float *)out)[3] = 1.0f;
+    /* the game maps texel positions to 0..1 with these: (width - c) * scaleU (cshell 0x2006f6f0) */
+    ((float *)out)[2] = 1.0f / (float)(g_ci_tw > 0 ? g_ci_tw : 1);
+    ((float *)out)[3] = 1.0f / (float)(g_ci_th > 0 ? g_ci_th : 1);
     *(uint32_t *)(out + 0x20) = 0; *(uint32_t *)(out + 0x24) = 0;
     return 0;
 }

@@ -297,3 +297,4 @@ Test 26 implements this interface in OpenGL.
   0x10166518 (three axis vectors and the camera position), a float from 0x10166554, two bytes and
   two dwords. The blood code uses matrix 3 as world -> camera (row-major, translation in column 3).
   Matrix 6 is the full world -> clip transform (DrawPoly multiplies by its 4th row).
+- GetTextureInfo scales are 1/width, 1/height: the blood code computes the far texture coordinate as (width - c) * scale (cshell 0x2006f6f0). Test 28 returned 1.0, so the blood texture tiled ~30 times per quad.
