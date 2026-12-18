@@ -415,3 +415,17 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
   scene's light colour/scale/add (+0x38..+0x64) and the FOV whenever they change.
 - Also resolved: the model-lighting unknown console variable at 0x100443cc is **TintModels**
   (default 1).
+- Test 64 feedback: the surface appeared but the pier and other things showed through or under
+  it. Cause: many flag-0x8 world models (pier planks, fences, grates: colour 0 0 0, alpha 255,
+  texture holes) went to the see-through pass without depth writes. Test 65 blends only world
+  models with object alpha < 255; the rest stay solid with alpha testing.
+- Underwater log (test 64): WarbleWorld / ModelWarble stay 0; the fog switches to 0..2048,
+  colour (191, 216, 242); the scene's **light add** (SceneDesc +0x5c..+0x64) becomes
+  (0, 0.1, 0.35); and the game changes the **FOV** each frame (1.5708/0.8836 -> 1.6736/0.9414
+  ...), which is the wave. Above water the light add also flashes (0, 0, 0.24 fading to 0).
+- The original draws the light add (d3d.ren 0x1001c5e9..0x1001c7a7) when any component exceeds
+  0.001: a 4-vertex fan over the view, colour = add x 255, depth off, SRCBLEND ONE / DESTBLEND
+  ONE. Test 65 does the same after the close pass (so the weapon is tinted too).
+- Hor+ rebuilt the vertical angle from the horizontal one alone, dropping any separate change
+  the game makes to it. Test 65 carries over changes of the game's vertical/horizontal ratio
+  relative to the ratio that has held for 60 frames.

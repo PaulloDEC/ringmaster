@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 64 (water surfaces; underwater logging)"
+#define REN_VERSION "Ringmaster renderer test 65 (water fixes; underwater tint and wave)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

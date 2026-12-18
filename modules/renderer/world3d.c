@@ -369,8 +369,21 @@ static void set_camera(const uint8_t *desc, float aspect)
     if (g_horPlus && aspect > 0.1f) {
         /* keep the vertical view a 4:3 screen would have, widen sideways */
         float ty43 = tanf(fovx * 0.5f) * 0.75f;
+        /* The game varies the two angles itself for effects (underwater: a slow wave, 18 Dec).
+           Carry any change of its vertical/horizontal ratio over: the resting ratio is the one
+           that has held for 60 frames running. */
+        {
+            static float k0, klast; static int same;
+            float k = tanf(fovy * 0.5f) / tanf(fovx * 0.5f);
+            if (k > 0.01f && k < 100.0f) {
+                if (fabsf(k - klast) < 1e-5f) { if (++same >= 60 || k0 == 0) k0 = k; } else same = 0;
+                klast = k;
+                if (k0 > 0) ty43 *= k / k0;
+            }
+        }
+        float txw = tanf(fovx * 0.5f) * 0.75f * aspect;
         fovy = 2.0f * atanf(ty43);
-        fovx = 2.0f * atanf(ty43 * aspect);
+        fovx = 2.0f * atanf(txw);
     }
     float farz = *(const float *)(desc + 0xc0);
     const float *pos = (const float *)(desc + 0xc4);
@@ -2231,7 +2244,10 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             /* type 9 = container (water, lava...): a world model to draw, as the original
                (d3d.ren type table 0x10046058 gives it the world-model handler 0x100305e0) */
             int is_wm = o[118] == 2 || o[118] == 9;
-            int wm_trans = is_wm && wm_see_through(o);
+            /* only world models the game makes see-through (object alpha < 255, the water) are
+               blended; flag-0x8 world models at full alpha (fences, the pier, grates) stay in
+               the solid pass with their texture holes cut out, as before test 64 */
+            int wm_trans = is_wm && o[59] < 255 && wm_see_through(o);
             {
                 /* As the original (d3d.ren 0x10036337): in a mirror, objects flagged 0x400 are drawn
                    even when hidden - the player's own body. The first-person weapon and other
@@ -2680,6 +2696,26 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         g_close_pass = 0;
         static int close_logged;
         if (close_logged < 3) { close_logged++; g_log("close pass: %d close objects", g_close_seen); }
+    }
+    {   /* the scene's light add (+0x5c..+0x64: underwater blue, pickup flashes): as the original
+           (d3d.ren 0x1001c5e9), a quad over the view in that colour added to the picture,
+           depth off, after everything including the weapon */
+        const float *la = (const float *)(desc + 0x5c);
+        if (la[0] > 0.001f || la[1] > 0.001f || la[2] > 0.001f) {
+            glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, 1, 0, 1, -1, 1);
+            glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+            glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_ALPHA_TEST); glDisable(GL_FOG);
+            glDepthMask(GL_FALSE);
+            glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+            glColor4f(la[0] > 1 ? 1 : la[0], la[1] > 1 ? 1 : la[1], la[2] > 1 ? 1 : la[2], 1);
+            glBegin(GL_QUADS); glVertex2f(0, 0); glVertex2f(1, 0); glVertex2f(1, 1); glVertex2f(0, 1); glEnd();
+            glColor4f(1, 1, 1, 1);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_BLEND);
+            glDepthMask(GL_TRUE); glEnable(GL_DEPTH_TEST);
+            glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW); glPopMatrix();
+            static int la_logged;
+            if (la_logged < 4) { la_logged++; g_log("light add: %.3f %.3f %.3f over the view", la[0], la[1], la[2]); }
+        }
     }
     {
         static unsigned fr2, last = 0xffffffff;
