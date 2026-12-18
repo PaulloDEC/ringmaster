@@ -1219,6 +1219,7 @@ static unsigned draw_canvas(const uint8_t *o)
 }
 
 int g_flares_on = 1;          /* [Display] LensFlares */
+static int g_in_mirror;        /* drawing a mirror's reflected view */
 static unsigned g_spr_first;   /* draw_sprites draws g_sprites[g_spr_first..] */
 static unsigned draw_sprites(void)
 {
@@ -1344,7 +1345,6 @@ typedef struct { const uint8_t *bsp; int n; uint32_t idx[8]; } MirrorCache;
 static MirrorCache g_mcache[64]; static int g_nmcache;
 typedef struct { const uint8_t *poly; float xf[16]; int has_xf; } Mirror;
 static Mirror g_mirrors[8]; static int g_nmirrors;
-static int g_in_mirror;
 int g_mirrors_on = 1;                 /* [Display] Mirrors */
 
 static void mirror_forget(void) { g_nmcache = 0; }
