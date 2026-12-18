@@ -57,6 +57,5 @@ should attach:
 - the US 1.13 `d3d.ren` (original renderer), `CLIENT.EXE` and `cshell.dll` from the 1.13 game
   folder (zipped together);
 - `PSYCHO.REZ` only if game data (textures, level properties) needs checking: it is ~450 MB.
-Snapshots (`ringmaster_snapshotN.bin`) are taken with F11 when `[Debug] Snapshot=1`; the Python
-reader used before is not in the repo (it's simple: a region list then raw memory; rewrite if
-needed, or check `modules/renderer/ren_main.c` for the format).
+Snapshots (`ringmaster_snapshotN.bin`) are taken with F11 when `[Debug] Snapshot=1`; read them
+with `tools/snapshot.py` (Snapshot(path): .u32/.f32/.vec/.read/.ok/.cstr by game address).
