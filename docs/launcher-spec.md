@@ -1,0 +1,136 @@
+# Ringmaster.exe launcher: spec (draft for review, 18 Dec 2026)
+
+Background: docs/settings-audit.md (what each setting does) and docs/launcher-plan.md (decisions).
+This draft covers the launcher; the patcher part (first run, 1.0 to 1.13) gets its own section
+later.
+
+## 1. How it starts
+
+- `Ringmaster.exe` lives in the game folder, next to CLIENT.EXE and psycho.exe.
+- Normal start: the launcher window opens.
+- **Direct start** (Steam Deck, shortcuts): if "Start the game directly next time" is ticked, or
+  it's run with `-play`, it applies the saved settings and starts the game with no window.
+  Holding **Shift** while it starts, or running it with `-settings`, opens the window anyway.
+- It starts the game the way psycho.exe does (docs/launcher-plan.md, step 1), then exits.
+- If CLIENT.EXE, psycho.rez or KPCPatch.rez are missing, it says which file and where it looked,
+  and Play stays disabled.
+
+## 2. Window
+
+Plain Windows dialog, resizable, sharp at any Windows scaling. Tabs along the top, then a bottom
+bar with **Play**, **Save**, **Close**. Play saves first. Close asks if there are unsaved changes.
+
+A setting marked *(later)* is shown disabled with "coming in a later Ringmaster version" until the
+renderer work it needs is done. One whose value is currently different from Ringmaster's default
+shows a small marker.
+
+### Tab: Display
+
+| Control | Choices | Stored as | Default |
+|---|---|---|---|
+| Mode | Fullscreen (borderless) / Windowed | autoexec `Windowed` 0 / 1 | Fullscreen |
+| Monitor *(later)* | list of monitors | ringmaster_ren.ini | primary |
+| Menu and HUD resolution | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
+| Window size | follows the resolution above | | |
+| Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
+| Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
+| VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |
+| Frame-rate cap *(later)* | Off / 60 / 120 / 144 / custom | engine `MaxFPS` (to examine) | to decide |
+
+A note under resolution explains that the 3D view always draws at the monitor's full resolution,
+and this setting sizes menus and HUD (until the HUD work changes that).
+
+### Tab: Graphics
+
+| Control | Choices | Stored as | Default |
+|---|---|---|---|
+| Brightness *(later)* | slider | autoexec `Gamma` | 1.0 |
+| Anti-aliasing *(later)* | Off / 2x / 4x / 8x | ringmaster_ren.ini | Off |
+| Texture filtering *(later)* | Original look / Smooth / Smooth + sharp at angles (anisotropic 2-16x) | ringmaster_ren.ini | Smooth |
+| 3D render scale *(later)* | 50-200 % | ringmaster_ren.ini | 100 % |
+| Detail level | Low / Medium / High (the game's Global Detail) | autoexec `c_GlobalDetail` | High (2) |
+| Particles, special effects, weapon effects, head bob, screen flashes | on / off each | autoexec `c_Detail...` | on |
+| Water ripples | on / off | autoexec `c_DetailPolyGrids` | on (note: water not drawn yet) |
+| Fog, mirrors, chrome, lens flares, dynamic lights, blob shadows, sprite lighting, sky parallax | on / off each ("as the original" when on) | ringmaster_ren.ini `[Display]` | on |
+| Blood | on / off | autoexec `c_AllowBlood` | on |
+| Gibs | off / low / high | autoexec `GibDetail` | 5 |
+
+### Tab: Sound
+
+| Control | Stored as | Default |
+|---|---|---|
+| Sound on / off, volume | autoexec `c_DisableSound`, `c_SoundVolume` | on, 80 |
+| Music on / off, volume | autoexec `c_DisableMusic`, `c_MusicVol` | on, 50 |
+| Movies on / off | autoexec `c_DisableMovies` | on |
+| Speech, subtitles | autoexec `c_SpeechEnabled`, `c_Subtitles` | on, on |
+| 3D sound | autoexec `3DSoundProvider` / `3DSoundProviderName` | None (until tested) |
+
+### Tab: Controls
+
+| Control | Stored as | Default |
+|---|---|---|
+| Mouse sensitivity | autoexec `c_MouseSensitivity` | 2.5 |
+| Invert mouse | autoexec `c_MouseInvert` | off |
+| Mouse look | autoexec `c_MouseLook` | on |
+| Always walk | autoexec `c_AlwaysWalk` | off |
+| Key bindings | not in the launcher: a note points to the game's own Controls menu | |
+| Controller *(later)* | controller support is still to do | |
+
+### Tab: Game
+
+| Control | Stored as | Default |
+|---|---|---|
+| Crosshair | autoexec `c_Crosshair` | on |
+| Auto-switch weapons, auto-aim | autoexec `c_AutoSwitch`, `c_AutoAim` | on, off |
+| HUD elements | autoexec `c_Hud...` | all on |
+| HUD scale *(later)* | ringmaster_ren.ini | follows the HUD work |
+| Hint box time | autoexec `c_HintBoxTime` | 3 s |
+
+(Skill is chosen in-game per new game, so it isn't here.)
+
+### Tab: Check
+
+The safety page.
+
+- **Changed from Ringmaster's defaults**: every setting whose value differs (any file),
+  with its file, current value and default, and a "reset" button per line.
+- **Problems**, each with a "Fix" button:
+  - required values wrong (`CanvasParticles`, `RenderDLL`, proxy Mode / mouse settings);
+  - dead renderer switches not at their defaults (`c_Enable...`, `MaxTextureSize`);
+  - default.cfg different from the shipped file (offer to restore it, keeping a backup);
+  - Ringmaster files missing or out of date (d3d.ren, dinput.dll, their versions).
+- **Reset everything to Ringmaster defaults** (keeps key bindings, profile and save name).
+- **Open the game folder** and **Open the backups folder**.
+
+### Tab: Testing (hidden unless switched on with `-testing` or a tick box on Check)
+
+The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), and the
+`[Debug]` renderer settings, each with its plain description from the ini files.
+
+## 3. Files
+
+- **Reads** autoexec.cfg, ringmaster_ren.ini and dinput_proxy.ini each time the window opens, so
+  changes made in the game's own Options menus show up.
+- **Writes** only the lines it changes. Unknown lines and key bindings are kept as they are, in
+  their order.
+- **Backups**: before the first change in a session, copies each file it will change into
+  `Ringmaster backups\<date time>\` in the game folder; the last 20 sessions are kept.
+- The game rewrites autoexec.cfg when it exits, so the launcher writes before starting the game,
+  and the game keeps those values.
+- Its own settings (direct start, Testing tab, last tab) go in `ringmaster.ini`.
+
+## 4. Not in this version
+
+- Key binding editor (the game's own menu works).
+- Multiplayer settings.
+- Translations.
+
+## 5. Questions for review
+
+1. Tabs and contents: anything to add, remove or move?
+2. Should Fog and the other "as the original" effects be on the Graphics tab, or tucked away
+   under an "Original effects" group, since most players will never change them?
+3. Default frame-rate cap: off (VSync limits it), or a fixed cap if the engine's high-frame-rate
+   bugs (gates, drowning) are confirmed?
+4. Should the launcher also offer to make a desktop shortcut and a Steam (non-Steam game) entry
+   with `-play`?

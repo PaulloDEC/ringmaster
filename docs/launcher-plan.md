@@ -49,3 +49,7 @@ Resource order: the main archive, the loose files in the game folder, then the 1
 (each later one overrides). No `++screenwidth` etc.: display settings come from autoexec.cfg.
 Paths must not end in a backslash inside quotes (Windows command-line parsing would swallow the
 quote). Test: `start_ringmaster.bat` (same command line, no psycho.exe).
+
+Result: start_ringmaster.bat starts the game and it plays normally (Paul, 18 Dec). Windows showed
+its "downloaded file" security warning first: unblocking clears it; Ringmaster.exe will need code
+signing to avoid SmartScreen warnings for other players. Step 2 draft: docs/launcher-spec.md.
