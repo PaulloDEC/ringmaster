@@ -177,7 +177,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | Setting | Status |
 |---|---|
 | `Mode=2` | **Required** (fixes the startup crash) |
-| `MouseRaw=1`, `MouseCoalesce=2`, `PreciseTimer=1` | **Required** for smooth mouse turning (with `InputRate 1`) |
+| `MouseRaw=1`, `MouseCoalesce=2`, `PreciseTimer=1` | **Required** for smooth mouse turning |
 | `Log`, `DrainLogLines` | testing |
 | `[Screen]` Fix32BitScreen, Force16BitLayout | **Dead** with Ringmaster's renderer: the screen fix only installs into the original d3d.ren (it checks the file's timestamp and size) |
 
