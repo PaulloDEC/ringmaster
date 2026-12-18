@@ -10,7 +10,7 @@ CFLAGS  := -O2 -Wall -Wextra -std=gnu11
 LDFLAGS := -shared -static-libgcc -s
 LIBS    := -lopengl32 -lgdi32 -luser32
 
-SRC := ren_main.c blit16.c fakedd.c world3d.c
+SRC := ren_main.c blit16.c fakedd.c world3d.c perfmon.c
 OUT := build
 
 all: $(OUT)/d3d.ren

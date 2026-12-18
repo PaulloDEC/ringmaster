@@ -23,6 +23,7 @@
 #include "blit16.h"
 #include "fakedd.h"
 #include "world3d.h"
+#include "perfmon.h"
 
 #define KEY565 0xF81F   /* the engine's transparent colour; where the 2D screen is this, the 3D view shows */
 
@@ -33,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 38 (sword trail texture)"
+#define REN_VERSION "Ringmaster renderer test 39 (frame monitor)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -304,6 +305,7 @@ static double now_ms(void)
     return (double)t.QuadPart * 1000.0 / (double)g_qpf.QuadPart;
 }
 static struct { double start, last, t3d, t2d, tswap, worst; int frames; } g_perf;
+static double g_f3d;            /* this frame's 3D time, for the frame monitor */
 static void perf_frame_done(void)
 {
     double t = now_ms();
@@ -313,8 +315,10 @@ static void perf_frame_done(void)
     g_perf.frames++;
     if (t - g_perf.start >= 5000.0) {
         int n = g_perf.frames;
-        logf_("perf: %.1f fps, frame %.2f ms (worst %.1f): 3D %.2f ms, 2D convert+upload %.2f ms, swap %.2f ms",
-              n * 1000.0 / (t - g_perf.start), (t - g_perf.start) / n, g_perf.worst,
+        PmStats ps; pm_stats(t, 5000.0, &ps);
+        unsigned hit = ps.frames ? pm_hitches(t, 5000.0, ps.median) : 0;
+        logf_("perf: %.1f fps, frame %.2f ms (worst %.1f, 1%% low %.1f fps, jitter %.2f ms, %u hitches): 3D %.2f ms, 2D convert+upload %.2f ms, swap %.2f ms",
+              n * 1000.0 / (t - g_perf.start), (t - g_perf.start) / n, g_perf.worst, ps.low1, ps.jitter, hit,
               g_perf.t3d / n, g_perf.t2d / n, g_perf.tswap / n);
         memset(&g_perf, 0, sizeof g_perf);
         g_perf.last = t;
@@ -499,10 +503,13 @@ static void present(void)
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
+    pm_draw(now_ms(), ww, wh, (ww - vw) / 2 + vw);     /* after the screenshot: never in it */
     double t1 = now_ms();
     SwapBuffers(g_hdc);
     double t2 = now_ms();
     g_perf.t2d += t1 - t0; g_perf.tswap += t2 - t1;
+    pm_frame(t2, g_f3d, t1 - t0, t2 - t1);
+    g_f3d = 0;
     perf_frame_done();
 
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
@@ -554,6 +561,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_fog_setting = (int)GetPrivateProfileIntA("Display", "Fog", 1, ini);
         g_sprite_blend = (int)GetPrivateProfileIntA("Display", "SpriteBlend", 0, ini);
         g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
+        g_pm_on = (int)GetPrivateProfileIntA("Display", "FrameMonitor", 0, ini);
+        g_pm_key = (int)GetPrivateProfileIntA("Display", "FrameMonitorKey", VK_F10, ini);
         extern int g_sky_parallax, g_sky_sharp, g_flares_on;
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
@@ -646,7 +655,8 @@ static int __cdecl r_RenderScene(void *desc)
         fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
-        g_perf.t3d += now_ms() - t0;
+        double d3 = now_ms() - t0;
+        g_perf.t3d += d3; g_f3d += d3;
     }
     if (g_snapshotOn && (GetAsyncKeyState(VK_F11) & 1)) {
         hexdump("SceneDesc at snapshot", desc, 0x120);

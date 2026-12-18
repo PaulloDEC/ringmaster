@@ -195,3 +195,18 @@ code, off by default (`Fix32BitScreen=0`), with the diagnostics.
   effectively updated at ~64 Hz.
 - Proxy v12 points client.exe's GetTickCount import at a 1 ms clock built on
   QueryPerformanceCounter (`[Proxy] PreciseTimer=1`). The mouse timestamps use the same clock.
+
+## Frame monitor (renderer test 39, 18 Dec 2026)
+
+F10 (ini `FrameMonitor` / `FrameMonitorKey`) shows a panel in the top-right corner, refreshed
+4 times a second, with a graph of the last 240 frame times (0-50 ms; white line = typical frame,
+red line = twice that). A frame is the time between successive SwapBuffers returns.
+- FPS / FRAME: over the last 2 s. 1% LOW: the frame rate of the slowest 1% of frames. WORST: the
+  longest frame in the last 2 s.
+- JITTER: average change in frame time from one frame to the next (pacing; steady = near 0).
+- HITCHES: frames in the last 10 s over twice the typical (median) frame and at least 4 ms over it.
+- BUSY: frame time minus WAIT, i.e. the frame rate the work alone would allow (headroom with vsync).
+- GAME: time outside the renderer's 3D and present (game logic, the game's 2D drawing through our
+  blitter, and the MaxFPS limiter's sleep). 3D: RenderScene. 2D: converting / uploading the 2D
+  layer and compositing (includes the monitor). WAIT: inside SwapBuffers (vsync and GPU).
+The 5-second perf line in the log now also has the 1% low, jitter and hitch count.
