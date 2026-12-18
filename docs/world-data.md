@@ -355,3 +355,21 @@ SpriteRaw at +0xb4, UVs around -1..0. Line systems are drawn in two lists (0x100
   points at a SharedTexture* (the segment's +0xb8 equals SpriteRaw +0x20 frame 0). The sword trail
   (4 line systems, flags 0x43) has flag 0x2 and segments with no texture of their own; test 37
   reused the previously bound texture for it (test 38 fixes).
+
+## Canvas particles: fire, frost, blood (fire-dog snapshot, 18 Dec, test 43)
+
+Canvas objects (type 10, draw fn cshell 0x2006f590 -> data vtable[7] 0x2006e520) hold a particle
+list: [[data+8]+0xc] first, next = [p+0x64] - 0x58. Particle: +0x10 position, +0x1c rotation
+(quaternion), +0x28.. colour, +0x30 scale, +0x48 alpha?, +0x4c flags. Particle flag 0x8 -> drawn
+in world space with its own rotation (0x2006f620); otherwise camera-facing (0x2006e5e0, DrawPoly
+in camera space). Fireballs: canvas flags 0x211, particles 0x11. Ice-gun frost: canvas 0x2d1,
+particles 0xd1. Both camera-facing.
+- Camera-facing cards: position through ctx matrix 3 (world -> camera); the card's axes are the
+  ctx up (+0x1c) and right (+0x28) vectors, spun about forward (+0x34), then through the 3x3 of
+  ctx matrix 1. So matrix 1 must be world -> camera too. Tests 28-42 gave camera -> world there,
+  turning each card by the camera's rotation (cards looked flat and fixed in the world).
+- Particle flags pick the blend: 0x10 -> dest factor ONE (added glow), else inverse src alpha;
+  source always src alpha; 0x80 -> no depth test. The game never touches state 0 (blending on):
+  canvases without byte +0x134 bit 0x10 start with blending ON and depth writes OFF (0x10025b50);
+  with it, blending off and depth writes on (0x10025a80). Object flag 0x80 turns fog off while
+  the canvas draws. Test 43 applies all of this; glow cards use the texture as is (no black key).

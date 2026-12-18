@@ -336,6 +336,12 @@ static void lt_view_params(float r[3][3], const float *pos, float tx, float ty, 
     }
     v[15] = iv[15] = 1;
     memcpy(g_lt_mat[3], v, sizeof g_lt_mat[3]);
+    /* Matrix 1 must also map world to camera: the game's camera-facing particle cards
+       (cshell 0x2006ea26) turn the camera's world up / right axes (+0x1c / +0x28 below) through
+       its 3x3 part to get the card's on-screen axes. Test 28-41 put camera->world here, which
+       turned every card by the camera's own rotation instead of facing it. */
+    memcpy(g_lt_mat[1], v, sizeof g_lt_mat[1]);
+    (void)iv;
     p[0] = 1.0f / tx; p[5] = 1.0f / ty;
     p[10] = f / (f - n); p[11] = -n * f / (f - n); p[14] = 1;
     memcpy(g_lt_mat[5], p, sizeof g_lt_mat[5]);
@@ -1078,8 +1084,16 @@ static GLenum d3dblend(uint32_t v)
     default: return GL_ONE;
     }
 }
+static GLuint g_ci_plain, g_ci_keyed, g_ci_bound;   /* current canvas texture: as is / black-keyed */
 static void ci_apply(void)
 {
+    /* Added glow (dest factor ONE) uses the texture as is, so black adds nothing and bright
+       parts stay at full strength; normal transparency uses the black-keyed copy for textures
+       without an alpha channel (blood). */
+    if (g_ci_plain) {
+        GLuint want = (g_ci.state[0] && g_ci.state[4] == 2) ? g_ci_plain : g_ci_keyed;
+        if (want != g_ci_bound) { glBindTexture(GL_TEXTURE_2D, want); g_ci_bound = want; }
+    }
     /* With blending off, the original still drops transparent texels (alpha testing is on
        for its whole scene), which is what cuts blood cards down to the splat itself. */
     /* The blood code leaves blending off, but its splats have soft edges in the original;
@@ -1135,8 +1149,10 @@ static void ci_bind_shared(void *shared)
         t = *(Tex **)((uint8_t *)shared + 0x10);
         if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
     }
-    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex_keyed(shared, t)); g_ci_tw = t->w; g_ci_th = t->h; }
-    else glDisable(GL_TEXTURE_2D);
+    if (t) {
+        g_ci_plain = t->id; g_ci_keyed = tex_keyed(shared, t); g_ci_bound = 0;
+        glEnable(GL_TEXTURE_2D); g_ci_tw = t->w; g_ci_th = t->h;
+    } else { g_ci_plain = g_ci_keyed = 0; glDisable(GL_TEXTURE_2D); }
 }
 static int __attribute__((thiscall)) ci_settex(CanvasIface *s, intptr_t x)
 {
@@ -1176,12 +1192,24 @@ static unsigned draw_canvas(const uint8_t *o)
         for (int i = 0; i < 7; i++) ((float **)c)[i] = g_lt_mat[i];
         memcpy(c + 0x1c, g_lt_vec, sizeof g_lt_vec);
     }
-    g_ci.state[0] = 0; g_ci.state[1] = 1; g_ci.state[2] = 1; g_ci.state[3] = 5; g_ci.state[4] = 6;
+    /* Starting state, as the original (d3d.ren 0x100267f0 / 0x10026980): canvases are listed
+       by byte +0x134 bit 0x10. Without it (blood, fire, frost) the list starts with blending ON,
+       depth test on, depth writes off, src alpha / inverse src alpha (0x10025b50); the game then
+       only changes the blend factors (dest ONE = added glow for fire and frost). With it: blending
+       off, depth writes on (0x10025a80). */
+    if (o[0x134] & 0x10) { g_ci.state[0] = 0; g_ci.state[2] = 1; }
+    else { g_ci.state[0] = 1; g_ci.state[2] = 0; }
+    g_ci.state[1] = 1; g_ci.state[3] = 5; g_ci.state[4] = 6;
+    /* object flag 0x80: no fog while it draws (0x10026781) */
+    GLboolean fog = glIsEnabled(GL_FOG);
+    if ((*(const uint32_t *)(o + 40) & 0x80) && fog) glDisable(GL_FOG);
     g_canvas_obj = o;
+    g_ci_plain = g_ci_keyed = g_ci_bound = 0;
     g_ci_step = "calling game";
     fn(&g_ci, o, *(void *const *)(o + 0x168));
     g_ci_step = "back from game";
     g_canvas_obj = NULL;
+    if (fog) glEnable(GL_FOG);
     glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glColor4f(1, 1, 1, 1);
     return 1;

@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 42 (full package)"
+#define REN_VERSION "Ringmaster renderer test 43 (camera-facing particles, glow blending)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
