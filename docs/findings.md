@@ -429,3 +429,7 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
 - Hor+ rebuilt the vertical angle from the horizontal one alone, dropping any separate change
   the game makes to it. Test 65 carries over changes of the game's vertical/horizontal ratio
   relative to the ratio that has held for 60 frames.
+- Test 65 feedback: water still showed through walls and floors from a distance. Cause: the
+  close (weapon) pass clears depth and reruns phases 2 and 3; see-through world models now
+  belong to phase 3, so the water was drawn again over the cleared depth. Test 66 keeps world
+  models out of the close pass.

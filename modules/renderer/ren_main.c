@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 65 (water fixes; underwater tint and wave)"
+#define REN_VERSION "Ringmaster renderer test 66 (water kept out of the weapon pass)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

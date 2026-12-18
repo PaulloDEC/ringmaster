@@ -2265,6 +2265,9 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                    pass, blended by the object's alpha; only the client's copy (flag 0x200000):
                    the server's copy shares the geometry and is black and opaque */
                 if (wm_trans && !(of & 0x200000)) continue;
+                /* world models are never part of the close pass (it redraws the see-through phase
+                   over a cleared depth buffer for the weapon: the water showed through walls) */
+                if (is_wm && g_close_pass) continue;
                 if (g_wm_phase == 1 && !(is_wm && !wm_trans)) continue;
                 if (g_wm_phase == 2 && is_wm) continue;
                 if (g_wm_phase == 3 && is_wm && !wm_trans) continue;
