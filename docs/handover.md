@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 71 (19 Dec; untested). Tests 69 (water) and 70 (skybox, intermission backdrop) confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 72 (19 Dec; untested). Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -65,10 +65,13 @@ Open:
 - Intermission: still very slightly cropped at head and feet; projection now identical to the
   original's, so it's the game's framing at 16:9 (compare with vanilla before changing anything).
 
+- Test 72: model lighting for flag-0x200 models as the original (gold frame), model back-face
+  culling (crystal ball), flag-0x8 dynamic lights corrected, [Display] PortraitZoomOut (intermission).
+- Tracers: the 19 Dec snapshot's are ribbons drawn as the original; waiting on a screenshot.
+
 ## Next session
-1. Paul's verdict on test 71 (character select heads, projectile tracers).
-2. Fortune teller frame / crystal ball (snapshot needed), detaching body parts, object-list
-   lighting (todo 10), chrome fallback.
+1. Paul's verdict on test 72 (gold frame, crystal ball, intermission framing, any culling oddities).
+2. Detaching body parts, object-list lighting (todo 10), chrome fallback, tracers once seen.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

@@ -153,3 +153,12 @@
 0x1016724c	g_SkyBoxTextures	l
 0x10166fac	g_SkyBoxOn	l
 0x10166948	g_SkyBoxTris	l
+0x10006710	DrawModelTris	f
+0x10001180	ModelTris_Alt_Unclipped	f
+0x10001d80	ModelTris_Alt_Clipped	f
+0x100042f0	ModelTris_Alt_Close	f
+0x100069b0	ModelTris_Close	f
+0x10007a90	ModelTris_Clipped	f
+0x10008b40	ModelTris_Unclipped	f
+0x10014fb0	ModelLight_NodeDirections	f
+0x10013e60	ModelLight_Vertices	f

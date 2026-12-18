@@ -78,11 +78,14 @@ with alpha (ARGB4444)**, R5G5B5 with alpha (1555), R3G3B2 with alpha (8332). A f
 its R/G/B bit counts, DDPF_ALPHAPIXELS set and DDPF_LUMINANCE (0x20000) clear. So on any device that
 offers 4444, alpha masks keep all 4 bits. `cv_Texture4444` is not read on this path.
 
-## Legacy TEXTUREMAPBLEND in the world draw
+## Legacy TEXTUREMAPBLEND in the model draw
 
-The world polygon drawers (0x10001180, 0x10001d80, 0x100042f0, 0x100069b0, 0x10007a90,
-0x10008b40) switch TEXTUREMAPBLEND to 1 (DECAL) with blending on for a blended pass, then back to
-**4 (MODULATEALPHA)** with blending off. They do this whatever `UseDX6Commands` is. The DirectX
+(Corrected 19 Dec: these are the **model** triangle drawers, dispatched by `DrawModelTris`
+0x10006710 from the model draw, not world drawers.) 0x10001180, 0x10001d80, 0x100042f0,
+0x100069b0, 0x10007a90, 0x10008b40 switch TEXTUREMAPBLEND to 1 (DECAL) with blending on for a
+blended pass, then back to **4 (MODULATEALPHA)** with blending off, whatever `UseDX6Commands` is.
+They also cull back faces: the clipped ones by a screen-winding test per triangle (reversed while
+mirroring, 0x10166554), the unclipped one (0x10008b40) with CULLMODE CCW around its draw. The DirectX
 reference gives MODULATEALPHA as colour = diffuse x texture, alpha = diffuse alpha x texture alpha;
 DECAL as colour = texture, alpha = texture alpha. MODULATEALPHA is the same combine as
 `SetStage0Modulate`'s stage states, so after any world draw stage 0 is "texture x diffuse" for colour
@@ -246,6 +249,30 @@ Ringmaster renderer test 70: skybox (both modes), no Hor+ for views that don't s
 width (the intermission portrait at (32, 36)-(624, 624)), and object-list scenes get the 2D drawn
 under their rectangle as their background (except the full-screen first-person weapon list).
 
+## Model lighting, checked against the code (19 Dec, fortune teller snapshots)
+
+`DrawModel` 0x1000fae0:
+- Ambient A = object colour (+0x38..+0x3a; 0 when TintModels and flag 0x4 and alpha 255) + model add
+  (SceneDesc +0x1c).
+- **Without flag 0x200**: A = (A + dynamic lights at the model) x light scale, clamped; model hook;
+  directional D = (light grid at the model, or 0 without a world) + model directional add, x light
+  scale, capped at 255 - A; cloud shadow.
+- **With flag 0x200**: A = A x light scale, clamped; model hook; **D = (255 - A) x light scale**: no
+  light grid, no dynamic lights. (findings.md had D from the light grid for every model.)
+- Then flag 0x8 clear: 16 bands A + D x k/16 by the normal against a fixed direction from above.
+  Flag 0x8 set: `ModelLight_Flag8` 0x10014d90: lights = the grid colour 128 units from the model
+  towards the camera (radius 512, r^2 262144) plus up to 3 dynamic lights within reach (radius **2 x**
+  the light's, colour = its colour bytes / 255); `ModelLight_NodeDirections` 0x10014fb0 turns each
+  light into one direction per model node (node origin to light); per vertex (0x10013f16..
+  0x10014127): sum of colour x (1 - d^2 / r^2) x max(0, n . L_node), d from the vertex, n = normal
+  bytes / 127, clamped to 1, x 255; alpha = object alpha. No ambient.
+
+Ringmaster test 72: flag-0x200 models use D = (255 - A) x light scale (the gold portal frame and
+the rest of the fortune teller's set), flag-0x8 dynamic lights as above, and back faces are culled
+on all models (outside mirrors; `[Display] ModelCulling`). In the model files cross(v1 - v0, v2 - v0)
+points outwards (checked on RAVENBALL, EXIT_A/B, CANDLE, RAVENHEAD, PABLO). The crystal ball
+(RAVENBALL: flags 0x62a9, alpha 238) is see-through, so without culling its far side showed through.
+
 ## Line-system segments drawn as lines
 
 `DrawLineSystemObject` (0x100279b0): a segment whose flag bit 0 is clear is a **line**, not a ribbon:
@@ -254,6 +281,12 @@ under their rectangle as their background (except the full-screen first-person w
 no texture is bound for it. Direct3D lines are one pixel wide. Ringmaster skipped these segments
 until test 71 (findings had bit 0 as "draw"); test 71 draws them, widened by view height / 480
 unless `[Display] LineScale=0`.
+
+The 19 Dec tracer snapshot (shooting, R1M1) holds no line segments: its tracers are ribbons (one
+segment each, flags 3, about 930 units long, 0.6 to 6.7 units wide, vertex alpha 0.04 to 0.84,
+additive), drawn by Ringmaster with the original's geometry, blending and no alpha test. Seen from
+that camera they are 47 to 543 px wide at the near end and 1 to 10 px at the far end at 2160 lines,
+the same proportions as the original at any resolution.
 
 ## Other open items this settles or touches
 

@@ -477,3 +477,8 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   (0x100279b0), set means the ribbon fan. 0x1002b6a0 is the model object handler (solid /
   see-through lists by object alpha), not a close-object sorter. Render table +0xf4 / +0xf8 are
   SetSkyBox / EnableSkyBox (renderer-interface.md corrected).
+- Model lighting correction (19 Dec): with object flag 0x200 the original uses **no** light grid:
+  D = (255 - A) x light scale (0x1000fae0). The "Model lighting in the original" section above has
+  D from the light grid for all models; that holds only without 0x200. Flag-0x8 models' dynamic
+  lights use radius 2r and colour byte / 255. The original culls model back faces. Details:
+  render-state-map.md, "Model lighting, checked against the code".

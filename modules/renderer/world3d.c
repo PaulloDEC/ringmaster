@@ -369,6 +369,7 @@ static void lt_view_params(float r[3][3], const float *pos, float tx, float ty, 
    0x100198c0 passes fov x / fov y straight to the projection, 0x10016b60): Hor+ squeezed its
    vertical view to 3/4 of the horizontal, which cut off the player's head. */
 static int g_cam_fullwidth = 1;
+int g_portrait_zoom = 110;      /* [Display] PortraitZoomOut, percent */
 static void cam_note_rect(const uint8_t *desc)
 {
     const int *vr = (const int *)(desc + 0xa8);
@@ -403,6 +404,13 @@ static void set_camera(const uint8_t *desc, float aspect)
     if (!(farz > 10.0f && farz < 1e7f)) farz = 10000.0f;
     float nearz = 2.0f;
     float tx = tanf(fovx * 0.5f), ty = tanf(fovy * 0.5f);
+    if (!g_cam_fullwidth && g_portrait_zoom > 100 && g_portrait_zoom <= 200) {
+        /* [Display] PortraitZoomOut (percent): a view in part of the screen (the intermission's
+           player portrait) is widened by this much in both directions. The game's own angles
+           crop the player's head and feet at 16:9; 100 = exactly the game's framing. A Ringmaster
+           adjustment, not original behaviour. */
+        tx *= g_portrait_zoom / 100.0f; ty *= g_portrait_zoom / 100.0f;
+    }
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glFrustum(-nearz * tx, nearz * tx, -nearz * ty, nearz * ty, nearz, farz);
@@ -1135,6 +1143,8 @@ static float lightmap_level(const uint8_t *poly)
 #define MDL_MAXNODES 128
 #define MDL_MAXVERTS 8192
 
+static int g_in_mirror;        /* defined with the mirrors below */
+int g_model_cull = 1;    /* [Display] ModelCulling: skip back faces, as the original */
 static int draw_model(const uint8_t *o, unsigned *tris, int flip)
 {
     static float pos[MDL_MAXVERTS][3];
@@ -1360,7 +1370,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
        light grid's colour 128 units from the model towards the camera (radius 512), then up to 3
        dynamic lights (not flagged 0x20) whose radius reaches the model. */
     static uint8_t vcol[MDL_MAXVERTS][4];
-    if (have_grid && !(ofl & 0x8)) {
+    if ((have_grid || (ofl & 0x200)) && !(ofl & 0x8)) {
         /* Most models, as the original (d3d.ren 0x1000fae0 / 0x1000f0a0; docs/findings.md):
            ambient A = (object colour + model add + dynamic lights at the model, unless flag
            0x200) x light scale, clamped 0..255; directional D = (light grid at the model + model
@@ -1374,16 +1384,29 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         if (!(ofl & 0x200) && g_ndl) dlights_at(opp, dl, 40);
         for (int k = 0; k < 3; k++) {
             float sc = ls ? ls[k] : 1.0f;
-            float a = ((float)o[56 + k] + (madd ? madd[k] : 0) + dl[k] * 255.0f) * sc;
+            float a = ((float)o[56 + k] + (madd ? madd[k] : 0) + (ofl & 0x200 ? 0.0f : dl[k] * 255.0f)) * sc;
             A[k] = a < 0 ? 0 : a > 255 ? 255 : a;
-            float d = (grid[k] * 255.0f + (dadd ? dadd[k] : 0)) * sc;
+            float d;
+            if (ofl & 0x200) {
+                /* Flag 0x200 (the fortune teller's set, candles, the portal frame): the original
+                   (0x1000fae0, else branch) takes no light grid and no dynamic lights at all;
+                   the directional part is the full rest of the range, D = (255 - A) x light
+                   scale, so these models are lit from above whatever the room's light. Test 59
+                   used the light grid for them too, which made the gold frame dark. */
+                d = (255.0f - A[k]) * sc;
+            } else {
+                d = (grid[k] * 255.0f + (dadd ? dadd[k] : 0)) * sc;
+                if (d > 255 - A[k]) d = 255 - A[k];
+            }
             if (d < 0) d = 0;
-            if (d > 255 - A[k]) d = 255 - A[k];
             D[k] = d;
         }
         uint8_t band[16][3];
         for (int b = 0; b < 16; b++)
-            for (int k = 0; k < 3; k++) band[b][k] = (uint8_t)(A[k] + D[k] * (float)b / 16.0f);
+            for (int k = 0; k < 3; k++) {
+                float c = A[k] + D[k] * (float)b / 16.0f;
+                band[b][k] = (uint8_t)(c > 255.0f ? 255.0f : c);
+            }
         static const float Lw[3] = { 0.0f, 0.894427191f, 0.447213595f };
         for (uint32_t v = 0; v < nv; v++) {
             const uint8_t *vp = verts + (size_t)v * 28;
@@ -1443,11 +1466,13 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
                 if (att > 0 && nd > 0) for (int k = 0; k < 3; k++) c[k] += grid[k] * att * nd;
             }
             for (int j = 0; j < ndli; j++) {
+                /* as the original's light list for these models (0x10014a90): radius 2 x the
+                   light's, colour = the light object's colour bytes / 255 */
                 const DLight *L = &g_dl[dli[j]];
                 float d[3] = { wv[0] - L->p[0], wv[1] - L->p[1], wv[2] - L->p[2] };
-                float att = 1.0f - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (L->r * L->r);
+                float att = 1.0f - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (4.0f * L->r * L->r);
                 float nd = nw[0] * dld[j][0] + nw[1] * dld[j][1] + nw[2] * dld[j][2];
-                if (att > 0 && nd > 0) for (int k = 0; k < 3; k++) c[k] += L->c[k] * att * nd;
+                if (att > 0 && nd > 0) for (int k = 0; k < 3; k++) c[k] += (L->c[k] + 1.0f) * 0.5f * att * nd;
             }
             for (int k = 0; k < 3; k++) {
                 float x = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
@@ -1462,12 +1487,48 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     if (ofl2 & 0x20) { eu0 += g_env_anim; ev0 += g_env_anim; }
     static float va[65536 * 3][5];
     static float ea[65536 * 3][2];
+    /* Back faces: the original never draws them. Its clipped model drawers test each triangle's
+       screen winding (d3d.ren 0x10007a90 etc.: "if (0.0 < cross)", reversed in mirrors via
+       0x10166554) and the unclipped one turns on CULLMODE CCW (0x10008b40). In the model files
+       cross(v1 - v0, v2 - v0) points outwards (checked on the fortune teller scene's models, 19 Dec),
+       so a triangle is drawn when that normal faces the camera. Without this, see-through models
+       (no depth writes) showed their far side through the near side: the crystal ball's patchwork.
+       Tested in the object's own space (camera taken through the inverse of W); a mirrored root
+       (flip) reverses the winding. Not inside mirrors (that would need the reflected camera). */
+    int cull = g_model_cull && !g_in_mirror;
+    float camo[3] = { 0, 0, 0 }, wind = 1.0f;
+    if (cull) {
+        const float *M = W.m;
+        float a = M[0], b = M[1], c = M[2], d = M[4], e = M[5], f2 = M[6], g = M[8], h = M[9], i = M[10];
+        float det = a * (e * i - f2 * h) - b * (d * i - f2 * g) + c * (d * h - e * g);
+        if (fabsf(det) < 1e-12f) cull = 0;
+        else {
+            float inv[9] = { (e * i - f2 * h) / det, (c * h - b * i) / det, (b * f2 - c * e) / det,
+                             (f2 * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f2) / det,
+                             (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det };
+            float dc[3] = { g_cam_pos[0] - M[3], g_cam_pos[1] - M[7], g_cam_pos[2] - M[11] };
+            for (int k = 0; k < 3; k++) camo[k] = inv[k * 3] * dc[0] + inv[k * 3 + 1] * dc[1] + inv[k * 3 + 2] * dc[2];
+            if (det < 0) wind = -wind;
+        }
+        const float *rm = root.m;
+        float rdet = rm[0] * (rm[5] * rm[10] - rm[6] * rm[9]) - rm[1] * (rm[4] * rm[10] - rm[6] * rm[8]) +
+                     rm[2] * (rm[4] * rm[9] - rm[5] * rm[8]);
+        if (rdet < 0) wind = -wind;
+    }
     uint32_t nt = 0;
     for (uint32_t f = 0; f < nf && nt < 65536; f++) {
         const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
         if (fi[0] >= nv || fi[1] >= nv || fi[2] >= nv) continue;
         if (any_hidden && (hidden[verts[(size_t)fi[0] * 28 + 23] % nn] || hidden[verts[(size_t)fi[1] * 28 + 23] % nn] ||
                            hidden[verts[(size_t)fi[2] * 28 + 23] % nn])) continue;
+        if (cull) {
+            const float *p0 = pos[fi[0]], *p1 = pos[fi[1]], *p2 = pos[fi[2]];
+            float e1[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
+            float e2[3] = { p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2] };
+            float cr[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+            float vis = cr[0] * (camo[0] - p0[0]) + cr[1] * (camo[1] - p0[1]) + cr[2] * (camo[2] - p0[2]);
+            if (vis * wind <= 0) continue;
+        }
         const float *uv = fuv + f * 6;
         for (int k = 0; k < 3; k++) {
             float *d = va[nt * 3 + k];

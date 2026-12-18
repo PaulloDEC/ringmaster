@@ -197,11 +197,11 @@ Still missing or unconfirmed (need a snapshot where each appears):
 Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, intermission, fortune teller).
 1. (test 70: skybox, confirmed; test 71: see-through heads after the cube) Character select: no backdrop (should be a starry nebula, four coloured sections). Draw mode 2:
    original's path in RenderSceneBody 0x1001c270 (0x1001dc90 / 0x1001e2d0, object handlers, passes).
-2. (test 70: no Hor+ for part-screen views; 2D behind object lists. Backdrop fixed; Paul 19 Dec: still very slightly cut at head and feet. Ringmaster now projects exactly as the original (0x10016b60), so this is the game's framing at 16:9; compare with vanilla, then consider an optional fit) Intermission screen: player model too large (head off the top) and black backdrop instead of
+2. (test 72: [Display] PortraitZoomOut=110. Test 70: no Hor+ for part-screen views; 2D behind object lists. Backdrop fixed; Paul 19 Dec: still very slightly cut at head and feet. Ringmaster now projects exactly as the original (0x10016b60), so this is the game's framing at 16:9; compare with vanilla, then consider an optional fit) Intermission screen: player model too large (head off the top) and black backdrop instead of
    alpha. Draw mode 2 view rect / FOV (SetupSceneView 0x100198c0) and what the original clears.
-3. Fortune teller: gold mirror frame now too dark; crystal ball surface looks wrong. Check model
+3. (test 72: flag-0x200 lighting as the original; model back faces culled) Fortune teller: gold mirror frame now too dark; crystal ball surface looks wrong. Check model
    lighting (DrawModel 0x1000fae0), chrome (0x1002ac50) and see-through model order against the code.
-4. (test 71: line segments drawn, [Display] LineScale) Projectile streaks too thin at high resolution: find the original's primitive/width; add an
+4. (test 71: line segments drawn, [Display] LineScale. 19 Dec snapshot: the tracers are ribbons with the original's geometry; need Paul's screenshot to see what looks thin) Projectile streaks too thin at high resolution: find the original's primitive/width; add an
    option to scale thickness with resolution.
 5. Body parts detaching (player waist, enemy legs mid-animation): items 5/6 above; compare posing
    with 0x10034e90 and client.exe's attachment placement.

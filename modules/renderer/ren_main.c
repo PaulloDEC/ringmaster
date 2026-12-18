@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 71 (object lists: see-through models after solid; line-system lines, LineScale)"
+#define REN_VERSION "Ringmaster renderer test 72 (model back faces culled; flag-0x200 model lighting as the original; PortraitZoomOut)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -813,6 +813,8 @@ static int __cdecl r_Init(RenderInit *in)
         { extern int g_sprite_light; g_sprite_light = (int)GetPrivateProfileIntA("Display", "SpriteLighting", 1, ini); }
         { extern int g_model_grid_light; g_model_grid_light = (int)GetPrivateProfileIntA("Display", "ModelLighting", 1, ini); }
         { extern int g_line_scale; g_line_scale = (int)GetPrivateProfileIntA("Display", "LineScale", 1, ini); }
+        { extern int g_model_cull; g_model_cull = (int)GetPrivateProfileIntA("Display", "ModelCulling", 1, ini); }
+        { extern int g_portrait_zoom; g_portrait_zoom = (int)GetPrivateProfileIntA("Display", "PortraitZoomOut", 110, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
         { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }
