@@ -1441,7 +1441,11 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDisable(GL_TEXTURE_2D); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST);
         glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
+        /* nudged towards the camera so it always wins against the glass already drawn
+           (otherwise the two fight and the reflection flickers in and out) */
+        glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -8.0f);
         mirror_poly_gl(m);
+        glDisable(GL_POLYGON_OFFSET_FILL);
         /* 2: inside it, depth = far */
         glStencilFunc(GL_EQUAL, 1, 0xff); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
         glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE); glDepthRange(1, 1);
@@ -1530,7 +1534,15 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
-            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10) || !(*(const uint32_t *)(o + 40) & 1)) continue;
+            if (!o || (o[118] != 2 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10)) continue;
+            {
+                /* As the original (d3d.ren 0x10036337): in a mirror, objects flagged 0x400 are drawn
+                   even when hidden - the player's own body. The first-person weapon and other
+                   "really close" (0x40) objects stay out of reflections. */
+                uint32_t of = *(const uint32_t *)(o + 40);
+                if (g_in_mirror) { if (!(of & 0x401) || (of & 0x40)) continue; }
+                else if (!(of & 1)) continue;
+            }
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
             if (seen[h] == o) continue;

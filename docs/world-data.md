@@ -400,3 +400,13 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   0x4, rotateable 0x8). Blood canvases need c_AllowBlood == 1 too and the "CanvasParticles"
   console variable == 1, so the setting itself is fine. Test 45 logs "decal sprite" lines when
   any flags-0xd sprite exists, and offsets flat (0x8) sprites towards the camera.
+- Mirror modifiers (client.exe 0x1cc9303): the Mirror effect's arguments set bits in the surface's
+  +0x5a/+0x5b words: OVERLAY 0x1, ROTATE 0x2, ENVMAP 0x4, WARBLE 0x8, RAINBOW 0x10, UPSIDEDOWN 0x20,
+  TRANSLUCENT 0x40, SCROLLX 0x80; +0x5b: SCROLLY 0x1, PULSATE 0x2, PULSATESLOW 0x4, CRAZYSPIN 0x8,
+  FOVWARBLE 0x10. The bathroom mirror has OVERLAY (surface flags 0x80108). The fortune teller's
+  portal (intro, 8-sided, x = -471, surface flags 0x81101, texture 0xace020) is ALSO a Mirror
+  surface (+0x58 = 0x7ffe) with no modifiers, so +0x58 alone doesn't tell them apart; what the
+  original does with it is still to be found (d3d.ren 0x100122a5 reads the modifier word).
+- Objects in mirrors (d3d.ren 0x10036337): while the mirror flag (float 0x10166920) is set, an
+  object is drawn if visible (0x1) OR flagged 0x400 - the player's own body (PABLO parts 0x488,
+  0xac8a). Test 46 does the same and leaves out 0x40 (really close: first-person weapon).
