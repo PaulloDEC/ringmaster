@@ -482,3 +482,10 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   D from the light grid for all models; that holds only without 0x200. Flag-0x8 models' dynamic
   lights use radius 2r and colour byte / 255. The original culls model back faces. Details:
   render-state-map.md, "Model lighting, checked against the code".
+- Field of view (19 Dec): the game always sets fov y = fov x x (height / width) linearly (all 120
+  logged pairs: 0.5625 at 16:9, through cutscene zooms and the underwater wave). Test 65's Hor+
+  "carry the game's vertical change" (tan ratio, re-based after 60 still frames) was a misreading
+  and made cutscene framing pop when a zoom settled; removed in test 73 (Hor+ from fov x alone).
+- Draw order: see-through models before see-through world models (original rows 8 and 13); in one
+  mixed pass the intro's crystal ball covered the see-through pillars (world model at (88, 448, -93),
+  first surface 0x1089). Test 73.

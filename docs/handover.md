@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 72 (19 Dec; untested). Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 73 (19 Dec; untested; 72 feedback: cutscene FOV pops, ball over pillars). Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -68,9 +68,12 @@ Open:
 - Test 72: model lighting for flag-0x200 models as the original (gold frame), model back-face
   culling (crystal ball), flag-0x8 dynamic lights corrected, [Display] PortraitZoomOut (intermission).
 - Tracers: the 19 Dec snapshot's are ribbons drawn as the original; waiting on a screenshot.
+- Test 73: Hor+ from fov x alone (the game's fov y is always fov x x 9/16; the old ratio carry
+  made cutscene zooms pop), see-through models before see-through world models (ball vs pillars).
 
 ## Next session
-1. Paul's verdict on test 72 (gold frame, crystal ball, intermission framing, any culling oddities).
+1. Paul's verdict on test 73 (cutscene framing, ball behind pillars) and test 72 (gold frame, ball
+   surface, intermission framing, any culling holes).
 2. Detaching body parts, object-list lighting (todo 10), chrome fallback, tracers once seen.
 
 ## Files the new session needs (the workspace does not carry over)

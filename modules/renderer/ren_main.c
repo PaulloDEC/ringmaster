@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 72 (model back faces culled; flag-0x200 model lighting as the original; PortraitZoomOut)"
+#define REN_VERSION "Ringmaster renderer test 73 (Hor+ from fov x only: no cutscene pops; see-through world models after see-through models)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

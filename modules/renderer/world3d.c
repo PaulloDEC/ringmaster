@@ -380,20 +380,14 @@ static void set_camera(const uint8_t *desc, float aspect)
 {
     float fovx = *(const float *)(desc + 0xb8), fovy = *(const float *)(desc + 0xbc);
     if (g_horPlus && aspect > 0.1f && g_cam_fullwidth) {
-        /* keep the vertical view a 4:3 screen would have, widen sideways */
+        /* keep the vertical view a 4:3 screen would have, widen sideways. The game always sets
+           fov y = fov x x (screen height / width), linearly (every logged pair, 19 Dec: 0.5625 at
+           16:9, through cutscene zooms and the underwater wave), so fov x carries every change it
+           makes. Tests 65-72 also carried the change in tan(y/2)/tan(x/2), which a zoom shifts
+           (11% for the intro's 90 -> 59 degree zoom), and re-based it after 60 still frames:
+           the cutscene framing popped when a zoom settled. */
+        (void)fovy;
         float ty43 = tanf(fovx * 0.5f) * 0.75f;
-        /* The game varies the two angles itself for effects (underwater: a slow wave, 18 Dec).
-           Carry any change of its vertical/horizontal ratio over: the resting ratio is the one
-           that has held for 60 frames running. */
-        {
-            static float k0, klast; static int same;
-            float k = tanf(fovy * 0.5f) / tanf(fovx * 0.5f);
-            if (k > 0.01f && k < 100.0f) {
-                if (fabsf(k - klast) < 1e-5f) { if (++same >= 60 || k0 == 0) k0 = k; } else same = 0;
-                klast = k;
-                if (k0 > 0) ty43 *= k / k0;
-            }
-        }
         float txw = tanf(fovx * 0.5f) * 0.75f * aspect;
         fovy = 2.0f * atanf(ty43);
         fovx = 2.0f * atanf(txw);
@@ -2400,7 +2394,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 if (is_wm && g_close_pass) continue;
                 if (g_wm_phase == 1 && !(is_wm && !wm_trans)) continue;
                 if (g_wm_phase == 2 && is_wm) continue;
-                if (g_wm_phase == 3 && is_wm && !wm_trans) continue;
+                /* 3 = see-through models (and the effects collected for later), 4 = see-through
+                   world models after them, as the original: Pass_TranslucentModels (row 8 of
+                   render-state-map.md) comes before DrawTranslucentWorldModels (row 13). Mixed in
+                   one pass, the crystal ball could be drawn after the pillars and cover them. */
+                if (g_wm_phase == 3 && is_wm) continue;
+                if (g_wm_phase == 4 && !(is_wm && wm_trans)) continue;
                 {   /* 2 = solid models, 3 = see-through models (colour alpha < 255) and effects */
                     int solid_model = o[118] == 1 && o[59] == 255;
                     if (!is_wm && g_wm_phase == 2 && !solid_model) continue;
@@ -2884,6 +2883,8 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     draw_mirrors(world, bsp);
     g_wm_phase = 3;
+    nobj += draw_world_models(world, bsp, &drawn, &lit);
+    g_wm_phase = 4;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 0;
     fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */
