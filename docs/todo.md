@@ -64,3 +64,17 @@ Fixes to existing features, to look at before new ones.
 13. **Blood fine-tuning (low priority).** Tests 31/32 colour-key black and blend canvases by
     eye; the result looks close. If it ever looks off, trace the original's alpha-test /
     colour-key / blend state for the canvas pass instead.
+14. **Performance pass (next task, 18 Dec).** Test 42 at 3440x1440, vsync on (99.98 Hz): frame rate
+    wanders with no input, e.g. 70 to high 80s facing a wall in a corner, low 60s to high 90s in
+    the enclosed opening area with no actors. At this refresh rate a frame that misses the 10 ms
+    deadline waits for the next refresh, so average fps drops in steps; the question is which part
+    (GAME / 3D / 2D / WAIT on the frame monitor) grows. Candidates on our side, to measure first:
+    - draw_world_models walks every BSP node's object list each frame (all objects, visible or not);
+    - ok_ptr region cache flushed every 256 frames (periodic spike?);
+    - sky: immediate-mode drawing, a depth clear per sky piece, facing test per polygon;
+    - models, sprites, ribbons and canvases all in immediate mode (glBegin/glEnd);
+    - 2D layer: row comparison of the whole 16-bit screen every frame, plus partial uploads;
+    - no view-frustum or PVS culling of the level or objects;
+    - GPU sync stalls (glGetFloatv, glIsEnabled) in the frame.
+    Data to gather: monitor screenshots during a drop, a Scroll Lock trace with the log, the same
+    spot with VSync=0, and a per-stage timer breakdown inside the renderer (to add).
