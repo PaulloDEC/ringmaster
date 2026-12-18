@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 48 (decal diagnostics)"
+#define REN_VERSION "Ringmaster renderer test 49 (portal fixes, decal diagnostics)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

@@ -38,6 +38,7 @@ static PFN_BufferData glBufferData_;
 static int g_horPlus;
 static uint8_t *g_rs;          /* engine RenderStruct */
 static int g_invertRot;
+int g_mirrors_on = 1;                 /* [Display] Mirrors */
 
 typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
 typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
@@ -446,6 +447,7 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
         uint8_t *surf = *(uint8_t **)(p + 0x14);
         uint32_t sflags = surf ? *(uint32_t *)(surf + 0x4c) : 0;
         if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
+        if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
         unsigned nv = *(uint16_t *)(p + 0x44);
         if (nv < 3 || nv > 256) continue;
         const LmSlot *ls = use_lm ? &bl->slots[i] : NULL;
@@ -607,6 +609,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         uint8_t *surf = *(uint8_t **)(p + 0x14);
         uint32_t sflags = surf ? *(uint32_t *)(surf + 0x4c) : 0;
         if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
+        if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
         unsigned nv = *(uint16_t *)(p + 0x44);
         if (nv < 3 || nv > 256) continue;
         if (g_cull_eye) {       /* draw only polygons facing the eye, as the original's sky walk does */
@@ -1383,7 +1386,6 @@ typedef struct { const uint8_t *bsp; int n; uint32_t idx[8]; } MirrorCache;
 static MirrorCache g_mcache[64]; static int g_nmcache;
 typedef struct { const uint8_t *poly; float xf[16]; int has_xf; } Mirror;
 static Mirror g_mirrors[8]; static int g_nmirrors;
-int g_mirrors_on = 1;                 /* [Display] Mirrors */
 
 static void mirror_forget(void) { g_nmcache = 0; }
 
@@ -1479,11 +1481,9 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDisable(GL_TEXTURE_2D); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST);
         glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
-        /* nudged towards the camera so it always wins against the glass already drawn
-           (otherwise the two fight and the reflection flickers in and out) */
-        glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -8.0f);
+        /* the glass itself is left out of the normal pass, so nothing at its depth competes
+           with it here and frame pieces in front of it keep it covered */
         mirror_poly_gl(m);
-        glDisable(GL_POLYGON_OFFSET_FILL);
         /* 2: inside it, depth = far */
         glStencilFunc(GL_EQUAL, 1, 0xff); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
         glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE); glDepthRange(1, 1);
@@ -1864,8 +1864,11 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     }
 
     {   /* engine console variable "Saturate" (the original's lightmap x2 option) */
+        /* read every frame: cutscenes fade fog in and out (the intro's portal sky), and reading
+           it every 64 frames made the sky appear in steps */
         static int tick;
-        if ((tick++ & 63) == 0) {
+        {
+            tick++;
             typedef void *(__cdecl *PFN_GetVar)(const char *);
             typedef float (__cdecl *PFN_VarFloat)(void *);
             PFN_GetVar gv = *(PFN_GetVar *)(g_rs + 0x24);
@@ -1884,8 +1887,10 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             nf.sky_near = CVAR("SkyFogNearZ", 0); nf.sky_far = CVAR("SkyFogFarZ", 2000);
 #undef CVAR
             if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
-            if (nf.on != g_fog.on || nf.nearz != g_fog.nearz || nf.farz != g_fog.farz || nf.sky_on != g_fog.sky_on ||
-                nf.rgb[0] != g_fog.rgb[0] || nf.rgb[1] != g_fog.rgb[1] || nf.rgb[2] != g_fog.rgb[2])
+            static int fog_logged_tick = -1000;
+            if ((nf.on != g_fog.on || nf.nearz != g_fog.nearz || nf.farz != g_fog.farz || nf.sky_on != g_fog.sky_on ||
+                 nf.rgb[0] != g_fog.rgb[0] || nf.rgb[1] != g_fog.rgb[1] || nf.rgb[2] != g_fog.rgb[2]) &&
+                tick - fog_logged_tick >= 64 && (fog_logged_tick = tick, 1))
                 g_log("fog: %s, %.0f-%.0f, colour %.0f %.0f %.0f; sky fog %s, %.0f-%.0f",
                       nf.on ? "on" : "off", nf.nearz, nf.farz, nf.rgb[0] * 255, nf.rgb[1] * 255, nf.rgb[2] * 255,
                       nf.sky_on ? "on" : "off", nf.sky_near, nf.sky_far);

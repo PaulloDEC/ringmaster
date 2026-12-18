@@ -421,3 +421,14 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   on screen (the original keeps them for minutes). Test 48 logs each new splat in full (rotation,
   texture, frames, loop, time +0x14c, control +0x150), how many frames each lasts, and writes one
   automatic snapshot at the first splat when Snapshot=1.
+- Test 48 run: every splat (flags 0xd, rotation (-0.271 -0.653 -0.653 0.271) = flat on the floor,
+  32x32 or 64x64 textures with alpha, 1 frame, control 3) is deleted after exactly one frame,
+  often a whole burst at once. Later F11 snapshots hold none. What deletes them is not found yet:
+  cshell 0x2005fc10 passes 0x20066560 a local handle ([esp+0x68]) and doesn't keep it; the
+  "BloodSplat Ticks" names belong to a profiling-counter list (0x201d7118; engine calls +0x1c8/
+  +0x1cc start/stop a counter), not a splat manager. The automatic snapshot taken at the first
+  splat (snapshot1 of that run) is the next thing to look at.
+- Intro fog (portal): the cutscene fades fog in over ~3.5 s (sky fog 7-68 -> 100-1000, colour
+  dark -> 255 108 255). Ringmaster read the fog variables every 64 frames, so sky layers appeared in
+  steps; test 49 reads them every frame. Test 49 also leaves mirror/portal surfaces out of the
+  normal pass (no polygon offset needed, so frame pieces in front of the glass stay in front).
