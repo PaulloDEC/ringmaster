@@ -59,3 +59,10 @@ Fixes to existing features, to look at before new ones.
 11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
     writes autoexec.cfg and registry settings, and runs
     `CLIENT.EXE -windowtitle "The Nightmare Child" -rez ... ++Renderer ...`.
+12. **Destruction effects.** Breakable objects (metal mesh grille, boxes) vanish when
+    attacked instead of bursting into polygon pieces. The pieces are probably drawn by an
+    object type the renderer doesn't handle yet (particle system, or another canvas path).
+    Needs an F11 snapshot taken while pieces are flying.
+13. **Blood fine-tuning (low priority).** Tests 31/32 colour-key black and blend canvases by
+    eye; the result looks close. If it ever looks off, trace the original's alpha-test /
+    colour-key / blend state for the canvas pass instead.
