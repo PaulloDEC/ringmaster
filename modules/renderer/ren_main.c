@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 41 (mouse rate monitor)"
+#define REN_VERSION "Ringmaster renderer test 42 (full package)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -503,6 +503,16 @@ static void present(void)
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
+    {   /* once: which input proxy is loaded (the monitor's mouse line needs v13 or later) */
+        static int checked;
+        if (!checked) {
+            checked = 1;
+            HMODULE h = GetModuleHandleA("dinput.dll");
+            logf_("input proxy: %s", !h ? "no dinput.dll loaded" :
+                  GetProcAddress(h, "RingmasterMouseCounters") ? "Ringmaster v13 or later" :
+                  "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)");
+        }
+    }
     pm_draw(now_ms(), ww, wh, (ww - vw) / 2 + vw);     /* after the screenshot: never in it */
     double t1 = now_ms();
     SwapBuffers(g_hdc);
