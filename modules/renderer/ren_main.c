@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 61 (switching away: renderer stays loaded)"
+#define REN_VERSION "Ringmaster renderer test 62 (first alt-tab: no topmost toggle)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -268,11 +268,15 @@ static void place_window(void)
     GetMonitorInfoA(mon, &mi);
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     int front = GetForegroundWindow() == g_hwnd;
+    /* [Display] Overscan=1: one pixel taller than the monitor, so the driver never sees an
+       exact full-screen window (an exclusive-fullscreen workaround; off by default). */
+    char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
+    int over = (int)GetPrivateProfileIntA("Display", "Overscan", 0, ini) ? 1 : 0;
     SetWindowPos(g_hwnd, front ? HWND_TOP : NULL, mi.rcMonitor.left, mi.rcMonitor.top,
-                 mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+                 mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top + over,
                  SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE | (front ? 0 : SWP_NOZORDER));
-    logf_("window: borderless %ldx%ld", mi.rcMonitor.right - mi.rcMonitor.left,
-          mi.rcMonitor.bottom - mi.rcMonitor.top);
+    logf_("window: borderless %ldx%ld%s", mi.rcMonitor.right - mi.rcMonitor.left,
+          mi.rcMonitor.bottom - mi.rcMonitor.top, over ? " (+1 pixel overscan)" : "");
 }
 
 /* F12: save what is on screen as ringmaster_shotNNN.bmp next to the exe. */
@@ -522,8 +526,9 @@ static void bring_to_front(void)
     DWORD me = GetCurrentThreadId();
     DWORD other = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
     if (other && other != me) AttachThreadInput(other, me, TRUE);
-    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    /* No HWND_TOPMOST toggle any more (test 62): a topmost window covering the screen looks
+       like a candidate for the driver's exclusive fullscreen, and after the first start the
+       first alt-tab left the last frame on screen with activation messages held back. */
     BringWindowToTop(g_hwnd);
     SetForegroundWindow(g_hwnd);
     SetActiveWindow(g_hwnd);

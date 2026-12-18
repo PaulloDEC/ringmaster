@@ -358,3 +358,16 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
   engine's EnvMap command (client 0x1cbd4c0) stores the failed load (0) at RenderStruct +0x100,
   so the original d3d.ren would draw no chrome there either. Possible fix for later: fall back
   to metal2.dtx when the named texture is missing.
+
+## First alt-tab leaves the picture on screen (18 Dec 2026, renderer test 62)
+
+- Test 61 (no crash): the layer on top of our hook is Windows' OPENGL32.DLL (wide proc
+  5662f450). First alt-tab after start: no activation messages reached us; the watcher posted
+  WM_ACTIVATEAPP(FALSE); the engine shut the renderer down and the window minimised, yet the
+  last frame stayed on screen until Ctrl+Alt+Del. After coming back (Init #2) every later
+  alt-tab produced real WM_NCACTIVATE / WM_ACTIVATE / WM_ACTIVATEAPP and worked normally.
+  Reading: the driver held the first window in exclusive fullscreen (opengl32 keeping the
+  activation messages and the scan-out), and the desktop switch ended it.
+- Only the first start ran bring_to_front, which toggled HWND_TOPMOST on a window covering the
+  monitor. Test 62 drops the toggle (AttachThreadInput + SetForegroundWindow remain) and adds
+  [Display] Overscan=1 (window one pixel taller than the monitor) as a fallback to try.
