@@ -452,14 +452,14 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   Order now: world models, solid models, mirrors/portals (portal depth restored like a mirror's),
   then see-through models and effects.
 
-## "Environment map" is the blob shadow; sprite lighting (18 Dec, test 52)
+## Blob shadow; sprite lighting (18 Dec, test 52)
 
 - SetEnvironmentMap (RenderStruct +0xf0, d3d.ren 0x100209f0) stores a texture at 0x101671fc. Its
   only user is 0x10029f20, called from the model draw (0x1002af8b) when the object has flag 0x2
   (LithTech FLAG_SHADOW): it casts down into the world (0x10011290), samples the light there and
-  draws one textured fan (blob shadow) with alpha blending. KPC's renderer has no shine pass; in
-  the freezer snapshot only the player's own models (PABLO, flags 0xac8a / 0xe208a / 0x10d2c8b)
-  carry 0x2, and the first-person sword (flags 0x80061) doesn't.
+  draws one textured fan (blob shadow) with alpha blending. In the freezer snapshot only the
+  player's own models (PABLO, flags 0xac8a / 0xe208a / 0x10d2c8b) carry 0x2. (Test 52's claim
+  that there is no shine pass was wrong: see "Chrome" below.)
 - Sprite lighting (plain 0x1002ec00, oriented 0x1002f350 and glow 0x1002e110 paths alike): unless
   object flag 0x200, colour = object colour x scene light scale (SceneDesc +0x50, copied to
   0x10166580..) + light grid at the position (0x10010af0) + dynamic lights (0x100164b0), each
@@ -467,3 +467,23 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   layer stride +0x20, max index +0x14/+0x18/+0x1c, 1/cell size +0x30.., origin +0x3c..; sampled
   trilinearly. Freezer level: 10 x 6 x 14 cells of 350 units, mostly 255 255 255, so the blue
   (0, 0, 255) frost sprites come out white. Test 52 does this (dynamic lights not yet).
+
+## Chrome (environment mapping) (18 Dec, test 53)
+
+- Renderer console variables (table at d3d.ren 0x10044498..): EnvMapEnable (int 0x101667dc,
+  default 0; cshell sets "EnvMapEnable 1", or 0 for a low-detail option), EnvMapAll (0x10166820),
+  EnvPanSpeed (float 0x1004431c, 0.001), EnvScale (0x101667d0, 1.0). cshell also sets
+  "EnvMap Textures\metal2.dtx"; the texture reaches the renderer as RenderStruct +0x100
+  (SharedTexture*). Object +0x19c overrides it per object.
+- Model draw 0x1000fae0: chrome on when (EnvMapAll or object flag 0x20) and EnvMapEnable and a
+  texture (RenderStruct +0x100 or object +0x19c). Vertex callbacks 0x1000ee20 / 0x1000eeb0:
+  normal = signed bytes vertex +0x14..+0x16, node = +0x17, through per-node matrices (node x
+  object rotation/scale/position, built by 0x10034e90): u = row0.n / (254 x EnvScale) + 0.5 +
+  EnvPanSpeed x camera.x, v = row1.n / (254 x EnvScale) + 0.5 + EnvPanSpeed x camera.z. Objects
+  with flags2 (+0x2c) 0x20 also add a running time (frame time from SceneDesc +0x68, clamped
+  0..0.5, negative -> 0.001) to both: the spinning black diamonds.
+- Drawing (0x1002ac50): pass 1 the model with the environment texture; then, unless flags2 0x40,
+  the model's skin over it with src alpha / inverse src alpha. So the skin's alpha marks where the
+  chrome shows (the reason model alpha masks aren't holes).
+- Freezer snapshot: THORNBLADE.ABC (first-person sword) flags 0x80061 and the black diamond
+  pickups (0x14021, flags2 0x20) carry 0x20.

@@ -722,6 +722,13 @@ int g_sky_on = 1;            /* [Display] Sky */
 int g_viewmodel_flip = 0;    /* [Debug] ViewModelFlip */
 int g_model_flip = 0;          /* [Debug] ModelFlip: 0 none (default; the root half-turn faces models forward), 1 mirror x, 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
+/* Chrome: the original's environment mapping (0x1000fae0 / 0x1002ac50). Models with object flag
+   0x20 are drawn first with the environment texture (object +0x19c, else RenderStruct +0x100, the
+   game's "EnvMap" Textures\metal2.dtx), its coordinates taken from the vertex normals in the
+   object's parent space, then with their own skin over it by the skin's alpha. */
+int g_chrome_on = 1;           /* [Display] Chrome */
+static int g_env_enable = 1, g_env_all = 0;
+static float g_env_scale = 1.0f, g_env_pan = 0.001f, g_env_anim = 0.0f;
 static float g_model_light = 0.8f;
 
 
@@ -927,7 +934,46 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         for (int k = 0; k < 64 && ok_ptr(hl + k, 1) && hl[k] != 0xff; k++)
             if (hl[k] < nn) { hidden[hl[k]] = 1; any_hidden = 1; }
     }
+    /* chrome: decided per model, as the original 0x1000fb0d */
+    uint32_t ofl = *(const uint32_t *)(o + 40), ofl2 = *(const uint32_t *)(o + 44);
+    Tex *etex = NULL;
+    if (g_chrome_on && g_env_enable && alpha == 255 && ((ofl & 0x20) || g_env_all) && ok_ptr(o, 0x1a0)) {
+        void *es = *(void *const *)(o + 0x19c);
+        if (!es && g_rs) es = *(void *const *)(g_rs + 0x100);
+        if (es && ok_ptr(es, 0x14)) {
+            etex = *(Tex **)((uint8_t *)es + 0x10);
+            if (!etex) { w3d_bind_texture(es, 0); etex = *(Tex **)((uint8_t *)es + 0x10); }
+        }
+        static int env_logged;
+        if (env_logged < 4) {
+            env_logged++;
+            const char *nm = *(const char *const *)(md + 0x0c);
+            g_log("chrome: %s, environment texture %p (object %p, global %p), %s",
+                  nm && ok_ptr(nm, 8) ? nm : "?", es, *(void *const *)(o + 0x19c),
+                  g_rs ? *(void *const *)(g_rs + 0x100) : NULL, etex ? "drawn" : "no texture");
+        }
+    }
+    static float enrm[MDL_MAXVERTS][2];
+    if (etex) {
+        /* normal (signed bytes at +20, node at +23) through the node and object transforms;
+           u from x, v from y, x 1/254 (so a unit normal spans half the texture), plus a pan
+           that follows the camera's x and z (and time, with flags2 0x20) */
+        for (uint32_t v = 0; v < nv; v++) {
+            const uint8_t *vp = verts + (size_t)v * 28;
+            unsigned n = vp[23];
+            if (n >= nn) n = 0;
+            float r[3] = { (float)(int8_t)vp[20], (float)(int8_t)vp[21], (float)(int8_t)vp[22] }, m[3];
+            const float *g = G[n].m;
+            for (int k = 0; k < 3; k++) m[k] = g[k * 4] * r[0] + g[k * 4 + 1] * r[1] + g[k * 4 + 2] * r[2];
+            enrm[v][0] = W.m[0] * m[0] + W.m[1] * m[1] + W.m[2] * m[2];
+            enrm[v][1] = W.m[4] * m[0] + W.m[5] * m[1] + W.m[6] * m[2];
+        }
+    }
+    float ek = 1.0f / (254.0f * g_env_scale);
+    float eu0 = 0.5f + g_env_pan * g_cam_pos[0], ev0 = 0.5f + g_env_pan * g_cam_pos[2];
+    if (ofl2 & 0x20) { eu0 += g_env_anim; ev0 += g_env_anim; }
     static float va[65536 * 3][5];
+    static float ea[65536 * 3][2];
     uint32_t nt = 0;
     for (uint32_t f = 0; f < nf && nt < 65536; f++) {
         const uint16_t *fi = (const uint16_t *)((const uint8_t *)faces + (size_t)f * 10);
@@ -939,6 +985,10 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             float *d = va[nt * 3 + k];
             d[0] = pos[fi[k]][0]; d[1] = pos[fi[k]][1]; d[2] = pos[fi[k]][2];
             d[3] = uv[k * 2]; d[4] = uv[k * 2 + 1];
+            if (etex) {
+                ea[nt * 3 + k][0] = eu0 + enrm[fi[k]][0] * ek;
+                ea[nt * 3 + k][1] = ev0 + enrm[fi[k]][1] * ek;
+            }
         }
         nt++;
     }
@@ -946,8 +996,29 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     glVertexPointer(3, GL_FLOAT, 20, &va[0][0]);
     if (glClientActiveTex) glClientActiveTex(GL_TEXTURE0_);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(2, GL_FLOAT, 20, &va[0][3]);
-    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(nt * 3));
+    if (etex) {
+        /* pass 1: the environment texture */
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, etex->id);
+        glTexCoordPointer(2, GL_FLOAT, 8, &ea[0][0]);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(nt * 3));
+        /* pass 2: the skin over it by its alpha, unless flags2 0x40 (chrome only) */
+        if (!(ofl2 & 0x40)) {
+            if (tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex->id); }
+            else glDisable(GL_TEXTURE_2D);
+            GLint df; glGetIntegerv(GL_DEPTH_FUNC, &df);
+            glDepthFunc(GL_LEQUAL);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glTexCoordPointer(2, GL_FLOAT, 20, &va[0][3]);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(nt * 3));
+            glDisable(GL_BLEND);
+            glDepthFunc((GLenum)df);
+        }
+    } else {
+        glTexCoordPointer(2, GL_FLOAT, 20, &va[0][3]);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(nt * 3));
+    }
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
     if (alpha < 255) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
@@ -1948,6 +2019,12 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             nf.rgb[0] = CVAR("FogR", 0) / 255.0f; nf.rgb[1] = CVAR("FogG", 0) / 255.0f; nf.rgb[2] = CVAR("FogB", 0) / 255.0f;
             nf.sky_on = CVAR("SkyFog", 0) >= 0.5f;
             nf.sky_near = CVAR("SkyFogNearZ", 0); nf.sky_far = CVAR("SkyFogFarZ", 2000);
+            /* chrome (environment map) variables; the game sets EnvMapEnable 1 */
+            g_env_enable = CVAR("EnvMapEnable", 1) >= 0.5f;
+            g_env_all = CVAR("EnvMapAll", 0) >= 0.5f;
+            g_env_scale = CVAR("EnvScale", 1.0f);
+            g_env_pan = CVAR("EnvPanSpeed", 0.001f);
+            if (!(g_env_scale > 0.001f)) g_env_scale = 1.0f;
 #undef CVAR
             if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
             static int fog_logged_tick = -1000;
@@ -1982,6 +2059,14 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         unsigned ns = draw_sky(desc, world, aspect);
         static int sky_logged;
         if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }
+    }
+
+    {   /* animated chrome pan (object flags2 0x20): the frame time, as the original 0x1001d4ed */
+        float dt = *(const float *)(desc + 0x68);
+        if (!(dt >= 0.0f)) dt = 0.001f;
+        else if (dt > 0.5f) dt = 0.5f;
+        g_env_anim += dt;
+        if (g_env_anim > 1000.0f) g_env_anim -= 1000.0f;
     }
 
     unsigned drawn = 0, lit = 0;
