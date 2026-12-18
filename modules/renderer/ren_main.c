@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 32 (soft blood)"
+#define REN_VERSION "Ringmaster renderer test 33 (cloud layers)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

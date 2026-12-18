@@ -300,3 +300,12 @@ Test 26 implements this interface in OpenGL.
 - GetTextureInfo scales are 1/width, 1/height: the blood code computes the far texture coordinate as (width - c) * scale (cshell 0x2006f6f0). Test 28 returned 1.0, so the blood texture tiled ~30 times per quad.
 - Blood canvases never turn blending on (state 0 stays 0, as in the original default at 0x10025a80); they rely on the scene-wide alpha test to cut the card to the splat. Test 30 alpha-tests canvas polygons whenever blending is off.
 - Some blood textures have no alpha mask (texture flags without 2). Test 31 gives canvas textures without alpha a black-keyed copy (black = transparent), on the assumption that the original colour-keys them.
+
+Sky layers (flythrough snapshots, 18 Dec): the R1M1a sky list has 5 world models: floor (6 polys,
+surface flags 0x141), backdrop box (54, 0x161), two cloud sheets (6 each, object flags 0x3001,
+surface flags 0x169 = +0x8, textures with alpha) at y -584 and -512, and a 271-poly piece
+(surfaces 0x1081, texture-flag high words 0-7). The 271-poly piece was drawn last and covered
+the clouds; test 33 draws objects with flag 0x2000 after the rest. The cloud objects don't move
+between snapshots (+324 transform and position unchanged) and the SetGlobalPan structs are
+all zero, so what animates the clouds is still unknown. cshell.dll has PanSky, PanSkyTexture,
+PanSkyScaleX/Z, PanSkyOffsetX console variables; d3d.ren has SkyScale and EnvPanSpeed.

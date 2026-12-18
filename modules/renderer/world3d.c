@@ -1369,14 +1369,30 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
+    /* Two passes: solid backdrop pieces first, then the see-through layers (object flag
+       0x2000: the cloud sheets), so the clouds are drawn over the backdrop. Each piece is
+       placed with its current transform (+324), since cloud layers can move like doors. */
+    for (int pass = 0; pass < 2; pass++)
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *o = objs[i];
         if (!o || !ok_ptr(o, 0x1c8) || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
+        if (((*(const uint32_t *)(o + 40) & 0x2000) != 0) != pass) continue;
         const uint8_t *wd = *(const uint8_t *const *)(o + 320);
         if (!wd || !ok_ptr(wd, 8)) continue;
         const uint8_t *wbsp = *(const uint8_t *const *)(wd + 4);
         if (!wbsp || !ok_ptr(wbsp, 0x70)) continue;
-        draw_bsp(world, wbsp, &drawn, &lit);
+        const float *a = (const float *)(o + 324);
+        if (a[15] == 1.0f) {
+            float m[16];
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++) m[c * 4 + r] = a[r * 4 + c];
+            glPushMatrix();
+            glMultMatrixf(m);
+            draw_bsp(world, wbsp, &drawn, &lit);
+            glPopMatrix();
+        } else {
+            draw_bsp(world, wbsp, &drawn, &lit);
+        }
         count++;
     }
     glDisable(GL_BLEND);
