@@ -97,7 +97,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Water and other polygrids (object type 7).
 - Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
-- Chrome (environment-mapped models, flag 0x20): test 53, awaiting confirmation.
+- Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
 - Blob shadow under flag-0x2 models (the player; SetEnvironmentMap's texture), visible in
   cutscenes / mirrors: to do.
 - Mirrors and portals.
