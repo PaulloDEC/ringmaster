@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 36 (lens flares)"
+#define REN_VERSION "Ringmaster renderer test 37 (debris)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

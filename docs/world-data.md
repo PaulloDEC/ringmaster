@@ -341,3 +341,13 @@ does the occlusion check). In 0x1002e110 with flag 0x20, with z = camera-space d
 - angle = z x 2pi/1024 + pi x dot(unit vector to the sprite, camera right), turned about the
   view axis.
 Without 0x200 the 0x2 path also lights the sprite from the light grid (not done yet).
+
+## Debris (box-break snapshot, 18 Dec, test 37)
+
+Breaking a box spawns ~100 line systems (type 8, object flags 0x1), each with one segment whose
+flags are 13 = 0x1 draw | 0x4 | 0x8. In the original (0x10027c40): 0x8 = the vertices are in the
+object's space (its position, rotation and scale move and spin the piece); 0x4 = only the first
+fan is drawn, a triangle of vertices 0, 1, 3 (vertex 2 is junk). Texture from the segment's
+SpriteRaw at +0xb4, UVs around -1..0. Line systems are drawn in two lists (0x10027890): additive
+(dest ONE) for one, normal transparency for the other, with fog off while drawing if
+0x101668c8 is set. Ringmaster picks additive by object flag 0x10, as for sprites (streaks are 0x11).

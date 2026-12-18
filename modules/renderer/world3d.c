@@ -975,6 +975,11 @@ static unsigned draw_ribbons(const uint8_t *o)
     unsigned drawn = 0;
     const uint8_t *last_raw = NULL;
     const uint8_t *oc = o + 56;
+    /* As the original (0x10027890): line systems with object flag 0x10 are added to the scene
+       (glow streaks); the rest use normal transparency (debris pieces). */
+    if (g_sprite_blend || !(*(const uint32_t *)(o + 40) & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    float om[16]; int have_om = 0;
     for (int guard = 0; p && p != end && guard < 4096; guard++, p = *(const uint8_t *const *)(p + 0xac)) {
         if (!ok_ptr(p, 0xb8)) break;
         if (!(*(const uint32_t *)p & 1)) continue;
@@ -993,15 +998,33 @@ static unsigned draw_ribbons(const uint8_t *o)
             else glDisable(GL_TEXTURE_2D);
         }
         const float *v = (const float *)(p + 4);
+        uint32_t sfl = *(const uint32_t *)p;
+        /* segment flag 0x8: vertices are relative to the object (position, rotation, scale);
+           0x4: a single triangle (vertices 0, 1, 3) - the breakable boxes' debris pieces */
+        if (sfl & 0x8) {
+            if (!have_om) {
+                Mat34 R; m34_from(&R, (const float *)(o + 64), (const float *)(o + 76));
+                const float *sc = (const float *)(o + 92);
+                for (int r = 0; r < 3; r++)
+                    for (int k = 0; k < 4; k++) om[k * 4 + r] = R.m[r * 4 + k] * (k < 3 ? sc[k] : 1.0f);
+                om[3] = om[7] = om[11] = 0; om[15] = 1;
+                have_om = 1;
+            }
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            glMultMatrixf(om);
+        }
         static const int order[4] = { 0, 1, 3, 2 };
-        glBegin(GL_QUADS);
-        for (int j = 0; j < 4; j++) {
+        int nvx = (sfl & 0x4) ? 3 : 4;
+        glBegin(nvx == 3 ? GL_TRIANGLES : GL_QUADS);
+        for (int j = 0; j < nvx; j++) {
             const float *q = v + order[j] * 10;
             glColor4f(q[6] * oc[0] / 255.0f, q[7] * oc[1] / 255.0f, q[8] * oc[2] / 255.0f, q[9] * oc[3] / 255.0f);
             glTexCoord2f(q[3], q[4]);
             glVertex3f(q[0], q[1], q[2]);
         }
         glEnd();
+        if (sfl & 0x8) glPopMatrix();
         drawn++;
     }
     glEnable(GL_TEXTURE_2D);
