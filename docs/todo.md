@@ -90,9 +90,12 @@ sky (layers, parallax), fog, sprites, lens flares, ribbons / streaks, sword trai
 canvas particles (blood, fire, frost).
 
 Still missing or unconfirmed (need a snapshot where each appears):
-- Decals: blood splats on floors and walls. Possibly canvas particles with flag 0x8 (the
+- Decals: blood splats on floors and walls. Original path found 19 Dec: per-polygon lists (polygon
+  +0x00, chained through +0x10c), queued by 0x1000d460, drawn by 0x1002ba70 in the translucent
+  section (render-state-map.md). Possibly canvas particles with flag 0x8 (the
   world-space, own-rotation path) or oriented sprites (flag 0x8); unknown until seen.
-- Water and other polygrids (object type 7).
+- Water and other polygrids (object type 7). Original: polygrids drawn in two passes (0x1002d8e0 opaque,
+  0x1002d990 translucent); in the sky, alpha byte +0x3b < 255 means blended (render-state-map.md).
 - Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
 - Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
@@ -183,3 +186,8 @@ Still missing or unconfirmed (need a snapshot where each appears):
 ## Next session (18 Dec 2026): decompile the original renderer first
 - See docs/decompile-plan.md. Water is parked at renderer test 68 (surface placement, tint and
   wave fine; Paul reports the surface still looks fully opaque from above and below).
+- 19 Dec: decompilation done (Ghidra 12.2, tools/ghidra), docs/render-state-map.md written. Water:
+  the original's blending is texture alpha / SRCALPHA-INVSRCALPHA / no depth writes, as test 68
+  intended. Ringmaster's opacity comes from drawing the container's server copy (alpha 255) as a
+  solid world model since test 65. Proposed fix in render-state-map.md, waiting on one snapshot
+  check (+0x13c of both container copies) and Paul's go-ahead.

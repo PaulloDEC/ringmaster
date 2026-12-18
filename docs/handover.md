@@ -1,4 +1,4 @@
-# Handover (written 18 Dec 2026, end of session)
+# Handover (updated 19 Dec 2026)
 
 Read this first in a new session, then `docs/decompile-plan.md`. Details live in
 `docs/findings.md` (newest sections at the end), `docs/world-data.md`, `docs/todo.md`.
@@ -45,17 +45,30 @@ Open:
 - `tools/start_original_renderer.bat` (swap in the original d3d.ren to compare) did not work for
   Paul; cause unknown, parked.
 
+## 19 Dec session: decompilation
+- Ghidra 12.2 (needs JDK 25; prebuilt zip from GitHub releases) headless; scripts, names and the
+  console-variable table in `tools/ghidra/`. Frame-path excerpts in `docs/decomp/d3d/`.
+- `docs/render-state-map.md`: device defaults, every pass of 0x1002bdc0 with the states it sets and
+  leaves, the translucent world-model walk, and the water conclusion.
+- Water: the original's blending is texture alpha, SRCALPHA / INVSRCALPHA, z writes off, no lightmap
+  (what test 68 intended). Ringmaster's opacity: the container's **server copy** (alpha 255) is drawn
+  solid in phase 1 since test 65's alpha < 255 rule. Proposed fix in render-state-map.md
+  (original's object walk: stop at +0x13c != 0, skip flag 0x1000; classify translucent world models
+  by surface flag 0x8 only). Waiting on: one snapshot read (+0x13c of both container copies) and
+  Paul's go-ahead. No renderer code changed, no test package built.
+
 ## Next session
-Follow `docs/decompile-plan.md`: Ghidra headless in the workspace, load the US 1.13 d3d.ren,
-apply the known structures and function names, decompile the frame path (0x1002bdc0 onward),
-write `docs/render-state-map.md` (every render state each pass sets or inherits), then settle
-the water and the other visual gaps from it.
+1. Paul's snapshot check (render-state-map.md, "Snapshot check"), then implement the water fix,
+   citing the decompiled functions; ask before building the test package.
+2. Then, from the same decompilation: polygon decals (0x1000d460 / 0x1002ba70), polygrids
+   (0x1002d8e0 / 0x1002d990), the alpha-test question for canvases and fences, animated textures.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul
 should attach:
 - the US 1.13 `d3d.ren` (original renderer), `CLIENT.EXE` and `cshell.dll` from the 1.13 game
-  folder (zipped together);
+  folder (zipped together); with these, `tools/ghidra/README.md` rebuilds the Ghidra project in
+  a few minutes;
 - `PSYCHO.REZ` only if game data (textures, level properties) needs checking: it is ~450 MB.
 Snapshots (`ringmaster_snapshotN.bin`) are taken with F11 when `[Debug] Snapshot=1`; read them
 with `tools/snapshot.py` (Snapshot(path): .u32/.f32/.vec/.read/.ok/.cstr by game address).

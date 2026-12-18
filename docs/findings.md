@@ -449,3 +449,23 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
   spread (9.1, 11.7, 10.1); vanilla measured (10.6, 59.1, 51.0), spread (9.0, 11.7, 11.2).
   Ringmaster lightmapped the surface with Saturate x2 (95 green). Test 68 draws see-through
   world models without lightmaps, vertex colours, texture alpha only.
+
+## Decompilation of the original renderer (19 Dec 2026)
+
+Ghidra 12.2 headless over d3d.ren with the known names applied (`tools/ghidra/`); the full results
+are in `docs/render-state-map.md`. Corrections and additions to the notes above:
+- d3d.ren is Direct3D 6 (IDirect3D3 / IDirect3DDevice3), pre-transformed vertices (FVF 0x1c4).
+- 0x10035980 is not a light walk: it is the generic visible-list iterator (`VisList_ForEach`:
+  calls a draw function per entry, filters on flag 0x1 / mirror 0x400). It does **not** sort, so the
+  translucent world models (0x10030ce0) are drawn in list order, not sorted. Sprites are sorted
+  (0x1002fed0).
+- The original never writes ALPHAFUNC or ALPHAREF, so its alpha test (default ALWAYS) never
+  rejects anything; holes come from blending.
+- Alpha-mask textures are created ARGB4444 when the device offers it (0x10022d50).
+- Water: blend states settled (texture alpha, SRCALPHA / INVSRCALPHA, z writes off, inherited from
+  0x1001ade0 via the line systems, which restore DESTBLEND). Ringmaster's opaque look: the server
+  copy of the container (alpha 255) is drawn as a solid world model since test 65.
+- The original's node object walk (0x100362f0) stops at the first object with +0x13c != 0 and skips
+  flag 0x1000; Ringmaster does neither (to confirm with a snapshot which objects carry +0x13c).
+- Console variables: the full table (109 entries) is in `tools/ghidra/cvars.tsv`. The float at
+  0x10166920, called the mirror flag above, is the `VisInterval` variable in that table.
