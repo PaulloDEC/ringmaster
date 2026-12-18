@@ -585,6 +585,9 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static const float *g_cull_eye;      /* set while drawing the sky: object-space eye position */
 int g_sky_sharp = 1;                 /* [Renderer] SkySharp */
+/* set while drawing see-through world models: no lightmaps, each vertex's own colour, as the
+   original's translucent world-model walk (d3d.ren 0x10030db0) */
+static int g_bsp_nolm;
 static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
@@ -592,7 +595,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
     if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return;
     BspLm *bl = lm_for_bsp(world, bsp, polys, npoly);
     LmSlot *slots = bl ? bl->slots : NULL;
-    int use_lm = glActiveTex && glMultiTC2f && slots && g_lm.npages > 0;
+    int use_lm = glActiveTex && glMultiTC2f && slots && g_lm.npages > 0 && !g_bsp_nolm;
     if (bl && glClientActiveTex && use_lm && !g_cull_eye) {
         if (!bl->mesh.built) build_mesh(bl, polys, npoly, use_lm);
         if (bl->mesh.b) {
@@ -2196,30 +2199,19 @@ static int wm_see_through(const uint8_t *o)
     return sf && ok_ptr(sf, 0x50) && (*(const uint32_t *)(sf + 0x4c) & 0x8);
 }
 
-/* Blend a see-through world model by texture alpha x object alpha (+59). The water's own
-   texture (ct_water1.dtx, DTX flags 0x0a) has an alpha mask averaging 0.75 (0.53..0.93);
-   with the object's 178/255 that is ~0.53, brighter wave crests more opaque, which is how the
-   original looks (test 65 used the object alpha alone: too bright and too opaque). Texture
-   unit 0 is set to combine: colour = texture x vertex colour, alpha = texture x constant. */
+/* See-through world models, as the original draws them (d3d.ren 0x10030ce0 -> 0x10030d00 ->
+   0x10030db0): sorted after the solid scene, each polygon without its lightmap, vertex colour =
+   the polygon's own vertex colour through the light-scale tables (white for the water), vertex
+   alpha always 255 (0x101666f0), so the see-through amount is the texture's own alpha mask;
+   the object's alpha (178 for the water) is not used. Blending is whatever the line systems
+   drawn just before left on: source alpha / inverse source alpha. Checked against Paul's
+   screenshots: ct_water1 texture x its alpha = (3.6, 54.2, 39.3), ripple spread 11.7 in green;
+   vanilla on screen (10.6, 59.1, 51.0), spread 11.7. */
 static GLfloat g_wm_saved_aref;
 static void wm_blend_begin(const uint8_t *o)
 {
     static int logged;
-    float a = o[59] / 255.0f;
-    GLfloat ec[4] = { 0, 0, 0, a };
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, 0x8570);      /* GL_COMBINE */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8571, GL_MODULATE);             /* COMBINE_RGB */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8580, GL_TEXTURE);              /* SOURCE0_RGB */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8581, 0x8577);                  /* SOURCE1_RGB = PRIMARY_COLOR */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8590, GL_SRC_COLOR);            /* OPERAND0_RGB */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8591, GL_SRC_COLOR);            /* OPERAND1_RGB */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8572, GL_MODULATE);             /* COMBINE_ALPHA */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8588, GL_TEXTURE);              /* SOURCE0_ALPHA */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8589, 0x8576);                  /* SOURCE1_ALPHA = CONSTANT */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8598, GL_SRC_ALPHA);            /* OPERAND0_ALPHA */
-    glTexEnvi(GL_TEXTURE_ENV, 0x8599, GL_SRC_ALPHA);            /* OPERAND1_ALPHA */
-    glTexEnvf(GL_TEXTURE_ENV, 0x8573, 1.0f);                    /* RGB_SCALE */
-    glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, ec);
+    g_bsp_nolm = 1;
     glGetFloatv(GL_ALPHA_TEST_REF, &g_wm_saved_aref);
     glAlphaFunc(GL_GREATER, 0.0f);
     glEnable(GL_BLEND);
@@ -2227,13 +2219,13 @@ static void wm_blend_begin(const uint8_t *o)
     glDepthMask(GL_FALSE);
     if (logged < 6) {
         logged++;
-        g_log("see-through world model %p (type %u, flags %08x): colour %u %u %u alpha %u, x texture alpha", (const void *)o,
-              o[118], *(const uint32_t *)(o + 40), o[56], o[57], o[58], o[59]);
+        g_log("see-through world model %p (type %u, flags %08x): colour %u %u %u alpha %u (texture alpha used, no lightmap)",
+              (const void *)o, o[118], *(const uint32_t *)(o + 40), o[56], o[57], o[58], o[59]);
     }
 }
 static void wm_blend_end(void)
 {
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g_bsp_nolm = 0;
     glAlphaFunc(GL_GREATER, g_wm_saved_aref);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);

@@ -438,3 +438,14 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
   ct_water1.dtx has DTX flags 0x0a (alpha mask): 4-bit alpha averaging 0.755 (5-95% 0.67-0.87).
   Test 67 blends see-through world models by texture alpha x object alpha (unit 0 combine,
   alpha = TEXTURE x CONSTANT), ~0.53 for the water, alpha test off for the draw.
+- Test 67 looked unchanged to Paul: the change in opacity (0.7 -> ~0.53) was small next to the
+  real difference, brightness. The original's translucent world-model walk (0x10030db0) builds
+  each vertex from the polygon's own vertex colour through the light-scale tables
+  (0x10166cac/dac/eac = i x light scale, built at 0x1001d847) and alpha 0x101666f0, which is only
+  ever set to 0xff; no lightmap is applied and no blend states are set (the pass at 0x1002be5f
+  follows the line-system passes and inherits their source-alpha blending). So on screen:
+  texture x white, blended by the texture's own alpha; object alpha unused. ct_water1 texture
+  colour (palette order bytes 1-3) averages (4.8, 71.8, 52.1); x its alpha (3.6, 54.2, 39.3),
+  spread (9.1, 11.7, 10.1); vanilla measured (10.6, 59.1, 51.0), spread (9.0, 11.7, 11.2).
+  Ringmaster lightmapped the surface with Saturate x2 (95 green). Test 68 draws see-through
+  world models without lightmaps, vertex colours, texture alpha only.
