@@ -1252,7 +1252,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     int have_grid = 0;
     if (g_model_grid_light && g_cur_world && lightgrid_sample(g_cur_world, (const float *)(o + 64), grid)) {
         /* as the original (d3d.ren 0x10014a90): the light grid's colour where the model stands,
-           as a light 128 units in front of it on the camera's side; here as an even colour */
+           as a light 128 units in front of it on the camera's side (lit per vertex below) */
         have_grid = 1;
         for (int k = 0; k < 3; k++) grid[k] /= 255.0f;
     } else if (g_model_node_poly) {
@@ -1263,7 +1263,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             if (lv > 1.0f) lv = 1.0f;
         }
     }
-    {   /* plus nearby dynamic lights (the original takes up to 4 per model) */
+    if (!have_grid) {   /* old method: one colour, plus nearby dynamic lights */
         float dl[3] = { 0, 0, 0 };
         if (g_ndl) dlights_at((const float *)(o + 64), dl, 4);
         float cr = (have_grid ? grid[0] : lv) + dl[0], cg = (have_grid ? grid[1] : lv) + dl[1], cb = (have_grid ? grid[2] : lv) + dl[2];
@@ -1315,6 +1315,64 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             enrm[v][1] = W.m[4] * m[0] + W.m[5] * m[1] + W.m[6] * m[2];
         }
     }
+    /* Per-vertex lighting, as the original (0x10013f16): no ambient; each light adds
+       colour x (1 - d^2 / r^2) x max(0, normal . direction), summed and capped at 1. Lights: the
+       light grid's colour 128 units from the model towards the camera (radius 512), then up to 3
+       dynamic lights (not flagged 0x20) whose radius reaches the model. */
+    static uint8_t vcol[MDL_MAXVERTS][4];
+    if (have_grid) {
+        const float *opp = (const float *)(o + 64);
+        float l[3] = { g_cam_pos[0] - opp[0], g_cam_pos[1] - opp[1], g_cam_pos[2] - opp[2] };
+        float ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+        if (ll < 1e-3f) { l[0] = 0; l[1] = 1; l[2] = 0; } else { l[0] /= ll; l[1] /= ll; l[2] /= ll; }
+        float lp[3] = { opp[0] + l[0] * 128.0f, opp[1] + l[1] * 128.0f, opp[2] + l[2] * 128.0f };
+        int dli[3], ndli = 0;
+        float dld[3][3];
+        for (int i = 0; i < g_ndl && ndli < 3; i++) {
+            const DLight *L = &g_dl[i];
+            if (L->fl & 0x20) continue;
+            float d[3] = { L->p[0] - opp[0], L->p[1] - opp[1], L->p[2] - opp[2] };
+            float dd = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (dd >= L->r + 64.0f) continue;
+            if (dd < 1e-3f) { d[0] = 0; d[1] = 1; d[2] = 0; dd = 1; }
+            dld[ndli][0] = d[0] / dd; dld[ndli][1] = d[1] / dd; dld[ndli][2] = d[2] / dd;
+            dli[ndli++] = i;
+        }
+        for (uint32_t v = 0; v < nv; v++) {
+            const uint8_t *vp = verts + (size_t)v * 28;
+            unsigned n = vp[23];
+            if (n >= nn) n = 0;
+            float r[3] = { (float)(int8_t)vp[20], (float)(int8_t)vp[21], (float)(int8_t)vp[22] }, m[3], nw[3], wv[3];
+            const float *g = G[n].m;
+            for (int k = 0; k < 3; k++) m[k] = g[k * 4] * r[0] + g[k * 4 + 1] * r[1] + g[k * 4 + 2] * r[2];
+            for (int k = 0; k < 3; k++) {
+                nw[k] = W.m[k * 4] * m[0] + W.m[k * 4 + 1] * m[1] + W.m[k * 4 + 2] * m[2];
+                wv[k] = W.m[k * 4] * pos[v][0] + W.m[k * 4 + 1] * pos[v][1] + W.m[k * 4 + 2] * pos[v][2] + W.m[k * 4 + 3];
+            }
+            float nl = sqrtf(nw[0] * nw[0] + nw[1] * nw[1] + nw[2] * nw[2]);
+            if (nl > 1e-6f) { nw[0] /= nl; nw[1] /= nl; nw[2] /= nl; }
+            float c[3] = { 0, 0, 0 };
+            {
+                float d[3] = { wv[0] - lp[0], wv[1] - lp[1], wv[2] - lp[2] };
+                float att = 1.0f - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / 262144.0f;
+                float nd = nw[0] * l[0] + nw[1] * l[1] + nw[2] * l[2];
+                if (att > 0 && nd > 0) for (int k = 0; k < 3; k++) c[k] += grid[k] * att * nd;
+            }
+            for (int j = 0; j < ndli; j++) {
+                const DLight *L = &g_dl[dli[j]];
+                float d[3] = { wv[0] - L->p[0], wv[1] - L->p[1], wv[2] - L->p[2] };
+                float att = 1.0f - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (L->r * L->r);
+                float nd = nw[0] * dld[j][0] + nw[1] * dld[j][1] + nw[2] * dld[j][2];
+                if (att > 0 && nd > 0) for (int k = 0; k < 3; k++) c[k] += L->c[k] * att * nd;
+            }
+            for (int k = 0; k < 3; k++) {
+                float x = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
+                vcol[v][k] = (uint8_t)(x * 255.0f + 0.5f);
+            }
+            vcol[v][3] = (uint8_t)alpha;
+        }
+    }
+    static uint8_t ca[65536 * 3][4];
     float ek = 1.0f / (254.0f * g_env_scale);
     float eu0 = 0.5f + g_env_pan * g_cam_pos[0], ev0 = 0.5f + g_env_pan * g_cam_pos[2];
     if (ofl2 & 0x20) { eu0 += g_env_anim; ev0 += g_env_anim; }
@@ -1331,6 +1389,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             float *d = va[nt * 3 + k];
             d[0] = pos[fi[k]][0]; d[1] = pos[fi[k]][1]; d[2] = pos[fi[k]][2];
             d[3] = uv[k * 2]; d[4] = uv[k * 2 + 1];
+            if (have_grid) memcpy(ca[nt * 3 + k], vcol[fi[k]], 4);
             if (etex) {
                 ea[nt * 3 + k][0] = eu0 + enrm[fi[k]][0] * ek;
                 ea[nt * 3 + k][1] = ev0 + enrm[fi[k]][1] * ek;
@@ -1340,6 +1399,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     }
     glEnableClientState(GL_VERTEX_ARRAY);
     glVertexPointer(3, GL_FLOAT, 20, &va[0][0]);
+    if (have_grid) { glEnableClientState(GL_COLOR_ARRAY); glColorPointer(4, GL_UNSIGNED_BYTE, 4, &ca[0][0]); }
     if (glClientActiveTex) glClientActiveTex(GL_TEXTURE0_);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     if (etex) {
@@ -1367,6 +1427,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     }
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
+    if (have_grid) { glDisableClientState(GL_COLOR_ARRAY); glColor4f(1, 1, 1, 1); }
     if (alpha < 255) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
     if (at) glEnable(GL_ALPHA_TEST);
     glPopMatrix();

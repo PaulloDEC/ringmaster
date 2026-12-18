@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 57 (close pass for the weapon)"
+#define REN_VERSION "Ringmaster renderer test 58 (per-vertex model lighting, alt-tab focus)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -262,9 +262,10 @@ static void place_window(void)
     MONITORINFO mi; mi.cbSize = sizeof mi;
     GetMonitorInfoA(mon, &mi);
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-    SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+    int front = GetForegroundWindow() == g_hwnd;
+    SetWindowPos(g_hwnd, front ? HWND_TOP : NULL, mi.rcMonitor.left, mi.rcMonitor.top,
                  mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
-                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE | (front ? 0 : SWP_NOZORDER));
     logf_("window: borderless %ldx%ld", mi.rcMonitor.right - mi.rcMonitor.left,
           mi.rcMonitor.bottom - mi.rcMonitor.top);
 }
@@ -560,7 +561,15 @@ static int __cdecl r_Init(RenderInit *in)
     SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, 0);
     SetCursor(NULL);
     hook_window();
-    bring_to_front();
+    {
+        /* Pull the window to the front only on the game's first start. The engine also restarts
+           the renderer when the player switches away (alt-tab) and back; stealing focus then
+           made it impossible to leave the game (18 Dec). */
+        char seen[8];
+        int first = GetEnvironmentVariableA("RINGMASTER_REN_FRONTED", seen, sizeof seen) == 0;
+        if (first) { SetEnvironmentVariableA("RINGMASTER_REN_FRONTED", "1"); bring_to_front(); }
+        else logf_("window: restart, %s", GetForegroundWindow() == g_hwnd ? "in front" : "not in front (left alone)");
+    }
     clip_to_window(GetForegroundWindow() == g_hwnd);
     if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
     {
@@ -943,8 +952,13 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
         char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;
         strncat(p, "ringmaster_ren.log", MAX_PATH - strlen(p) - 1);
-        g_log = fopen(p, "w");
-        logf_("%s loaded", REN_VERSION);
+        /* The engine unloads and reloads the renderer on every alt-tab and resolution change:
+           keep one log for the whole game run (an environment variable marks a reload). */
+        char seen[8];
+        int reload = GetEnvironmentVariableA("RINGMASTER_REN_LOADED", seen, sizeof seen) > 0;
+        SetEnvironmentVariableA("RINGMASTER_REN_LOADED", "1");
+        g_log = fopen(p, reload ? "a" : "w");
+        logf_("%s %s", REN_VERSION, reload ? "reloaded by the engine" : "loaded");
         fakedd_init(logf_);
     } else if (reason == DLL_PROCESS_DETACH) {
         logf_("unloading");

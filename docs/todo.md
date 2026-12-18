@@ -146,3 +146,12 @@ Still missing or unconfirmed (need a snapshot where each appears):
   camera).
 - Weapon field of view: a separate FOV for the first-person weapon, so a wide FOV doesn't show
   the unmodelled parts of weapon models. Natural place: the new close pass (own projection).
+
+## Test 57 feedback (18 Dec 2026)
+
+- Lens flares over the weapon: fixed (confirmed).
+- Models never shaded in test 57 (even grid colour, grid is mostly 255): test 58 lights models
+  per vertex as the original. Compare against vanilla in the same dark spot.
+- Alt-tab from menus: crash as before; from in-game: couldn't leave (focus pulled back). Test 58
+  stops the focus pulling and keeps one log across renderer reloads; menu crash needs that log.
+- Launcher: first tab blank until switching tabs: launcher test 4.

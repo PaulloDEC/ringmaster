@@ -257,3 +257,19 @@ crash tests); harmless while the proxy hides joysticks.
   ShowWindow SW_RESTORE), the same restart as a resolution change, where the unwritten
   back-buffer count (fixed in test 56) could crash. Test 57 logs "window activated /
   deactivated" to confirm.
+
+## Model lighting, per vertex; alt-tab focus (18 Dec 2026, renderer test 58)
+
+- Test 57's even grid colour made models never look shaded: in the level-1 snapshots the light
+  grid (9 x 5 x 13 cells of 350 units) reads 255 at every model, and half its cells are 255.
+  The original's shading comes from its software vertex lighting (d3d.ren 0x10013f16): no
+  ambient; for each light (the grid colour placed 128 units from the model towards the camera,
+  radius 512 as r^2 = 262144; then up to 3 dynamic lights), colour x (1 - d^2/r^2) x
+  max(0, n . direction), summed, capped at 1, x 255. Normals are vertex bytes / 127. So faces
+  turned away from the camera go dark, and dark grid areas dim the whole model. Test 58 does
+  this per vertex.
+- Alt-tab: switching away restarts the renderer (engine 0x1cf34f0); Ringmaster's Init pulled
+  the window to the front every time, so the player could never leave (the cursor showed,
+  centred, nothing else appeared). Test 58 only brings the window forward on the game's first
+  start, and place_window no longer activates. The renderer log now continues across the
+  engine's reloads (it was wiped on each one).
