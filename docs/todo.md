@@ -115,7 +115,11 @@ Still missing or unconfirmed (need a snapshot where each appears):
 ## From the settings audit (18 Dec 2026, docs/settings-audit.md)
 
 - Gamma / brightness: Ringmaster ignores the game's Gamma setting (the original set a gamma ramp).
-- New launcher: write autoexec.cfg directly with a backup, enforce the required values (InputRate 1,
+- Graphics options for the launcher (settings-audit.md section 10): anti-aliasing, texture filtering
+  (trilinear / anisotropic / original), frame rate cap, 3D render scale, aspect choice, monitor
+  choice, resizable window.
+- InputRate: verify what 0 vs 1 does with the proxy before the launcher enforces a value.
+- New launcher: write autoexec.cfg directly with a backup, enforce the required values (
   CanvasParticles 1, c_AllowBlood 1, RenderDLL d3d.ren), reset the dead renderer switches, show
   what differs from the defaults, "Reset to Ringmaster defaults".
 - Test on Windows 10/11: Miles 3D sound providers, DirectMusic music.

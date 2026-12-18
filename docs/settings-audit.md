@@ -86,7 +86,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | Option | Default | Status |
 |---|---|---|
 | `c_MouseLook`, `c_MouseInvert`, `c_MouseSensitivity`, `c_LookSpring`, `c_AlwaysWalk`, `c_NormalTurnRate`, `c_FastTurnRate` | 1, 0, 2.5, 0, 0, 1.5, 2.3 | **Game-side** |
-| `InputRate` | 0 | **Required = 1** with the input proxy's `MouseCoalesce=2` (see the proxy README) |
+| `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). The proxy README asks for 1; Paul's setup runs 0 and turning is smooth. **To verify** before the launcher enforces a value |
 | `c_JoyLook`, `c_JoyInvert`, `c_DisableJoystick`, `c_JoyDeadZone`, `c_JoySensitivity` | | **Dead for now** (no joysticks reach the game; controller support is still to do) |
 
 **Sound and music**
@@ -186,7 +186,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 1. **Sticky settings**: old-launcher and in-game changes persist in `autoexec.cfg` even after
    being changed back in the launcher (section 1). For testing, compare `autoexec.cfg` against
    the defaults above, or start from a clean one.
-2. **Required values** that nothing currently enforces: `InputRate 1`, `CanvasParticles 1`,
+2. **Required values** that nothing currently enforces: `CanvasParticles 1`,
    `c_AllowBlood 1` (for blood), `RenderDLL d3d.ren`, and the proxy's Mode / mouse settings.
 3. **Gamma (brightness) does nothing** under Ringmaster: add it to the renderer (a gamma ramp, or a
    brightness pass that also works windowed).
@@ -205,6 +205,30 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 - Show: resolution, windowed, field of view, gamma (once it works), HUD scale (once it exists),
   sound and music volume / on-off, movies, subtitles, mouse sensitivity / invert, blood / gibs,
   detail options, the `[Display]` Ringmaster options. Keep debug settings out of sight.
+
+## 9. Paul's autoexec.cfg (18 Dec)
+
+No stale values: every `c_Enable...` option and `c_DrawPortals` are at their defaults (1), so the
+old launcher's Advanced options haven't been changed. Deliberate changes: `c_MouseSensitivity`
+0.97, `c_Skill` 0, resolution 1920 x 1080 fullscreen, WASD bindings (with an empty
+`rangebind "##keyboard" "F8"` line, harmless). `InputRate` is 0 (see section 3). Extra variables
+not in cshell's option table: `BitDepth 16` (**Dead**), `ModelWarble 0`, `WarbleScale .95`,
+`WarbleSpeed 15` (original renderer variables: **Dead**; mirror warble isn't drawn yet),
+`ModelAdd` / `ModelDirAdd 0 0 0` (engine model light adjustments, at zero).
+
+## 10. Graphics options the launcher should offer (Paul, 18 Dec)
+
+| Option | Today | Work needed |
+|---|---|---|
+| Display mode: fullscreen (borderless) / windowed | both work (`Windowed`) | launcher control; choice of monitor (primary only today); resizable window |
+| Resolution / aspect | 3D always at the monitor's resolution; the game resolution sets the 2D layer | 3D render scale (below / above native); aspect choices (fill with Hor+, or 4:3 with side bars) |
+| Anti-aliasing | none | multisampling through the pixel format (keeping the stencil buffer mirrors need) |
+| Texture filtering | bilinear + mipmaps | trilinear, anisotropic levels, and an "original" choice |
+| Frame rate cap | VSync on / off only | a cap (also helps the cutscene-timing bug above 60 fps) |
+| VSync | `[Display] VSync` | launcher control |
+| Brightness | `Gamma` ignored | add to the renderer |
+| Field of view | `c_FOV` + `HorPlus` | launcher control |
+| HUD scale | none | HUD work |
 
 Still to look at before building: the user's actual `autoexec.cfg` (to see which stale values are
 present), and whether the in-game Options menus need hiding or redirecting for the dead options.
