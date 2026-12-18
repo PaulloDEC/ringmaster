@@ -53,3 +53,11 @@ quote). Test: `start_ringmaster.bat` (same command line, no psycho.exe).
 Result: start_ringmaster.bat starts the game and it plays normally (Paul, 18 Dec). Windows showed
 its "downloaded file" security warning first: unblocking clears it; Ringmaster.exe will need code
 signing to avoid SmartScreen warnings for other players. Step 2 draft: docs/launcher-spec.md.
+
+## Step 3 (18 Dec): launcher test 1
+
+`modules/launcher`: Ringmaster.exe with all the spec's tabs, the Check tab, backups, Play and
+direct start. File handling passes its unit tests (37 checks) on made-up files and on copies of
+Paul's real autoexec.cfg, default.cfg and ini files. The window itself couldn't be run here (Wine
+fails to start in the build workspace), so its first run is Paul's. Not yet: desktop shortcut,
+Steam entry, the "later" renderer options.
