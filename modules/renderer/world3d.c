@@ -728,7 +728,338 @@ int g_models_on = 1;           /* [Debug] Models */
    object's parent space, then with their own skin over it by the skin's alpha. */
 int g_chrome_on = 1;           /* [Display] Chrome */
 static int g_env_enable = 1, g_env_all = 0;
-static float g_env_scale = 1.0f, g_env_pan = 0.001f, g_env_anim = 0.0f;
+static float g_env_scale = 1.0f, g_env_pan = 0.0005f, g_env_anim = 0.0f;
+
+/* Blob shadow, as the original 0x10029f20 (called from the model draw for object flag 0x2,
+   LithTech FLAG_SHADOW): within 1500 units of the camera, find the floor under the model (the
+   original casts a line 3000 units down), and lay the shadow texture (SetEnvironmentMap's,
+   the game's textures\shadow.dtx) flat on it, alpha min(110, 0.255 x (1000 - distance)).
+   Size 1.5 x the model's width (object +0xc4 dims min, +0xd0 dims max). */
+void *g_shadow_tex;
+int g_shadows_on = 1;          /* [Display] BlobShadows */
+static const uint8_t *g_cur_world;
+typedef struct { uint32_t idx; float n[3], d; } FloorPoly;
+static struct { const uint8_t *bsp; FloorPoly *p; uint32_t n; } g_floors;
+
+static void floors_build(const uint8_t *bsp)
+{
+    free(g_floors.p); g_floors.p = NULL; g_floors.n = 0; g_floors.bsp = bsp;
+    uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return;
+    g_floors.p = (FloorPoly *)malloc(sizeof(FloorPoly) * npoly);
+    if (!g_floors.p) return;
+    for (uint32_t i = 0; i < npoly; i++) {
+        const uint8_t *p = polys[i];
+        if (!p || !ok_ptr(p, 0x48)) continue;
+        const uint8_t *sf = *(const uint8_t *const *)(p + 0x14);
+        if (sf && ok_ptr(sf, 0x50) && (*(const uint32_t *)(sf + 0x4c) & (0x4 | 0x10))) continue;   /* invisible, sky */
+        unsigned nv = *(const uint16_t *)(p + 0x44);
+        if (nv < 3 || nv > 256 || !ok_ptr(p, 0x48 + 24 * nv)) continue;
+        const float *a = *(const float *const *)(p + 0x48), *b = *(const float *const *)(p + 0x48 + 24),
+                    *c = *(const float *const *)(p + 0x48 + 48);
+        float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, w[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+        float n[3] = { u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0] };
+        float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len < 1e-6f) continue;
+        n[0] /= len; n[1] /= len; n[2] /= len;
+        if (n[1] < 0.5f) continue;                 /* floors only: front side facing up */
+        FloorPoly *f = &g_floors.p[g_floors.n++];
+        f->idx = i; f->n[0] = n[0]; f->n[1] = n[1]; f->n[2] = n[2];
+        f->d = n[0] * a[0] + n[1] * a[1] + n[2] * a[2];
+    }
+    g_log("shadows: %u floor polygons of %u in BSP %p", g_floors.n, npoly, (const void *)bsp);
+}
+
+/* the highest floor point under p (at most 3000 below); returns 0 if none */
+static int floor_below(const uint8_t *bsp, const float *p, float hit[3], float n[3])
+{
+    if (g_floors.bsp != bsp) floors_build(bsp);
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    float best = -1e30f; int found = 0;
+    for (uint32_t k = 0; k < g_floors.n; k++) {
+        const FloorPoly *f = &g_floors.p[k];
+        float y = (f->d - f->n[0] * p[0] - f->n[2] * p[2]) / f->n[1];
+        if (y > p[1] + 1.0f || y < p[1] - 3000.0f || y <= best) continue;
+        const uint8_t *pl = polys[f->idx];
+        unsigned nv = *(const uint16_t *)(pl + 0x44);
+        int pos = 0, neg = 0;
+        for (unsigned j = 0; j < nv; j++) {
+            const float *a = *(const float *const *)(pl + 0x48 + 24 * j);
+            const float *b = *(const float *const *)(pl + 0x48 + 24 * ((j + 1) % nv));
+            float cr = (b[0] - a[0]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]);
+            if (cr > 0) pos++; else if (cr < 0) neg++;
+        }
+        if (pos && neg) continue;                  /* outside (polygons are convex) */
+        best = y; found = 1;
+        hit[0] = p[0]; hit[1] = y; hit[2] = p[2];
+        n[0] = f->n[0]; n[1] = f->n[1]; n[2] = f->n[2];
+    }
+    return found;
+}
+
+/* ------------------------------------------------------------ dynamic lights
+ * Light objects (type 4): colour +56 (each byte b gives (2b - 255) / 255, so 128 is no light and
+ * below 128 darkens), position +64, radius +0x140, flags +40 (0x1 on, as the original's light walk
+ * 0x10035980 needs; 0x20 = not on models and sprites; 0x40 = only surfaces facing the light).
+ * Collected each frame (the original keeps up to 40, 0x10027460).
+ * Sprites and models: + (1 - d / r) x 0.7 x colour for each light in range (0x100164b0; models
+ * take the first 4, 0x10014a90). World: each polygon within range is drawn again, its own texture
+ * x a radial falloff x the light colour, added on (the original adds the light into the
+ * polygon's lightmap, which gives texture x (lightmap + light)).
+ */
+typedef struct { float p[3], r, c[3]; uint32_t fl; } DLight;
+static DLight g_dl[40];
+static int g_ndl;
+int g_dlights_on = 1;          /* [Display] DynamicLights */
+static void fog_apply(int sky, int black);
+
+static void dlights_collect(const uint8_t *bsp)
+{
+    g_ndl = 0;
+    if (!g_dlights_on || !bsp) return;
+    const uint8_t *nodes = *(const uint8_t *const *)(bsp + 0x10);
+    uint32_t nn = *(const uint32_t *)(bsp + 0x14);
+    if (!nodes || nn > 2000000 || !ok_ptr(nodes, (size_t)nn * 0x34)) return;
+    for (uint32_t i = 0; i < nn && g_ndl < 40; i++) {
+        const uint8_t *head = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x28);
+        if (!head) continue;
+        const uint8_t *cur = *(const uint8_t *const *)head;
+        for (int guard = 0; cur && cur != head && guard < 4096 && g_ndl < 40; guard++, cur = *(const uint8_t *const *)cur) {
+            const uint8_t *o = *(const uint8_t *const *)(cur + 8);
+            if (!o || !ok_ptr(o, 0x144) || o[118] != 4) continue;
+            uint32_t of = *(const uint32_t *)(o + 40);
+            float r = *(const float *)(o + 0x140);
+            if (!(of & 1) || !(r > 1.0f) || r > 100000.0f) continue;
+            int dup = 0;
+            for (int k = 0; k < g_ndl; k++) if (g_dl[k].fl == of && memcmp(g_dl[k].p, o + 64, 12) == 0 && g_dl[k].r == r) dup = 1;
+            if (dup) continue;
+            DLight *L = &g_dl[g_ndl++];
+            memcpy(L->p, o + 64, 12); L->r = r; L->fl = of;
+            for (int k = 0; k < 3; k++) L->c[k] = (2.0f * o[56 + k] - 255.0f) / 255.0f;
+        }
+    }
+    static int logged;
+    if (g_ndl && logged < 8) {
+        logged++;
+        g_log("dynamic lights: %d (first at %.0f %.0f %.0f, radius %.0f, colour %.2f %.2f %.2f, flags %x)",
+              g_ndl, g_dl[0].p[0], g_dl[0].p[1], g_dl[0].p[2], g_dl[0].r, g_dl[0].c[0], g_dl[0].c[1], g_dl[0].c[2], g_dl[0].fl);
+    }
+}
+
+/* light from dynamic lights at p, in 0..1 units (x 255 for sprites); max = how many lights */
+static int dlights_at(const float *p, float rgb[3], int max)
+{
+    int used = 0;
+    rgb[0] = rgb[1] = rgb[2] = 0;
+    for (int i = 0; i < g_ndl && used < max; i++) {
+        const DLight *L = &g_dl[i];
+        if (L->fl & 0x20) continue;
+        float dx = L->p[0] - p[0], dy = L->p[1] - p[1], dz = L->p[2] - p[2];
+        float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= L->r * L->r) continue;
+        float f = (1.0f - sqrtf(d2) / L->r) * 0.7f;
+        for (int k = 0; k < 3; k++) rgb[k] += f * L->c[k];
+        used++;
+    }
+    return used;
+}
+
+typedef struct { float n[3], d, mn[3], mx[3]; } PolyInfo;
+static struct { const uint8_t *bsp; PolyInfo *p; uint32_t n; } g_pinfo;
+static GLuint g_falloff_tex;
+
+static void pinfo_build(const uint8_t *bsp)
+{
+    free(g_pinfo.p); g_pinfo.p = NULL; g_pinfo.n = 0; g_pinfo.bsp = bsp;
+    uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return;
+    g_pinfo.p = (PolyInfo *)calloc(npoly, sizeof(PolyInfo));
+    if (!g_pinfo.p) return;
+    g_pinfo.n = npoly;
+    for (uint32_t i = 0; i < npoly; i++) {
+        PolyInfo *pi = &g_pinfo.p[i];
+        pi->mn[0] = 1; pi->mx[0] = -1;                 /* empty: never lit */
+        const uint8_t *p = polys[i];
+        if (!p || !ok_ptr(p, 0x48)) continue;
+        unsigned nv = *(const uint16_t *)(p + 0x44);
+        if (nv < 3 || nv > 256 || !ok_ptr(p, 0x48 + 24 * nv)) continue;
+        const float *a = *(const float *const *)(p + 0x48), *b = *(const float *const *)(p + 0x48 + 24),
+                    *c = *(const float *const *)(p + 0x48 + 48);
+        float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, w[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+        float n[3] = { u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0] };
+        float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len < 1e-6f) continue;
+        for (int k = 0; k < 3; k++) pi->n[k] = n[k] / len;
+        pi->d = pi->n[0] * a[0] + pi->n[1] * a[1] + pi->n[2] * a[2];
+        for (int k = 0; k < 3; k++) { pi->mn[k] = 1e30f; pi->mx[k] = -1e30f; }
+        for (unsigned j = 0; j < nv; j++) {
+            const float *v = *(const float *const *)(p + 0x48 + 24 * j);
+            for (int k = 0; k < 3; k++) { if (v[k] < pi->mn[k]) pi->mn[k] = v[k]; if (v[k] > pi->mx[k]) pi->mx[k] = v[k]; }
+        }
+    }
+}
+
+static void falloff_make(void)
+{
+    if (g_falloff_tex) return;
+    static uint8_t px[64 * 64];
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            float fx = (x + 0.5f) / 32.0f - 1.0f, fy = (y + 0.5f) / 32.0f - 1.0f;
+            float v = 1.0f - sqrtf(fx * fx + fy * fy);
+            px[y * 64 + x] = v <= 0 ? 0 : (uint8_t)(v * 255.0f + 0.5f);
+        }
+    glGenTextures(1, &g_falloff_tex);
+    glBindTexture(GL_TEXTURE_2D, g_falloff_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);    /* CLAMP_TO_EDGE */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 64, 64, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, px);
+}
+
+/* the world pass: main BSP polygons within each light's reach, added on */
+static unsigned dlights_world(const uint8_t *bsp)
+{
+    if (!g_ndl || !bsp || !glActiveTex || !glMultiTC2f) return 0;
+    if (g_pinfo.bsp != bsp) pinfo_build(bsp);
+    if (!g_pinfo.p) return 0;
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    falloff_make();
+    unsigned drawn = 0;
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -1.0f);
+    fog_apply(0, 1);                              /* fog to black: the added light fades out with distance */
+    glActiveTex(GL_TEXTURE1_);
+    glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, g_falloff_tex);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glActiveTex(GL_TEXTURE0_);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    float sat = g_saturate ? 2.0f : 1.0f;
+    for (int li = 0; li < g_ndl; li++) {
+        const DLight *L = &g_dl[li];
+        if (L->c[0] <= 0 && L->c[1] <= 0 && L->c[2] <= 0) continue;    /* darkening lights: not yet */
+        GLuint bound = (GLuint)-1;
+        for (uint32_t i = 0; i < g_pinfo.n; i++) {
+            const PolyInfo *pi = &g_pinfo.p[i];
+            if (pi->mn[0] > pi->mx[0]) continue;
+            /* sphere against the polygon's box, then its plane */
+            float e2 = 0;
+            for (int k = 0; k < 3; k++) {
+                float v = L->p[k] < pi->mn[k] ? pi->mn[k] - L->p[k] : L->p[k] > pi->mx[k] ? L->p[k] - pi->mx[k] : 0;
+                e2 += v * v;
+            }
+            if (e2 >= L->r * L->r) continue;
+            float h = pi->n[0] * L->p[0] + pi->n[1] * L->p[1] + pi->n[2] * L->p[2] - pi->d;
+            if ((L->fl & 0x40) && h < 0) continue;
+            float ah = h < 0 ? -h : h;
+            if (ah >= L->r) continue;
+            const uint8_t *p = polys[i];
+            const uint8_t *surf = *(const uint8_t *const *)(p + 0x14);
+            uint32_t sflags = surf ? *(const uint32_t *)(surf + 0x4c) : 0;
+            if (sflags & (0x4 | 0x10 | 0x20)) continue;        /* invisible, sky, full bright */
+            if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;
+            void *shared = surf ? *(void *const *)(surf + 0x44) : NULL;
+            Tex *t = shared ? *(Tex **)((uint8_t *)shared + 0x10) : NULL;
+            if (!t) continue;
+            if (t->id != bound) { glBindTexture(GL_TEXTURE_2D, t->id); bound = t->id; }
+            float I = (1.0f - ah / L->r) * 0.7f * sat;
+            float cr = L->c[0] * I, cg = L->c[1] * I, cb = L->c[2] * I;
+            glColor4f(cr > 0 ? cr : 0, cg > 0 ? cg : 0, cb > 0 ? cb : 0, 1);
+            float rp = sqrtf(L->r * L->r - h * h);
+            /* two directions in the polygon's plane */
+            const float *n = pi->n;
+            float a[3];
+            if (n[1] > 0.9f || n[1] < -0.9f) { a[0] = 1; a[1] = 0; a[2] = 0; }
+            else { a[0] = -n[2]; a[1] = 0; a[2] = n[0]; }     /* up x n */
+            float al = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            a[0] /= al; a[1] /= al; a[2] /= al;
+            float b[3] = { n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0] };
+            float k2 = 0.5f / rp;
+            float iw = 1.0f / t->w, ih = 1.0f / t->h;
+            unsigned nv = *(const uint16_t *)(p + 0x44);
+            glBegin(GL_TRIANGLE_FAN);
+            const uint8_t *v = p + 0x48;
+            for (unsigned k = 0; k < nv; k++, v += 24) {
+                const float *pt = *(const float *const *)v;
+                const float *uv = (const float *)(v + 4);
+                float dx = pt[0] - L->p[0], dy = pt[1] - L->p[1], dz = pt[2] - L->p[2];
+                glMultiTC2f(GL_TEXTURE1_, (dx * a[0] + dy * a[1] + dz * a[2]) * k2 + 0.5f,
+                                          (dx * b[0] + dy * b[1] + dz * b[2]) * k2 + 0.5f);
+                glTexCoord2f(uv[0] * iw, uv[1] * ih);
+                glVertex3f(pt[0], pt[1], pt[2]);
+            }
+            glEnd();
+            drawn++;
+        }
+    }
+    glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
+    glEnable(GL_TEXTURE_2D);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    glColor4f(1, 1, 1, 1);
+    fog_apply(0, 0);
+    return drawn;
+}
+
+static void draw_blob_shadow(const uint8_t *o)
+{
+    if (!g_shadows_on || !g_shadow_tex || !g_cur_world || !ok_ptr(o, 0xdc)) return;
+    const float *op = (const float *)(o + 64);
+    float dx = op[0] - g_cam_pos[0], dy = op[1] - g_cam_pos[1], dz = op[2] - g_cam_pos[2];
+    float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (dist > 1500.0f) return;
+    float a = (1000.0f - (dist < 1000.0f ? dist : 1000.0f)) * 0.255f;
+    if (a > 110.0f) a = 110.0f;
+    if (a < 1.0f) return;
+    const uint8_t *bsp = ok_ptr(g_cur_world, 12) ? *(const uint8_t *const *)(g_cur_world + 8) : NULL;
+    if (!bsp || !ok_ptr(bsp, 0x54)) return;
+    float hit[3], n[3];
+    if (!floor_below(bsp, op, hit, n)) return;
+    const float *mn = (const float *)(o + 0xc4), *mx = (const float *)(o + 0xd0);
+    float h = 0.75f * (mx[0] - mn[0]);             /* half of 1.5 x width */
+    if (!(h > 0.5f) || h > 2000.0f) return;
+    Tex *t = *(Tex **)((uint8_t *)g_shadow_tex + 0x10);
+    if (!t) { w3d_bind_texture(g_shadow_tex, 0); t = *(Tex **)((uint8_t *)g_shadow_tex + 0x10); }
+    if (!t) return;
+    /* two directions in the floor plane */
+    float t1[3] = { n[1], -n[0], 0 };              /* n x z */
+    float l1 = sqrtf(t1[0] * t1[0] + t1[1] * t1[1]);
+    if (l1 < 1e-4f) { t1[0] = 1; t1[1] = 0; l1 = 1; }
+    t1[0] /= l1; t1[1] /= l1;
+    float t2[3] = { n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0] };
+    float c[3] = { hit[0] + n[0] * 0.25f, hit[1] + n[1] * 0.25f, hit[2] + n[2] * 0.25f };
+
+    GLboolean blend = glIsEnabled(GL_BLEND), at = glIsEnabled(GL_ALPHA_TEST);
+    GLboolean dm; glGetBooleanv(GL_DEPTH_WRITEMASK, &dm);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_ALPHA_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -4.0f);
+    glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id);
+    glColor4f(1, 1, 1, a / 255.0f);
+    static const float cs[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+    glBegin(GL_QUADS);
+    for (int k = 0; k < 4; k++) {
+        glTexCoord2f(cs[k][0] * 0.5f + 0.5f, cs[k][1] * 0.5f + 0.5f);
+        glVertex3f(c[0] + (t1[0] * cs[k][0] + t2[0] * cs[k][1]) * h,
+                   c[1] + (t1[1] * cs[k][0] + t2[1] * cs[k][1]) * h,
+                   c[2] + (t1[2] * cs[k][0] + t2[2] * cs[k][1]) * h);
+    }
+    glEnd();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthMask(dm);
+    if (!blend) glDisable(GL_BLEND);
+    if (at) glEnable(GL_ALPHA_TEST);
+    glColor4f(1, 1, 1, 1);
+    static int logged;
+    if (logged < 3) { logged++; g_log("shadow: model %p at (%.0f %.0f %.0f), floor %.0f, alpha %.0f", (const void *)o, op[0], op[1], op[2], hit[1], a); }
+}
 static float g_model_light = 0.8f;
 
 
@@ -923,7 +1254,13 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             if (lv > 1.0f) lv = 1.0f;
         }
     }
-    glColor4f(lv, lv, lv, alpha / 255.0f);
+    {   /* plus nearby dynamic lights (the original takes up to 4 per model) */
+        float dl[3] = { 0, 0, 0 };
+        if (g_ndl) dlights_at((const float *)(o + 64), dl, 4);
+        float cr = lv + dl[0], cg = lv + dl[1], cb = lv + dl[2];
+        cr = cr < 0 ? 0 : cr > 1 ? 1 : cr; cg = cg < 0 ? 0 : cg > 1 ? 1 : cg; cb = cb < 0 ? 0 : cb > 1 ? 1 : cb;
+        glColor4f(cr, cg, cb, alpha / 255.0f);
+    }
     /* Hidden nodes: object +0x194 points to a list of node indices ending in 0xff. The player
        model uses it to hide the upper body that the separate torso and head models replace. */
     uint8_t hidden[MDL_MAXNODES];
@@ -1025,6 +1362,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     if (at) glEnable(GL_ALPHA_TEST);
     glPopMatrix();
     glColor4f(1, 1, 1, 1);
+    if (ofl & 0x2) draw_blob_shadow(o);
     *tris += nf;
     return 1;
 }
@@ -1374,7 +1712,6 @@ static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3])
     return 1;
 }
 int g_sprite_light = 1;                /* [Display] SpriteLighting */
-static const uint8_t *g_cur_world;
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
 static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 solid models, 3 the rest */
@@ -1470,11 +1807,20 @@ static unsigned draw_sprites(void)
                the scene's light scale (SceneDesc +0x50) plus the level's light at its position */
             unsigned cr8 = c[0], cg8 = c[1], cb8 = c[2];
             float lrgb[3];
-            if (g_sprite_light && !(ofl & 0x200) && lightgrid_sample(g_cur_world, p, lrgb)) {
-                const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
-                float sr = ls ? ls[0] : 1, sg = ls ? ls[1] : 1, sb = ls ? ls[2] : 1;
-                float r = c[0] * sr + lrgb[0], g = c[1] * sg + lrgb[1], b = c[2] * sb + lrgb[2];
-                cr8 = r > 255 ? 255 : (unsigned)r; cg8 = g > 255 ? 255 : (unsigned)g; cb8 = b > 255 ? 255 : (unsigned)b;
+            if (g_sprite_light && !(ofl & 0x200)) {
+                int have = lightgrid_sample(g_cur_world, p, lrgb);
+                float dl[3];
+                int nd = g_ndl ? dlights_at(p, dl, 40) : 0;
+                if (!have) lrgb[0] = lrgb[1] = lrgb[2] = 0;
+                if (have || nd) {
+                    const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
+                    float sr = ls ? ls[0] : 1, sg = ls ? ls[1] : 1, sb = ls ? ls[2] : 1;
+                    float r = c[0] * sr + lrgb[0], g = c[1] * sg + lrgb[1], b = c[2] * sb + lrgb[2];
+                    if (nd) { r += dl[0] * 255.0f; g += dl[1] * 255.0f; b += dl[2] * 255.0f; }
+                    cr8 = r > 255 ? 255 : r < 0 ? 0 : (unsigned)r;
+                    cg8 = g > 255 ? 255 : g < 0 ? 0 : (unsigned)g;
+                    cb8 = b > 255 ? 255 : b < 0 ? 0 : (unsigned)b;
+                }
             }
             glColor4ub((uint8_t)cr8, (uint8_t)cg8, (uint8_t)cb8, (uint8_t)alpha);
         }
@@ -2023,7 +2369,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             g_env_enable = CVAR("EnvMapEnable", 1) >= 0.5f;
             g_env_all = CVAR("EnvMapAll", 0) >= 0.5f;
             g_env_scale = CVAR("EnvScale", 1.0f);
-            g_env_pan = CVAR("EnvPanSpeed", 0.001f);
+            g_env_pan = CVAR("EnvPanSpeed", 0.0005f);
             if (!(g_env_scale > 0.001f)) g_env_scale = 1.0f;
 #undef CVAR
             if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
@@ -2070,8 +2416,14 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     }
 
     unsigned drawn = 0, lit = 0;
+    dlights_collect(bsp);
     fog_apply(0, 0);
     draw_bsp(world, bsp, &drawn, &lit);
+    if (g_ndl) {
+        unsigned nl = dlights_world(bsp);
+        static int dl_logged;
+        if (nl && dl_logged < 4) { dl_logged++; g_log("dynamic lights: %u world polygon passes", nl); }
+    }
     g_models_drawn = g_model_tris = 0;
     g_model_light = g_saturate ? 1.0f : 0.75f;
     g_nsprites = 0;

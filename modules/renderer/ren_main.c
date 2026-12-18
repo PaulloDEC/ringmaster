@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 53 (chrome)"
+#define REN_VERSION "Ringmaster renderer test 54 (blob shadows, dynamic lights)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -585,6 +585,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         { extern int g_sprite_light; g_sprite_light = (int)GetPrivateProfileIntA("Display", "SpriteLighting", 1, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
+        { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
+        { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
         g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
@@ -842,7 +844,14 @@ static void __cdecl r_ReadConsoleVariables(void)    { CALL_LOG("ReadConsoleVaria
 static void __cdecl r_UnknownE4(void *p)            { CALL_LOG("UnknownE4", "%p", p); }
 static void __cdecl r_UnknownE8(void)               { CALL_LOG("UnknownE8", ""); }
 static void __cdecl r_UnknownEC(void *a, int b, int c) { CALL_LOG("UnknownEC", "%p %d %d", a, b, c); }
-static void __cdecl r_SetEnvMap(void *p)            { CALL_LOG("SetEnvironmentMap", "%p", p); }
+/* The engine passes the game's ShadowTexture (textures\\shadow.dtx, a SharedTexture*) here:
+   the original uses it only for the blob shadow under flag-0x2 models (world3d.c). */
+static void __cdecl r_SetEnvMap(void *p)
+{
+    extern void *g_shadow_tex;
+    if (p != g_shadow_tex) logf_("SetEnvironmentMap (shadow texture) %p", p);
+    g_shadow_tex = p;
+}
 static void __cdecl r_SetGlobalPan(void *p)         { CALL_LOG("SetGlobalPan", "%p", p); }
 static void __cdecl r_SetFlagF8(int b)              { CALL_LOG("SetFlagF8", "%d", b & 0xff); }
 

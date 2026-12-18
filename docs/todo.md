@@ -98,11 +98,12 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
 - Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
-- Blob shadow under flag-0x2 models (the player; SetEnvironmentMap's texture), visible in
-  cutscenes / mirrors: to do.
+- Blob shadow under flag-0x2 models: test 54, awaiting confirmation (size approximate).
 - Mirrors and portals.
 - Model shadows (if KPC uses them).
-- Sprite lighting: done in test 52 (light grid); dynamic lights still to add.
+- Sprite lighting: done in test 52 (light grid).
+- Dynamic lights: test 54, awaiting confirmation. Not yet: darkening lights on the world, world
+  models (doors, platforms), per-vertex model shading.
 - Animation smoothing for objects between server updates.
 
 ## HUD (v0.1, added 18 Dec 2026)

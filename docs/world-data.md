@@ -472,7 +472,7 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
 
 - Renderer console variables (table at d3d.ren 0x10044498..): EnvMapEnable (int 0x101667dc,
   default 0; cshell sets "EnvMapEnable 1", or 0 for a low-detail option), EnvMapAll (0x10166820),
-  EnvPanSpeed (float 0x1004431c, 0.001), EnvScale (0x101667d0, 1.0). cshell also sets
+  EnvPanSpeed (float 0x1004431c, 0.0005), EnvScale (0x101667d0, 1.0). cshell also sets
   "EnvMap Textures\metal2.dtx"; the texture reaches the renderer as RenderStruct +0x100
   (SharedTexture*). Object +0x19c overrides it per object.
 - Model draw 0x1000fae0: chrome on when (EnvMapAll or object flag 0x20) and EnvMapEnable and a
@@ -487,3 +487,31 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   chrome shows (the reason model alpha masks aren't holes).
 - Freezer snapshot: THORNBLADE.ABC (first-person sword) flags 0x80061 and the black diamond
   pickups (0x14021, flags2 0x20) carry 0x20.
+
+## Blob shadow and dynamic lights (18 Dec, test 54)
+
+- Blob shadow (0x10029f20, from the model draw for object flag 0x2): skipped beyond 1500 units
+  from the camera; 0x10011290 casts a line 3000 units down from the object's position through the
+  world BSP (0x1000bb40) and returns the polygon and plane hit. Alpha = min(110, 0.255 x (1000 -
+  distance)). The texture is SetEnvironmentMap's (RenderStruct +0xf0 -> 0x101671fc), which the
+  engine fills from the game's "ShadowTexture textures\shadow.dtx" (cshell; client.exe "Unable to
+  find shadow texture"). A frame is built on the hit plane and the texture projected with a scale
+  from the object's width (object +0xc4 dims min, +0xd0 dims max; the player is +-20 x +-46 x +-20)
+  divided by 1.5 x a value not fully decoded; blend src alpha / inverse src alpha; console variable
+  ShadowZRange (17). Ringmaster: highest upward-facing visible polygon under the object (main BSP,
+  convex test in x/z), a square 1.5 x width laid on it (approximate size, not clipped to the
+  polygon). Freezer snapshot: floor found at y 512 under the player (position 558, dims -46).
+- Dynamic lights: object type 4. Colour +56 (byte b -> (2b - 255), so 128 = none, < 128 darkens),
+  position +64, radius +0x140, flags +40. The original walks its light list (0x10035980) only for
+  objects with flag 0x1 (or 0x400 in mirrors); 0x10027460 adds each light without flag 0x20 to the
+  model/sprite list (max 40, 0x1016664c, count 0x101665a0), then walks the BSP with the light's
+  sphere and queues the polygons in reach (box test; flag 0x40 = only polygons whose plane faces
+  the light) to have the light added to their lightmaps.
+  - Sprites (0x100164b0): + (1 - d / r) x 0.7 x (2b - 255) per channel for each light in range.
+  - Models (0x10014a90): up to 4 lights per model, the first a stand-in for the light grid.
+  - Snapshots so far only hold switched-off lights (flags 0; e.g. a cyan radius-200 light in the
+    fire-dog scene, a white radius-512 flag-0x40 light in the decal scene).
+  - Ringmaster (test 54): lights collected from the BSP node object lists each frame (flag 0x1);
+    sprites as the original; models get the sum at their centre (no per-vertex shading yet); world
+    polygons in reach drawn again with their texture x a radial falloff texture x colour, added
+    (darkening lights not yet drawn on the world; world models not lit).
