@@ -299,3 +299,4 @@ Test 26 implements this interface in OpenGL.
   Matrix 6 is the full world -> clip transform (DrawPoly multiplies by its 4th row).
 - GetTextureInfo scales are 1/width, 1/height: the blood code computes the far texture coordinate as (width - c) * scale (cshell 0x2006f6f0). Test 28 returned 1.0, so the blood texture tiled ~30 times per quad.
 - Blood canvases never turn blending on (state 0 stays 0, as in the original default at 0x10025a80); they rely on the scene-wide alpha test to cut the card to the splat. Test 30 alpha-tests canvas polygons whenever blending is off.
+- Some blood textures have no alpha mask (texture flags without 2). Test 31 gives canvas textures without alpha a black-keyed copy (black = transparent), on the assumption that the original colour-keys them.

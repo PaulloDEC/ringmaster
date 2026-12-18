@@ -43,7 +43,7 @@ typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
 typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
 typedef uint8_t *(__cdecl *PFN_PalColours)(void *pal);
 
-typedef struct { GLuint id; int w, h, alpha; } Tex;
+typedef struct { GLuint id; int w, h, alpha; GLuint kid; } Tex;   /* kid: black-keyed copy for effects */
 
 void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, int hor_plus)
 {
@@ -138,12 +138,51 @@ void w3d_bind_texture(void *shared, int force)
     if (ft) ft(shared);
 }
 
+
+/* Effects (canvases) drawn with textures that have no alpha mask treat black as see-through,
+   like the original's colour key. Built on first use from the engine's texture data. */
+static GLuint tex_keyed(void *shared, Tex *t)
+{
+    if (!t || t->alpha) return t ? t->id : 0;
+    if (t->kid) return t->kid;
+    PFN_GetTexture gt = *(PFN_GetTexture *)(g_rs + 0x04);
+    PFN_FreeTexture ft = *(PFN_FreeTexture *)(g_rs + 0x08);
+    PFN_PalColours pc = *(PFN_PalColours *)(g_rs + 0x10);
+    uint32_t tmp = 0;
+    uint8_t *d = gt ? gt(shared, &tmp) : NULL;
+    if (!d) return t->id;
+    int w = *(int *)(d + 0xc8), h = *(int *)(d + 0xcc);
+    uint8_t *px = *(uint8_t **)(d + 0xd4);
+    void *pal = *(void **)(d + 0xb8);
+    uint8_t *cols = (pal && pc) ? pc(pal) : NULL;
+    if (w > 0 && h > 0 && w <= 4096 && h <= 4096 && ok_ptr(px, (size_t)w * h) && ok_ptr(cols, 1024)) {
+        uint8_t *rgba = malloc((size_t)w * h * 4);
+        if (rgba) {
+            for (int i = 0; i < w * h; i++) {
+                const uint8_t *c = cols + px[i] * 4;
+                rgba[i * 4 + 0] = c[1]; rgba[i * 4 + 1] = c[2]; rgba[i * 4 + 2] = c[3];
+                rgba[i * 4 + 3] = (c[1] < 8 && c[2] < 8 && c[3] < 8) ? 0 : 255;
+            }
+            glGenTextures(1, &t->kid);
+            glBindTexture(GL_TEXTURE_2D, t->kid);
+            glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            free(rgba);
+        }
+    }
+    if (ft) ft(shared);
+    return t->kid ? t->kid : t->id;
+}
+
 void w3d_unbind_texture(void *shared)
 {
     if (!shared) return;
     Tex **slot = (Tex **)((uint8_t *)shared + 0x10);
     if (*slot) {
         glDeleteTextures(1, &(*slot)->id);
+        if ((*slot)->kid) glDeleteTextures(1, &(*slot)->kid);
         free(*slot);
         *slot = NULL;
     }
@@ -1041,7 +1080,7 @@ static void ci_bind_shared(void *shared)
         t = *(Tex **)((uint8_t *)shared + 0x10);
         if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
     }
-    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); g_ci_tw = t->w; g_ci_th = t->h; }
+    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex_keyed(shared, t)); g_ci_tw = t->w; g_ci_th = t->h; }
     else glDisable(GL_TEXTURE_2D);
 }
 static int __attribute__((thiscall)) ci_settex(CanvasIface *s, intptr_t x)
