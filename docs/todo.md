@@ -92,8 +92,6 @@ canvas particles (blood, fire, frost).
 Still missing or unconfirmed (need a snapshot where each appears):
 - Decals: blood splats on floors and walls. Possibly canvas particles with flag 0x8 (the
   world-space, own-rotation path) or oriented sprites (flag 0x8); unknown until seen.
-- Dynamic lights: muzzle flashes, fireballs and similar lighting nearby walls and models
-  (light objects; the original adds them on top of the lightmaps).
 - Water and other polygrids (object type 7).
 - Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
