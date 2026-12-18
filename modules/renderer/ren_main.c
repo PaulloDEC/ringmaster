@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 49 (portal fixes, decal diagnostics)"
+#define REN_VERSION "Ringmaster renderer test 50 (portal frame order, splat delete trace)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -654,11 +654,57 @@ static int __cdecl r_End3D(void)            { CALL_LOG("End3D", ""); g_in3d = 0;
 static int __cdecl r_IsIn3D(void)           { return g_in3d; }
 static int __cdecl r_StartOptimized2D(void) { CALL_LOG("StartOptimized2D", ""); g_inOpt2d = 1; return 1; }
 static void __cdecl r_EndOptimized2D(void)  { CALL_LOG("EndOptimized2D", ""); g_inOpt2d = 0; }
+
+/* ---- diagnostic: who deletes splat sprites? Wraps the client interface's DeleteObject
+   (cshell's interface pointer at cshell+0x1c8dfc, slot 0x260) and logs the caller for flat
+   sprites (flags 0xc set). [Debug] TraceDeletes=1 (default on in this test). */
+typedef int (__cdecl *PFN_DelObj)(void *obj);
+static PFN_DelObj g_real_del;
+static int g_trace_deletes = 1;
+static int __cdecl hook_del(void *obj)
+{
+    static int logged;
+    const uint8_t *o = (const uint8_t *)obj;
+    if (o && logged < 30) {
+        MEMORY_BASIC_INFORMATION mi;
+        if (VirtualQuery(o, &mi, sizeof mi) && mi.State == MEM_COMMIT && o[118] == 3 &&
+            (*(const uint32_t *)(o + 40) & 0xc) == 0xc) {
+            logged++;
+            void *ra = __builtin_return_address(0);
+            HMODULE m = NULL; char name[64] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)ra, &m))
+                GetModuleFileNameA(m, name, sizeof name);
+            const char *b = strrchr(name, '\\');
+            logf_("splat delete: object %p flags %x, called from %p (%s+0x%x)", obj, *(const uint32_t *)(o + 40), ra,
+                  b ? b + 1 : name, m ? (unsigned)((const uint8_t *)ra - (const uint8_t *)m) : 0u);
+        }
+    }
+    return g_real_del(obj);
+}
+static void install_delete_trace(void)
+{
+    static int done;
+    if (done || !g_trace_deletes) return;
+    HMODULE cs = GetModuleHandleA("cshell.dll");
+    if (!cs) return;
+    done = 1;
+    void ***pif = (void ***)((uint8_t *)cs + 0x1c8dfc);
+    MEMORY_BASIC_INFORMATION mi;
+    if (!VirtualQuery(pif, &mi, sizeof mi) || mi.State != MEM_COMMIT || !*pif) { logf_("delete trace: no client interface"); return; }
+    void **slot = (void **)((uint8_t *)*pif + 0x260);
+    DWORD old;
+    if (!VirtualProtect(slot, 4, PAGE_READWRITE, &old)) { logf_("delete trace: can't write slot"); return; }
+    g_real_del = (PFN_DelObj)*slot;
+    *slot = (void *)hook_del;
+    VirtualProtect(slot, 4, old, &old);
+    logf_("delete trace: DeleteObject %p wrapped", (void *)g_real_del);
+}
 static int __cdecl r_IsInOptimized2D(void)  { return g_inOpt2d; }
 static int __cdecl r_RenderScene(void *desc)
 {
     static int dumped_descs;
     CALL_LOG("RenderScene", "%p", desc);
+    install_delete_trace();
     g_scenesSinceContext++;
     if (dumped_descs < 1) { dumped_descs++; hexdump("SceneDesc", desc, 0x120); }
     if (g_glrc && g_screen) {

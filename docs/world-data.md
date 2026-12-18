@@ -432,3 +432,13 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   dark -> 255 108 255). Ringmaster read the fog variables every 64 frames, so sky layers appeared in
   steps; test 49 reads them every frame. Test 49 also leaves mirror/portal surfaces out of the
   normal pass (no polygon offset needed, so frame pieces in front of the glass stay in front).
+- Splat clip polygon (18 Dec): the game calls client interface slot 0x36c (client.exe 0x1caf540)
+  on each splat, which stores the hit polygon at sprite +0x154 (0x370 stores +0x160, rotation).
+  Value = model index << 16 | polygon index, 0xffff = main level (here 0xffff1850). The original
+  d3d.ren (0x1002f88e) clips flat sprites to that polygon (0x100301d0) and queues them per polygon.
+  Nothing in cshell's data keeps a splat (memory search: only the engine's lists, cshell's "last
+  created" 0x201d91fc, and Ringmaster's tracker). Test 50 wraps DeleteObject (slot 0x260) and logs
+  the caller for flat sprites, to find what deletes them after one frame.
+- Portal frame (test 50): the gold frame is three models (EXIT_A/B/C) just behind the portal
+  surface. Drawing order is now level + world models, then mirrors/portals (stencil against the
+  level only), then models and effects; portals leave their depth at the far plane.
