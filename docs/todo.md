@@ -137,3 +137,12 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Fixed in renderer test 56: crash after a mid-game resolution change (back-buffer count).
 - Confirmed 18 Dec (Paul): launcher test 2 + renderer test 56 work; Check tab fixed the mismatch,
   profile pick no longer crashes.
+
+## Bugs reported 18 Dec 2026 (evening)
+
+- Lens flares can draw over the first-person weapon.
+- Model shading by location: models (enemies, the weapon) darken in dark areas, but where the
+  darkening applies may not match the level. Check how the original lights models (light grid?
+  lightmap under the model? 0x10014a90) against ours.
+- Weapon field of view: a separate FOV for the first-person weapon, so a wide FOV doesn't show
+  the unmodelled parts of weapon models.
