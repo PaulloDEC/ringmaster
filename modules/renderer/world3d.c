@@ -161,7 +161,10 @@ static GLuint tex_keyed(void *shared, Tex *t)
             for (int i = 0; i < w * h; i++) {
                 const uint8_t *c = cols + px[i] * 4;
                 rgba[i * 4 + 0] = c[1]; rgba[i * 4 + 1] = c[2]; rgba[i * 4 + 2] = c[3];
-                rgba[i * 4 + 3] = (c[1] < 8 && c[2] < 8 && c[3] < 8) ? 0 : 255;
+                /* soft key: fully clear at black, fully solid from a quarter brightness up */
+                int m = c[1] > c[2] ? c[1] : c[2]; if (c[3] > m) m = c[3];
+                int a = (m - 4) * 4;
+                rgba[i * 4 + 3] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a);
             }
             glGenTextures(1, &t->kid);
             glBindTexture(GL_TEXTURE_2D, t->kid);
@@ -1030,11 +1033,14 @@ static void ci_apply(void)
 {
     /* With blending off, the original still drops transparent texels (alpha testing is on
        for its whole scene), which is what cuts blood cards down to the splat itself. */
-    if (g_ci.state[0]) { glEnable(GL_BLEND); glDisable(GL_ALPHA_TEST); }
-    else { glDisable(GL_BLEND); glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f); }
+    /* The blood code leaves blending off, but its splats have soft edges in the original;
+       blend by alpha either way and drop only nearly clear texels. */
+    glEnable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.02f);
     if (g_ci.state[1]) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     glDepthMask(g_ci.state[2] ? GL_TRUE : GL_FALSE);
-    glBlendFunc(d3dblend(g_ci.state[3]), d3dblend(g_ci.state[4]));
+    if (g_ci.state[0]) glBlendFunc(d3dblend(g_ci.state[3]), d3dblend(g_ci.state[4]));
+    else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 static void ci_poly(const uint8_t *v, int n, int camspace)
 {

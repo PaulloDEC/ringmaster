@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 31 (blood colour key)"
+#define REN_VERSION "Ringmaster renderer test 32 (soft blood)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
