@@ -179,3 +179,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - tools/start_original_renderer.bat swaps in d3d_original.ren (the US 1.13 d3d.ren) as d3d.ren,
   runs the game, and restores Ringmaster's renderer afterwards. Do not use RenderDLL for this:
   the engine saves it to autoexec.cfg and the profile and reloads the renderer on restarts.
+
+## Next session (18 Dec 2026): decompile the original renderer first
+- See docs/decompile-plan.md. Water is parked at renderer test 68 (surface placement, tint and
+  wave fine; Paul reports the surface still looks fully opaque from above and below).
