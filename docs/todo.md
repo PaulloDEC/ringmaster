@@ -111,3 +111,12 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - A user-chosen HUD scale setting.
 - Popup text during play (pickup / objective messages, etc.): check whether the HUD work covers
   it; scale and place it the same way.
+
+## From the settings audit (18 Dec 2026, docs/settings-audit.md)
+
+- Gamma / brightness: Ringmaster ignores the game's Gamma setting (the original set a gamma ramp).
+- New launcher: write autoexec.cfg directly with a backup, enforce the required values (InputRate 1,
+  CanvasParticles 1, c_AllowBlood 1, RenderDLL d3d.ren), reset the dead renderer switches, show
+  what differs from the defaults, "Reset to Ringmaster defaults".
+- Test on Windows 10/11: Miles 3D sound providers, DirectMusic music.
+- Decide what to do about dead options in the in-game Options menus.
