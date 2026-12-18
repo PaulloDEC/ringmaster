@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 56 (back-buffer count fix)"
+#define REN_VERSION "Ringmaster renderer test 57 (close pass for the weapon)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -348,6 +348,7 @@ static LRESULT CALLBACK ring_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (LOWORD(lp) == HTCLIENT) { SetCursor(NULL); return TRUE; }
         break;
     case WM_ACTIVATEAPP:
+        logf_("window %s", wp ? "activated" : "deactivated (switched away)");
         if (wp) SetCursor(NULL);
         clip_to_window(wp != 0);
         break;
@@ -585,6 +586,7 @@ static int __cdecl r_Init(RenderInit *in)
         g_mirrors_on = (int)GetPrivateProfileIntA("Display", "Mirrors", 1, ini);
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         { extern int g_sprite_light; g_sprite_light = (int)GetPrivateProfileIntA("Display", "SpriteLighting", 1, ini); }
+        { extern int g_model_grid_light; g_model_grid_light = (int)GetPrivateProfileIntA("Display", "ModelLighting", 1, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
         { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }

@@ -1066,6 +1066,8 @@ static float g_model_light = 0.8f;
 /* Model brightness: the average of the lightmap on the BSP node the model hangs from
    (a cheap stand-in for the original's per-vertex model lighting). */
 static const uint8_t *g_model_node_poly;
+int g_model_grid_light = 1;    /* [Display] ModelLighting: 1 = light grid at the model (original), 0 = old (node polygon) */
+static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3]);
 static const uint8_t *g_ll_key[1024];
 static float g_ll_val[1024];
 static void lightlevel_flush(void) { memset(g_ll_key, 0, sizeof g_ll_key); }
@@ -1246,7 +1248,14 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         glDepthMask(GL_FALSE);
     }
     float lv = g_model_light;
-    if (g_model_node_poly) {
+    float grid[3];
+    int have_grid = 0;
+    if (g_model_grid_light && g_cur_world && lightgrid_sample(g_cur_world, (const float *)(o + 64), grid)) {
+        /* as the original (d3d.ren 0x10014a90): the light grid's colour where the model stands,
+           as a light 128 units in front of it on the camera's side; here as an even colour */
+        have_grid = 1;
+        for (int k = 0; k < 3; k++) grid[k] /= 255.0f;
+    } else if (g_model_node_poly) {
         float l = lightmap_level(g_model_node_poly);
         if (l >= 0) {
             lv = l * (g_saturate ? 2.0f : 1.0f) * 1.5f;   /* lift a little: models were lit per vertex */
@@ -1257,7 +1266,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     {   /* plus nearby dynamic lights (the original takes up to 4 per model) */
         float dl[3] = { 0, 0, 0 };
         if (g_ndl) dlights_at((const float *)(o + 64), dl, 4);
-        float cr = lv + dl[0], cg = lv + dl[1], cb = lv + dl[2];
+        float cr = (have_grid ? grid[0] : lv) + dl[0], cg = (have_grid ? grid[1] : lv) + dl[1], cb = (have_grid ? grid[2] : lv) + dl[2];
         cr = cr < 0 ? 0 : cr > 1 ? 1 : cr; cg = cg < 0 ? 0 : cg > 1 ? 1 : cg; cb = cb < 0 ? 0 : cb > 1 ? 1 : cb;
         glColor4f(cr, cg, cb, alpha / 255.0f);
     }
@@ -2043,6 +2052,12 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
 /* Objects hang off the level BSP's nodes (node +0x28: circular ObjectList {prev, next, object}).
    KPC object: +40 flags (1 = visible), +64 position, +76 rotation, +118 type (2 = world model);
    world model +320 -> WorldData {+4 BSP in world space at its original placement}. */
+/* "Really close" objects (flag 0x40: the first-person weapon and its effects) are drawn in a
+   pass of their own after everything else, over a cleared depth buffer, as the original does
+   (d3d.ren 0x1002b9a0: VS_MODELS_CLOSE, VS_SPRITES_CLOSE...). So lens flares and other
+   no-depth sprites never cover the weapon, and the weapon never sinks into walls. */
+static int g_close_pass, g_close_seen;
+
 static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     static const uint8_t *seen[8192];
@@ -2065,6 +2080,10 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 uint32_t of = *(const uint32_t *)(o + 40);
                 if (g_in_mirror) { if (!(of & 0x401) || (of & 0x40)) continue; }
                 else if (!(of & 1)) continue;
+                if (!g_in_mirror && o[118] != 2) {
+                    int close = (of & 0x40) != 0;
+                    if (close != g_close_pass) { if (close) g_close_seen++; continue; }
+                }
                 /* phases: 1 = world models only, 2 = everything else (see w3d_render_scene) */
                 if (g_wm_phase == 1 && o[118] != 2) continue;
                 if (g_wm_phase >= 2 && o[118] == 2) continue;
@@ -2431,6 +2450,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     mirror_collect(bsp, NULL);
     /* level and world models, then mirrors / portals (marked against the level only), then
        models and effects, so models near a portal or mirror sort against it correctly */
+    g_close_pass = 0; g_close_seen = 0;
     g_wm_phase = 1;
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 2;
@@ -2442,6 +2462,33 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */
     unsigned nspr = draw_sprites();
     glDisable(GL_FOG);
+    if (g_close_seen) {
+        /* the close pass: fresh depth over the view, then the close models and effects */
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(vx, vy, vw, vh);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
+        glDisable(GL_BLEND);
+        glEnable(GL_TEXTURE_2D);
+        glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+        glColor4f(1, 1, 1, 1);
+        g_close_pass = 1;
+        g_nsprites = 0;
+        fog_apply(0, 0);
+        g_wm_phase = 2;
+        nobj += draw_world_models(world, bsp, &drawn, &lit);
+        g_wm_phase = 3;
+        nobj += draw_world_models(world, bsp, &drawn, &lit);
+        g_wm_phase = 0;
+        fog_apply(0, !g_sprite_blend);
+        nspr += draw_sprites();
+        glDisable(GL_FOG);
+        g_close_pass = 0;
+        static int close_logged;
+        if (close_logged < 3) { close_logged++; g_log("close pass: %d close objects", g_close_seen); }
+    }
     {
         static unsigned fr2, last = 0xffffffff;
         if (++fr2 % 600 == 0 && nspr != last) { last = nspr; g_log("sprites: %u drawn", nspr); }

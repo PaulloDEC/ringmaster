@@ -236,3 +236,24 @@ sizes a loop. Ringmaster only logged the call ("UnknownE4"), so cshell read stac
 created surfaces until it overran memory (crash at cshell+0x23f19). Fixed in renderer test 56.
 Also seen in that run: psycho.exe passes `+DisableJoystick 1` (a registry value left from the
 crash tests); harmless while the proxy hides joysticks.
+
+## Close pass, model lighting, alt-tab (18 Dec 2026, renderer test 57)
+
+- **Close pass.** The original sorts objects flagged 0x40 ("really close": the first-person
+  weapon and its effects) into their own visible sets (VS_MODELS_CLOSE, VS_SPRITES_CLOSE,
+  VS_SPRITES_CLOSE_NOZ, VS_MODELS_TRANSLUCENT_CLOSE; d3d.ren 0x1002b6a0, 0x100267f0) and draws
+  them after everything else (0x1002b9a0): clear the depth buffer over the view rect, set
+  0x1016672c = 1 so every list draw takes its CLOSE list, draw models, canvases, sprites,
+  translucent models. Ringmaster drew the weapon with the other solid models, so no-depth
+  sprites (lens flares) drawn later covered it. Test 57 adds the same close pass.
+- **Model lighting.** The original (0x10014a90) samples the light grid at the model's position
+  (0x10010af0), and adds a light of that colour (grid / 255) 128 units from the model towards
+  the camera (radius 262144), then up to 3 dynamic lights. Ringmaster used the lightmap of the
+  BSP node's splitting polygon, which can be anywhere in the node: wrong places went dark.
+  Test 57 uses the light grid's colour at the model (as an even colour; the original's
+  front-lit shading per vertex is not copied yet). `[Display] ModelLighting=0` = old method.
+- **Alt-tab.** The engine's window procedure (client.exe 0x1ca6be0) handles WM_ACTIVATEAPP:
+  switching back runs 0x1cf34f0, which shuts the renderer down and starts it again (with
+  ShowWindow SW_RESTORE), the same restart as a resolution change, where the unwritten
+  back-buffer count (fixed in test 56) could crash. Test 57 logs "window activated /
+  deactivated" to confirm.

@@ -127,7 +127,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 
 ## Alt-tab crash (reported 18 Dec 2026)
 
-- The game crashes soon after alt-tab or any switch away from it (Ringmaster renderer, fullscreen
+- Probably fixed by test 56 (same renderer restart as a resolution change); test 57 logs focus changes. The game crashed soon after alt-tab or any switch away from it (Ringmaster renderer, fullscreen
   borderless). Needs a log from a run that crashed this way.
 
 ## Launcher test 1 feedback (18 Dec 2026)
@@ -140,9 +140,9 @@ Still missing or unconfirmed (need a snapshot where each appears):
 
 ## Bugs reported 18 Dec 2026 (evening)
 
-- Lens flares can draw over the first-person weapon.
-- Model shading by location: models (enemies, the weapon) darken in dark areas, but where the
-  darkening applies may not match the level. Check how the original lights models (light grid?
-  lightmap under the model? 0x10014a90) against ours.
+- Lens flares can draw over the first-person weapon: test 57 (close pass), to confirm.
+- Model shading by location: test 57 uses the light grid at the model (as the original), to
+  confirm. Still to copy: the original's per-vertex front lighting (light 128 units towards the
+  camera).
 - Weapon field of view: a separate FOV for the first-person weapon, so a wide FOV doesn't show
-  the unmodelled parts of weapon models.
+  the unmodelled parts of weapon models. Natural place: the new close pass (own projection).
