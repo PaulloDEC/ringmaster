@@ -2196,31 +2196,45 @@ static int wm_see_through(const uint8_t *o)
     return sf && ok_ptr(sf, 0x50) && (*(const uint32_t *)(sf + 0x4c) & 0x8);
 }
 
-/* Blend a see-through world model by its object alpha (+59; the water is 178 of 255) through
-   the GL constant colour, since its polygons carry their own vertex colours and lightmaps. */
-typedef void (APIENTRY *PFN_BlendColor)(float, float, float, float);
-static PFN_BlendColor glBlendColor_;
+/* Blend a see-through world model by texture alpha x object alpha (+59). The water's own
+   texture (ct_water1.dtx, DTX flags 0x0a) has an alpha mask averaging 0.75 (0.53..0.93);
+   with the object's 178/255 that is ~0.53, brighter wave crests more opaque, which is how the
+   original looks (test 65 used the object alpha alone: too bright and too opaque). Texture
+   unit 0 is set to combine: colour = texture x vertex colour, alpha = texture x constant. */
+static GLfloat g_wm_saved_aref;
 static void wm_blend_begin(const uint8_t *o)
 {
-    static int tried, logged;
-    if (!tried) { tried = 1; glBlendColor_ = (PFN_BlendColor)(void *)wglGetProcAddress("glBlendColor"); }
+    static int logged;
     float a = o[59] / 255.0f;
+    GLfloat ec[4] = { 0, 0, 0, a };
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, 0x8570);      /* GL_COMBINE */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8571, GL_MODULATE);             /* COMBINE_RGB */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8580, GL_TEXTURE);              /* SOURCE0_RGB */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8581, 0x8577);                  /* SOURCE1_RGB = PRIMARY_COLOR */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8590, GL_SRC_COLOR);            /* OPERAND0_RGB */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8591, GL_SRC_COLOR);            /* OPERAND1_RGB */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8572, GL_MODULATE);             /* COMBINE_ALPHA */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8588, GL_TEXTURE);              /* SOURCE0_ALPHA */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8589, 0x8576);                  /* SOURCE1_ALPHA = CONSTANT */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8598, GL_SRC_ALPHA);            /* OPERAND0_ALPHA */
+    glTexEnvi(GL_TEXTURE_ENV, 0x8599, GL_SRC_ALPHA);            /* OPERAND1_ALPHA */
+    glTexEnvf(GL_TEXTURE_ENV, 0x8573, 1.0f);                    /* RGB_SCALE */
+    glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, ec);
+    glGetFloatv(GL_ALPHA_TEST_REF, &g_wm_saved_aref);
+    glAlphaFunc(GL_GREATER, 0.0f);
     glEnable(GL_BLEND);
-    if (glBlendColor_) {
-        glBlendColor_(0, 0, 0, a);
-        glBlendFunc(0x8003 /* GL_CONSTANT_ALPHA */, 0x8004 /* GL_ONE_MINUS_CONSTANT_ALPHA */);
-    } else {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     if (logged < 6) {
         logged++;
-        g_log("see-through world model %p (type %u, flags %08x): colour %u %u %u alpha %u%s", (const void *)o,
-              o[118], *(const uint32_t *)(o + 40), o[56], o[57], o[58], o[59], glBlendColor_ ? "" : " (no glBlendColor)");
+        g_log("see-through world model %p (type %u, flags %08x): colour %u %u %u alpha %u, x texture alpha", (const void *)o,
+              o[118], *(const uint32_t *)(o + 40), o[56], o[57], o[58], o[59]);
     }
 }
 static void wm_blend_end(void)
 {
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glAlphaFunc(GL_GREATER, g_wm_saved_aref);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

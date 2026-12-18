@@ -433,3 +433,8 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
   close (weapon) pass clears depth and reruns phases 2 and 3; see-through world models now
   belong to phase 3, so the water was drawn again over the cleared depth. Test 66 keeps world
   models out of the close pass.
+- Test 66: placement right, but the surface too bright and too opaque. Paul's screenshots (same
+  spot): vanilla water RGB mean (11, 59, 51), spread ~11; Ringmaster (18, 95, 82), spread ~31.
+  ct_water1.dtx has DTX flags 0x0a (alpha mask): 4-bit alpha averaging 0.755 (5-95% 0.67-0.87).
+  Test 67 blends see-through world models by texture alpha x object alpha (unit 0 combine,
+  alpha = TEXTURE x CONSTANT), ~0.53 for the water, alpha test off for the draw.

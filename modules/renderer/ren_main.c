@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 66 (water kept out of the weapon pass)"
+#define REN_VERSION "Ringmaster renderer test 67 (water: texture alpha x object alpha)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
