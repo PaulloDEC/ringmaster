@@ -33,7 +33,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 34 (sky debug)"
+#define REN_VERSION "Ringmaster renderer test 35 (sky parallax)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -554,6 +554,9 @@ static int __cdecl r_Init(RenderInit *in)
         g_fog_setting = (int)GetPrivateProfileIntA("Display", "Fog", 1, ini);
         g_sprite_blend = (int)GetPrivateProfileIntA("Display", "SpriteBlend", 0, ini);
         g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
+        extern int g_sky_parallax, g_sky_sharp;
+        g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
+        g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);

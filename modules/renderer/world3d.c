@@ -559,6 +559,8 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
 }
 
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
+static const float *g_cull_eye;      /* set while drawing the sky: object-space eye position */
+int g_sky_sharp = 1;                 /* [Renderer] SkySharp */
 static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
@@ -567,7 +569,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
     BspLm *bl = lm_for_bsp(world, bsp, polys, npoly);
     LmSlot *slots = bl ? bl->slots : NULL;
     int use_lm = glActiveTex && glMultiTC2f && slots && g_lm.npages > 0;
-    if (bl && glClientActiveTex && use_lm) {
+    if (bl && glClientActiveTex && use_lm && !g_cull_eye) {
         if (!bl->mesh.built) build_mesh(bl, polys, npoly, use_lm);
         if (bl->mesh.b) {
             set_lightmap_env();
@@ -598,12 +600,24 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
         unsigned nv = *(uint16_t *)(p + 0x44);
         if (nv < 3 || nv > 256) continue;
+        if (g_cull_eye) {       /* draw only polygons facing the eye, as the original's sky walk does */
+            const float *a = *(const float **)(p + 0x48), *b = *(const float **)(p + 0x48 + 24),
+                        *c = *(const float **)(p + 0x48 + 48);
+            float u0 = b[0] - a[0], u1 = b[1] - a[1], u2 = b[2] - a[2];
+            float w0 = c[0] - a[0], w1 = c[1] - a[1], w2 = c[2] - a[2];
+            float n0 = u1 * w2 - u2 * w1, n1 = u2 * w0 - u0 * w2, n2 = u0 * w1 - u1 * w0;
+            if (n0 * (g_cull_eye[0] - a[0]) + n1 * (g_cull_eye[1] - a[1]) + n2 * (g_cull_eye[2] - a[2]) <= 0) continue;
+        }
         Tex *t = NULL;
         void *shared = surf ? *(void **)(surf + 0x44) : NULL;
         if (shared) t = *(Tex **)((uint8_t *)shared + 0x10);
         GLuint id = t ? t->id : 0;
         if (id != bound) {
-            if (id) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id); }
+            if (id) {
+                glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
+                /* sky textures: no mipmap blending, which dimmed the one-pixel stars */
+                if (g_cull_eye && g_sky_sharp) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            }
             else glDisable(GL_TEXTURE_2D);
             bound = id;
         }
@@ -1339,6 +1353,7 @@ static void fog_apply(int sky, int black)
    seen from the box's centre with the player's view direction; the level's sky surfaces
    are left out, so the sky shows through them. */
 int g_sky_debug = 0;         /* [Debug] SkyOpaque */
+int g_sky_parallax = 1;      /* [Renderer] SkyParallax */
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect)
 {
     const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xa0);
@@ -1358,40 +1373,82 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
         if (!m) return 0;
         for (int k = 0; k < 3; k++) c[k] /= (float)m;
     }
+    /* The original (d3d.ren 0x100197d0) doesn't sit the sky camera at the box centre: it moves
+       it between the two points at +0x88 / +0x94 in proportion to where the player is inside
+       the level's bounding box (main BSP +0xe0 min / +0xec max). Near layers (clouds) shift
+       against the far backdrop as the player moves: the sky's parallax. */
+    {
+        const float *p0 = (const float *)(desc + 0x88), *p1 = (const float *)(desc + 0x94);
+        const float *cam = (const float *)(desc + 0xc4);
+        const uint8_t *mb = world ? *(const uint8_t *const *)(world + 8) : NULL;
+        if (g_sky_parallax && mb && ok_ptr(mb, 0xf8)) {
+            const float *wmn = (const float *)(mb + 0xe0), *wmx = (const float *)(mb + 0xec);
+            int ok = 1; float e[3];
+            for (int k = 0; k < 3; k++) {
+                float span = wmx[k] - wmn[k];
+                if (!(span > 1.0f) || !(p1[k] >= p0[k] - 1e5f)) { ok = 0; break; }
+                e[k] = p0[k] + (cam[k] - wmn[k]) / span * (p1[k] - p0[k]);
+            }
+            if (ok) memcpy(c, e, sizeof e);
+        }
+    }
     uint8_t d2[0xf0];
     memcpy(d2, desc, sizeof d2);
     memcpy(d2 + 0xc4, c, 12);
     set_camera(d2, aspect);
     fog_apply(1, 0);
     unsigned drawn = 0, lit = 0, count = 0;
-    /* Sky layers (clouds) use their textures' alpha as soft transparency, not cut-outs.
-       Alpha-testing them punched hard-edged holes in the cloud layers. */
     GLboolean at = glIsEnabled(GL_ALPHA_TEST);
     glDisable(GL_ALPHA_TEST);
-    glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-    /* Two passes: solid backdrop pieces first, then the see-through layers (object flag
-       0x2000: the cloud sheets). (Test 33 also applied each piece's +324 transform; that hid
-       the distant city, so sky pieces are drawn where they're stored.) */
-    for (int pass = 0; pass < 2; pass++)
+    /* As the original (0x1001eed0): pieces are painted in list order with the depth buffer off,
+       so later pieces cover earlier ones (the city goes over the clouds). Pieces whose first
+       polygon is see-through (surface flag 0x8) blend; the rest are opaque. Inside a piece the
+       original walks its BSP back to front and skips polygons facing away; here the depth
+       buffer (cleared per piece) does the sorting and the facing test is done per polygon. */
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *o = objs[i];
         if (!o || !ok_ptr(o, 0x1c8) || o[118] != 2 || !(*(const uint32_t *)(o + 40) & 1)) continue;
-        if (((*(const uint32_t *)(o + 40) & 0x2000) != 0) != pass) continue;
         const uint8_t *wd = *(const uint8_t *const *)(o + 320);
         if (!wd || !ok_ptr(wd, 8)) continue;
         const uint8_t *wbsp = *(const uint8_t *const *)(wd + 4);
         if (!wbsp || !ok_ptr(wbsp, 0x70)) continue;
+        uint32_t np = *(const uint32_t *)(wbsp + 0x50);
+        uint8_t *const *pl = *(uint8_t *const *const *)(wbsp + 0x4c);
+        int see_through = 0;
+        if (np && pl && ok_ptr(pl, 4) && pl[0] && ok_ptr(pl[0], 0x18)) {
+            const uint8_t *sf = *(const uint8_t *const *)(pl[0] + 0x14);
+            if (sf && ok_ptr(sf, 0x50)) see_through = (*(const uint32_t *)(sf + 0x4c) & 0x8) != 0;
+        }
+        if (see_through && !g_sky_debug) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+        /* +324: the piece's transform (the original applies it to every vertex) */
+        const float *a = (const float *)(o + 324);
+        int xf = ok_ptr(a, 64) && a[15] == 1.0f;
+        float eye[3] = { c[0], c[1], c[2] };
+        if (xf) {       /* eye into the piece's space (rotation part is orthonormal) */
+            float d0 = c[0] - a[3], d1 = c[1] - a[7], d2v = c[2] - a[11];
+            eye[0] = a[0] * d0 + a[4] * d1 + a[8] * d2v;
+            eye[1] = a[1] * d0 + a[5] * d1 + a[9] * d2v;
+            eye[2] = a[2] * d0 + a[6] * d1 + a[10] * d2v;
+            float m[16];
+            for (int r = 0; r < 4; r++)
+                for (int k = 0; k < 4; k++) m[k * 4 + r] = a[r * 4 + k];
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            glMultMatrixf(m);
+        }
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glDepthMask(see_through ? GL_FALSE : GL_TRUE);
         unsigned before = drawn;
-        if (g_sky_debug) { glDisable(GL_BLEND); }
+        g_cull_eye = eye;
         draw_bsp(world, wbsp, &drawn, &lit);
-        if (g_sky_debug) { glEnable(GL_BLEND); }
+        g_cull_eye = NULL;
+        if (xf) glPopMatrix();
         if (g_sky_log < 12) {
             g_sky_log++;
-            g_log("sky object %u/%u: flags %08x pass %d, %u polygons in BSP, %u drawn, position (%.0f %.0f %.0f)",
-                  i + 1, n, *(const uint32_t *)(o + 40), pass, *(const uint32_t *)(wbsp + 0x50), drawn - before,
-                  ((const float *)(o + 64))[0], ((const float *)(o + 64))[1], ((const float *)(o + 64))[2]);
+            g_log("sky object %u/%u: flags %08x %s, %u polygons, %u facing the eye; eye (%.0f %.0f %.0f)",
+                  i + 1, n, *(const uint32_t *)(o + 40), see_through ? "blended" : "opaque",
+                  np, drawn - before, c[0], c[1], c[2]);
         }
         count++;
     }

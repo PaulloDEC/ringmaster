@@ -309,3 +309,18 @@ the clouds; test 33 draws objects with flag 0x2000 after the rest. The cloud obj
 between snapshots (+324 transform and position unchanged) and the SetGlobalPan structs are
 all zero, so what animates the clouds is still unknown. cshell.dll has PanSky, PanSkyTexture,
 PanSkyScaleX/Z, PanSkyOffsetX console variables; d3d.ren has SkyScale and EnvPanSpeed.
+
+Sky, from the original d3d.ren (18 Dec, test 35):
+- Sky camera (0x100197d0): t = (camera - level min) / (level max - level min) per axis, using the
+  main BSP's bounds at `+0xe0` / `+0xec`; sky eye = SceneDesc `+0x88` + t x (`+0x94` - `+0x88`).
+  In R1M1a that's a 168 x 102 x 504 box around the sky centre, so the near cloud sheets slide
+  against the backdrop as the player moves. That is the cloud "movement"; nothing pans them.
+- Drawing (0x1001eed0): z test and z write off; pieces in list order (floor, backdrop, cloud,
+  cloud, city), so the city covers the clouds. A piece whose first polygon has surface flag 0x8
+  blends (SRCALPHA / INVSRCALPHA); others are opaque. Each piece is walked back to front through
+  its BSP, drawing only polygons that face the eye, with every vertex put through the piece's
+  `+324` matrix (near identity for these pieces).
+- Test 33/34 moved the clouds after the city, which hid the city behind them; with the camera
+  fixed at the centre the clouds never moved, so they read as part of the backdrop.
+- Facing check: (v1 - v0) x (v2 - v0) points to the front; from the sky eye only each cloud
+  box's underside and the floor's top face pass.
