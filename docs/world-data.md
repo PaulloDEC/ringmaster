@@ -442,3 +442,12 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
 - Portal frame (test 50): the gold frame is three models (EXIT_A/B/C) just behind the portal
   surface. Drawing order is now level + world models, then mirrors/portals (stencil against the
   level only), then models and effects; portals leave their depth at the far plane.
+- Test 50 run: no "splat delete" lines, so cshell never deletes splats through the client interface
+  (slot 0x260); the engine removes them itself after one frame. Engine code touching sprite +0x154:
+  0x1caf540 (set via interface), 0x1d03cb0 (another setter, sends an update if object +0xf4 & 4),
+  0x1cee255 / 0x1cfc72e (reset to -1 at creation). Deletion point still to be found in client.exe.
+- Portal frame, second try (test 51): the three frame models share one texture whose alpha marks
+  shiny parts, not holes; EXIT_A (the plate, colour alpha 229-238) is semi-transparent and wrote no
+  depth, so in test 49 the portal covered the rim, and in test 50 the plate covered the portal.
+  Order now: world models, solid models, mirrors/portals (portal depth restored like a mirror's),
+  then see-through models and effects.

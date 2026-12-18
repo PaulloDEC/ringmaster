@@ -1265,7 +1265,7 @@ static void decal_frame_end(void)
 
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
-static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 the rest */
+static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 solid models, 3 the rest */
 static int g_sky_window;       /* drawing the sky inside a portal surface */
 static const uint8_t *g_cur_desc; static float g_cur_aspect;
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect);
@@ -1501,15 +1501,9 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
             g_sky_window = 1;
             draw_sky(g_cur_desc, world, g_cur_aspect);
             g_sky_window = 0;
-            /* a portal is a hole onto the sky: its depth stays at the far plane, so models
-               behind its surface (the fortune teller's gold frame) still draw over it */
             glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
-            glDisable(GL_STENCIL_TEST);
-            glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
-            glEnable(GL_TEXTURE_2D);
-            glColor4f(1, 1, 1, 1);
-            continue;
         }
+        if (!portal) {
         /* 3: the scene reflected across the plane, clipped to the room side */
         float R[16] = {
             1 - 2 * n[0] * n[0], -2 * n[1] * n[0],     -2 * n[2] * n[0],     0,
@@ -1560,7 +1554,10 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
             glEnd();
             glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST);
         }
-        /* 5: put the mirror's own depth back, so later drawing sorts against the glass */
+        }   /* !portal */
+        /* 5: put the mirror's (or portal's) own depth back, so later drawing sorts against it:
+           semi-transparent models behind a portal (the fortune teller's plate) stay hidden, the
+           frame's rim in front of it shows */
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDisable(GL_TEXTURE_2D);
         glDepthFunc(GL_ALWAYS); glDepthMask(GL_TRUE);
@@ -1601,7 +1598,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 else if (!(of & 1)) continue;
                 /* phases: 1 = world models only, 2 = everything else (see w3d_render_scene) */
                 if (g_wm_phase == 1 && o[118] != 2) continue;
-                if (g_wm_phase == 2 && o[118] == 2) continue;
+                if (g_wm_phase >= 2 && o[118] == 2) continue;
+                {   /* 2 = solid models, 3 = see-through models (colour alpha < 255) and effects */
+                    int solid_model = o[118] == 1 && o[59] == 255;
+                    if (g_wm_phase == 2 && !solid_model) continue;
+                    if (g_wm_phase == 3 && solid_model) continue;
+                }
             }
             unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
             while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
@@ -1942,8 +1944,10 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
        models and effects, so models near a portal or mirror sort against it correctly */
     g_wm_phase = 1;
     unsigned nobj = draw_world_models(world, bsp, &drawn, &lit);
-    draw_mirrors(world, bsp);
     g_wm_phase = 2;
+    nobj += draw_world_models(world, bsp, &drawn, &lit);
+    draw_mirrors(world, bsp);
+    g_wm_phase = 3;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 0;
     fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */

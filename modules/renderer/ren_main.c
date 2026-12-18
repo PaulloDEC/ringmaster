@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 50 (portal frame order, splat delete trace)"
+#define REN_VERSION "Ringmaster renderer test 51 (portal depth order)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
