@@ -179,46 +179,42 @@ State in effect when the water (a type-9 container, first polygon surface flags 
 So the original's blending is exactly what test 68 intended: texture alpha only, src-alpha blend, no
 depth writes, no lightmap. The blend states themselves are not why Ringmaster looks opaque.
 
-### Why Ringmaster's water is opaque (found in Ringmaster's own code)
+### Why Ringmaster's water is opaque (confirmed with Paul's 19 Dec snapshot)
 
-The level holds two objects for each container: the client's (flags 0x41210101, colour 255 255 255,
-**alpha 178**) and the server's (flags 0x40000101, colour 0 0 0, **alpha 255**), sharing the same
-geometry (findings.md, 18 Dec). Since test 65, `draw_world_models` (modules/renderer/world3d.c)
-classifies a world model as see-through only when `o[59] < 255` (object alpha) and the first
-polygon has surface flag 0x8. The server copy has alpha 255, so it is **not** see-through, and it is
-drawn in phase 1 as a **solid, lightmapped world model** with alpha testing; ct_water1's alpha
-(0.67-0.87) passes the alpha test everywhere. The blended client copy then lies on top of an opaque
-copy of itself, which reads as fully opaque from above and below. This also fits test 66's report
-("too opaque") arriving one build after test 65 introduced the alpha check.
+Snapshot: R1M1, on the pier looking down at the water, renderer test 68. Each water container is
+two objects sharing one WorldData, for example at (208, -46, -48):
 
-### Which copy the original draws (to confirm)
+| Object | Flags | Colour / alpha | +0x13c | Original | Test 68 |
+|---|---|---|---|---|---|
+| 0x03722000 | 0x00000101 | 0 0 0 / 255 | 0 | **drawn**, translucent list (surface flag 0x8): texture alpha | solid, lightmapped (alpha 255 failed test 65's rule) |
+| 0x256404e0 | 0x41210101 | 255 255 255 / 178 | non-zero | **never reached**: the walk stops at it | blended |
 
-The original classifies by the first polygon's surface flag only (`Pass_WorldModels`), so either
-copy would go to the translucent list. Drawing both would blend the surface twice (about 1 - 0.245^2
-= 0.94 coverage); Paul's vanilla screenshot (green 59.1 against 54.2 for texture x alpha) fits one
-layer. The original's object walk (`VisWalkNodeObjects` 0x100362f0, confirmed in the disassembly at
-0x1003632d) **stops reading a node's object list at the first object whose +0x13c is non-zero**, and
-also skips objects with flag 0x1000, type 7 (polygrids, handled separately) or already drawn this
-frame (+0x74 == frame stamp). Ringmaster's node walk applies none of these. Most likely the server
-copies carry a non-zero +0x13c (or follow such an object in the list); **not yet confirmed**: needs
-one snapshot read (below).
+- In all 231 non-empty node lists, the objects with +0x13c = 0 come first; the original's walk
+  (`VisWalkNodeObjects` 0x100362f0, `jne` at 0x10036335) stops at the first non-zero one.
+- +0x13c marks the **server's** copy: every one of the 99 models with Ringmaster's server-copy model
+  flag (+360 bit 2) has it set, and none of the 44 client models do. So findings.md's 18 Dec labels
+  for the water were swapped: the white, alpha-178 object (flags 0x41210101) is the server's copy;
+  the black, alpha-255 one is the client's, and it is the one the original draws.
+- Test 65 made world models see-through only when the object alpha is below 255, and kept only
+  flag-0x200000 objects in that pass. Both rules picked the server's copy: it was blended, while the
+  client's copy (the one the original draws) was drawn solid and lightmapped underneath. That is the
+  opaque water.
 
-### Proposed change (not made; for Paul's go-ahead)
+### Change made in renderer test 69 (19 Dec)
 
-1. Walk the node object lists as the original does: stop at the first object with +0x13c != 0, skip
-   flag 0x1000 and type 7, draw each object once per frame.
-2. Classify world models as the original: first polygon's surface flag 0x8 -> translucent list, drawn
-   after the translucent models, particles, polygrids and line systems, blended by texture alpha with
-   depth writes off, skipping flag-0x4 surfaces; object alpha ignored. This replaces test 65's
-   alpha < 255 rule (which existed only to keep the pier and fences from vanishing behind water;
-   with the walk fixed, the pier should be drawn the original's way and its look re-checked).
-3. Keep alpha testing out of anything the original draws blended, since the original's alpha test
-   never rejects (ALPHAFUNC ALWAYS).
+`modules/renderer/world3d.c`:
+1. `node_list_end()`: the node object walks (`draw_world_models`, `dlights_collect`) stop at the first
+   object with +0x13c != 0, as 0x100362f0. Objects with flag 0x1000 are skipped, also as 0x100362f0.
+2. A world model is translucent when its first polygon's surface has flag 0x8 (0x10030aa0); object
+   colour and alpha play no part. The flag-0x200000 filter is gone (the server copies never get there).
+3. Unchanged: the translucent pass itself (test 68: texture alpha, src-alpha blend, no depth writes,
+   no lightmap). Its alpha test (GREATER 0) only drops fully clear texels, which blending would not
+   show anyway.
 
-Snapshot check before building: Paul attaches any F11 snapshot taken near water (`[Debug]
-Snapshot=1`); with `tools/snapshot.py`, read `u32(obj + 0x13c)` for both container objects (type 9,
-same +320 WorldData) and the order of the two in their BSP node's object list. If the server copy (or
-an object before it) has +0x13c != 0, point 1 alone removes the opaque copy.
+Effect in the snapshot (client copies only, visible): 4 water containers and 11 flag-0x8 world models
+(pier and similar, object flags 0x2001) are now blended as in the original; 5 world models stay solid.
+To check in game: the water from above and below, and the pier and fences (they now blend instead of
+alpha-testing, with no depth writes, as the original), and doors (previously drawn twice: both copies).
 
 ## Other open items this settles or touches
 

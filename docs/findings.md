@@ -466,6 +466,10 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   0x1001ade0 via the line systems, which restore DESTBLEND). Ringmaster's opaque look: the server
   copy of the container (alpha 255) is drawn as a solid world model since test 65.
 - The original's node object walk (0x100362f0) stops at the first object with +0x13c != 0 and skips
-  flag 0x1000; Ringmaster does neither (to confirm with a snapshot which objects carry +0x13c).
+  flag 0x1000. Confirmed with the 19 Dec pier snapshot: +0x13c is set on every **server** copy and
+  node lists hold the client's objects first. **Correction to the 18 Dec water notes above:** the
+  white, alpha-178 container (flags 0x41210101, flag 0x200000) is the server's copy; the black,
+  alpha-255 one (flags 0x101) is the client's and the one the original draws. Ringmaster test 69
+  walks the lists as the original (render-state-map.md).
 - Console variables: the full table (109 entries) is in `tools/ghidra/cvars.tsv`. The float at
   0x10166920, called the mirror flag above, is the `VisInterval` variable in that table.

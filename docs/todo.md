@@ -189,5 +189,6 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - 19 Dec: decompilation done (Ghidra 12.2, tools/ghidra), docs/render-state-map.md written. Water:
   the original's blending is texture alpha / SRCALPHA-INVSRCALPHA / no depth writes, as test 68
   intended. Ringmaster's opacity comes from drawing the container's server copy (alpha 255) as a
-  solid world model since test 65. Proposed fix in render-state-map.md, waiting on one snapshot
-  check (+0x13c of both container copies) and Paul's go-ahead.
+  solid world model since test 65 (+0x13c marks server copies; the black alpha-255 container is
+  the client's). Renderer test 69: object walk as the original. Needs Paul's in-game check (water
+  above/below, pier, fences, doors).

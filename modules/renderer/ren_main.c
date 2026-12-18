@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 68 (water drawn as the original: no lightmap, texture alpha)"
+#define REN_VERSION "Ringmaster renderer test 69 (object walk as the original: server copies skipped; translucent world models by surface flag)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

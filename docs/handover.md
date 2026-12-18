@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 68. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 69 (19 Dec; untested). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -51,16 +51,16 @@ Open:
 - `docs/render-state-map.md`: device defaults, every pass of 0x1002bdc0 with the states it sets and
   leaves, the translucent world-model walk, and the water conclusion.
 - Water: the original's blending is texture alpha, SRCALPHA / INVSRCALPHA, z writes off, no lightmap
-  (what test 68 intended). Ringmaster's opacity: the container's **server copy** (alpha 255) is drawn
-  solid in phase 1 since test 65's alpha < 255 rule. Proposed fix in render-state-map.md
-  (original's object walk: stop at +0x13c != 0, skip flag 0x1000; classify translucent world models
-  by surface flag 0x8 only). Waiting on: one snapshot read (+0x13c of both container copies) and
-  Paul's go-ahead. No renderer code changed, no test package built.
+  (what test 68 intended). Cause of the opacity, confirmed with Paul's pier snapshot: +0x13c marks
+  server copies (node lists hold client objects first; the original's walk stops at +0x13c != 0),
+  and test 65's alpha < 255 rule blended the server's copy while drawing the client's solid.
+- Renderer test 69 (committed, built, not yet packaged): walks node lists as the original and makes
+  world models translucent by surface flag 0x8 alone.
 
 ## Next session
-1. Paul's snapshot check (render-state-map.md, "Snapshot check"), then implement the water fix,
-   citing the decompiled functions; ask before building the test package.
-2. Then, from the same decompilation: polygon decals (0x1000d460 / 0x1002ba70), polygrids
+1. Paul's verdict on test 69 (water above and below, pier and fences now blended, doors no longer
+   drawn twice). Build the package only after asking.
+2. Then, from the decompilation: polygon decals (0x1000d460 / 0x1002ba70), polygrids
    (0x1002d8e0 / 0x1002d990), the alpha-test question for canvases and fences, animated textures.
 
 ## Files the new session needs (the workspace does not carry over)

@@ -830,6 +830,16 @@ static int g_ndl;
 int g_dlights_on = 1;          /* [Display] DynamicLights */
 static void fog_apply(int sky, int black);
 
+/* The original's object walk (d3d.ren 0x100362f0, VisWalkNodeObjects) stops reading a BSP node's
+   object list at the first object whose +0x13c is non-zero, and skips flag 0x1000. In single
+   player +0x13c is set on the server's copy of each object, and every node list holds the client's
+   objects first (checked in the 19 Dec water snapshot: 231 lists, no exception; all 99 server-flagged
+   models had +0x13c set, no client model did). See docs/render-state-map.md. */
+static int node_list_end(const uint8_t *o)
+{
+    return ok_ptr(o, 0x140) && *(const uint32_t *)(o + 0x13c) != 0;
+}
+
 static void dlights_collect(const uint8_t *bsp)
 {
     g_ndl = 0;
@@ -843,10 +853,11 @@ static void dlights_collect(const uint8_t *bsp)
         const uint8_t *cur = *(const uint8_t *const *)head;
         for (int guard = 0; cur && cur != head && guard < 4096 && g_ndl < 40; guard++, cur = *(const uint8_t *const *)cur) {
             const uint8_t *o = *(const uint8_t *const *)(cur + 8);
+            if (o && node_list_end(o)) break;
             if (!o || !ok_ptr(o, 0x144) || o[118] != 4) continue;
             uint32_t of = *(const uint32_t *)(o + 40);
             float r = *(const float *)(o + 0x140);
-            if (!(of & 1) || !(r > 1.0f) || r > 100000.0f) continue;
+            if (!(of & 1) || (of & 0x1000) || !(r > 1.0f) || r > 100000.0f) continue;
             int dup = 0;
             for (int k = 0; k < g_ndl; k++) if (g_dl[k].fl == of && memcmp(g_dl[k].p, o + 64, 12) == 0 && g_dl[k].r == r) dup = 1;
             if (dup) continue;
@@ -2246,14 +2257,16 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         const uint8_t *cur = *(const uint8_t **)head;
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
+            if (o && node_list_end(o)) break;     /* the rest of the list is the server's copies */
             if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10)) continue;
             /* type 9 = container (water, lava...): a world model to draw, as the original
                (d3d.ren type table 0x10046058 gives it the world-model handler 0x100305e0) */
             int is_wm = o[118] == 2 || o[118] == 9;
-            /* only world models the game makes see-through (object alpha < 255, the water) are
-               blended; flag-0x8 world models at full alpha (fences, the pier, grates) stay in
-               the solid pass with their texture holes cut out, as before test 64 */
-            int wm_trans = is_wm && o[59] < 255 && wm_see_through(o);
+            /* As the original (d3d.ren 0x10030aa0, Pass_WorldModels): a world model whose first
+               polygon's surface has flag 0x8 goes to the translucent list, whatever the object's
+               colour or alpha (the water's drawn copy is colour 0 0 0 alpha 255); test 65's
+               alpha < 255 rule picked the server's copy and drew the client's solid. */
+            int wm_trans = is_wm && wm_see_through(o);
             {
                 /* As the original (d3d.ren 0x10036337): in a mirror, objects flagged 0x400 are drawn
                    even when hidden - the player's own body. The first-person weapon and other
@@ -2261,6 +2274,7 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 uint32_t of = *(const uint32_t *)(o + 40);
                 if (g_in_mirror) { if (!(of & 0x401) || (of & 0x40)) continue; }
                 else if (!(of & 1)) continue;
+                if (of & 0x1000) continue;        /* the original's walk skips these too */
                 if (!g_in_mirror && !is_wm) {
                     int close = (of & 0x40) != 0;
                     if (close != g_close_pass) { if (close) g_close_seen++; continue; }
@@ -2268,9 +2282,7 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 /* phases: 1 = world models only, 2 = everything else (see w3d_render_scene) */
                 /* see-through world models (first polygon's surface flag 0x8, as the original's
                    0x10030b08 sends them to VS_WORLDMODELS_TRANSLUCENT) go with the see-through
-                   pass, blended by the object's alpha; only the client's copy (flag 0x200000):
-                   the server's copy shares the geometry and is black and opaque */
-                if (wm_trans && !(of & 0x200000)) continue;
+                   pass; the server's copy never gets here (node_list_end) */
                 /* world models are never part of the close pass (it redraws the see-through phase
                    over a cleared depth buffer for the weapon: the water showed through walls) */
                 if (is_wm && g_close_pass) continue;
