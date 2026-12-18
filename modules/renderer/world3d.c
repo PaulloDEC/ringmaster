@@ -989,7 +989,10 @@ static GLenum d3dblend(uint32_t v)
 }
 static void ci_apply(void)
 {
-    if (g_ci.state[0]) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    /* With blending off, the original still drops transparent texels (alpha testing is on
+       for its whole scene), which is what cuts blood cards down to the splat itself. */
+    if (g_ci.state[0]) { glEnable(GL_BLEND); glDisable(GL_ALPHA_TEST); }
+    else { glDisable(GL_BLEND); glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f); }
     if (g_ci.state[1]) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     glDepthMask(g_ci.state[2] ? GL_TRUE : GL_FALSE);
     glBlendFunc(d3dblend(g_ci.state[3]), d3dblend(g_ci.state[4]));
@@ -1085,7 +1088,7 @@ static unsigned draw_canvas(const uint8_t *o)
     fn(&g_ci, o, *(void *const *)(o + 0x168));
     g_ci_step = "back from game";
     g_canvas_obj = NULL;
-    glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glColor4f(1, 1, 1, 1);
     return 1;
 }
