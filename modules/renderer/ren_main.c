@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 46 (mirror fixes)"
+#define REN_VERSION "Ringmaster renderer test 47 (portal sky window)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

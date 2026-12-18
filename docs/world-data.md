@@ -410,3 +410,8 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
 - Objects in mirrors (d3d.ren 0x10036337): while the mirror flag (float 0x10166920) is set, an
   object is drawn if visible (0x1) OR flagged 0x400 - the player's own body (PABLO parts 0x488,
   0xac8a). Test 46 does the same and leaves out 0x40 (really close: first-person weapon).
+- Portal (18 Dec, user's screenshot of the original): the fortune teller's portal shows the level's
+  own sky (purple, stars, moving clouds) as through a window. Test 47 treats Mirror surfaces with
+  no modifiers (+0x5a == 0) as sky windows: the sky pieces are painted inside the stencil from the
+  sky camera, no depth clears. This rule is inferred from the two examples so far, not yet traced
+  in the original's code.

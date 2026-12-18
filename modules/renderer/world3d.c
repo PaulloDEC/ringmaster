@@ -1220,6 +1220,9 @@ static unsigned draw_canvas(const uint8_t *o)
 
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
+static int g_sky_window;       /* drawing the sky inside a portal surface */
+static const uint8_t *g_cur_desc; static float g_cur_aspect;
+static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect);
 static unsigned g_spr_first;   /* draw_sprites draws g_sprites[g_spr_first..] */
 static unsigned draw_sprites(void)
 {
@@ -1453,6 +1456,18 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         glDepthRange(0, 1); glDepthFunc(GL_LEQUAL);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
+        /* Portal: a Mirror surface with no modifiers (e.g. the fortune teller's portal, intro)
+           shows the level's sky as through a window (user's reference screenshot); mirrors with
+           modifiers (OVERLAY etc.) reflect. */
+        const uint8_t *msf = *(const uint8_t *const *)(p + 0x14);
+        int portal = msf && ok_ptr(msf, 0x5c) && *(const uint16_t *)(msf + 0x5a) == 0;
+        if (portal && g_cur_desc) {
+            g_sky_window = 1;
+            draw_sky(g_cur_desc, world, g_cur_aspect);
+            g_sky_window = 0;
+            glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
+            goto restore_depth;
+        }
         /* 3: the scene reflected across the plane, clipped to the room side */
         float R[16] = {
             1 - 2 * n[0] * n[0], -2 * n[1] * n[0],     -2 * n[2] * n[0],     0,
@@ -1503,6 +1518,7 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
             glEnd();
             glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST);
         }
+    restore_depth:
         /* 5: put the mirror's own depth back, so later drawing sorts against the glass */
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDisable(GL_TEXTURE_2D);
@@ -1708,6 +1724,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     unsigned drawn = 0, lit = 0, count = 0;
     GLboolean at = glIsEnabled(GL_ALPHA_TEST);
     glDisable(GL_ALPHA_TEST);
+    if (g_sky_window) glDisable(GL_DEPTH_TEST);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     /* As the original (0x1001eed0): pieces are painted in list order with the depth buffer off,
        so later pieces cover earlier ones (the city goes over the clouds). Pieces whose first
@@ -1745,14 +1762,14 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
             glPushMatrix();
             glMultMatrixf(m);
         }
-        glClear(GL_DEPTH_BUFFER_BIT);
-        glDepthMask(see_through ? GL_FALSE : GL_TRUE);
+        if (g_sky_window) glDepthMask(GL_FALSE);      /* inside a portal: painted in order */
+        else { glClear(GL_DEPTH_BUFFER_BIT); glDepthMask(see_through ? GL_FALSE : GL_TRUE); }
         unsigned before = drawn;
         g_cull_eye = eye;
         draw_bsp(world, wbsp, &drawn, &lit);
         g_cull_eye = NULL;
         if (xf) glPopMatrix();
-        if (g_sky_log < 12) {
+        if (g_sky_log < 12 && !g_sky_window) {
             g_sky_log++;
             g_log("sky object %u/%u: flags %08x %s, %u polygons, %u facing the eye; eye (%.0f %.0f %.0f)",
                   i + 1, n, *(const uint32_t *)(o + 40), see_through ? "blended" : "opaque",
@@ -1764,7 +1781,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     glDepthMask(GL_TRUE);
     if (at) glEnable(GL_ALPHA_TEST);
     glDisable(GL_FOG);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    if (!g_sky_window) glClear(GL_DEPTH_BUFFER_BIT);
     set_camera(desc, aspect);
     return count;
 }
@@ -1858,6 +1875,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     {
         const int *vr = (const int *)(desc + 0xa8);
         float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
+        g_cur_desc = desc; g_cur_aspect = aspect;
         unsigned ns = draw_sky(desc, world, aspect);
         static int sky_logged;
         if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }
