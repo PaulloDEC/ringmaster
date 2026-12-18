@@ -227,7 +227,8 @@ static void lm_free(void)
 }
 
 static void lightlevel_flush(void);
-void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); lightlevel_flush(); }
+static int g_sky_log;
+void w3d_forget_world(void) { lm_free(); ok_ptr_flush(); lightlevel_flush(); g_sky_log = 0; }
 
 static int lm_new_page(void)
 {
@@ -1337,6 +1338,7 @@ static void fog_apply(int sky, int black)
    separate box in the level. +0x70 / +0x7c hold that box's min / max. They are drawn first,
    seen from the box's centre with the player's view direction; the level's sky surfaces
    are left out, so the sky shows through them. */
+int g_sky_debug = 0;         /* [Debug] SkyOpaque */
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect)
 {
     const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xa0);
@@ -1370,8 +1372,8 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     /* Two passes: solid backdrop pieces first, then the see-through layers (object flag
-       0x2000: the cloud sheets), so the clouds are drawn over the backdrop. Each piece is
-       placed with its current transform (+324), since cloud layers can move like doors. */
+       0x2000: the cloud sheets). (Test 33 also applied each piece's +324 transform; that hid
+       the distant city, so sky pieces are drawn where they're stored.) */
     for (int pass = 0; pass < 2; pass++)
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *o = objs[i];
@@ -1381,17 +1383,15 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
         if (!wd || !ok_ptr(wd, 8)) continue;
         const uint8_t *wbsp = *(const uint8_t *const *)(wd + 4);
         if (!wbsp || !ok_ptr(wbsp, 0x70)) continue;
-        const float *a = (const float *)(o + 324);
-        if (a[15] == 1.0f) {
-            float m[16];
-            for (int r = 0; r < 4; r++)
-                for (int c = 0; c < 4; c++) m[c * 4 + r] = a[r * 4 + c];
-            glPushMatrix();
-            glMultMatrixf(m);
-            draw_bsp(world, wbsp, &drawn, &lit);
-            glPopMatrix();
-        } else {
-            draw_bsp(world, wbsp, &drawn, &lit);
+        unsigned before = drawn;
+        if (g_sky_debug) { glDisable(GL_BLEND); }
+        draw_bsp(world, wbsp, &drawn, &lit);
+        if (g_sky_debug) { glEnable(GL_BLEND); }
+        if (g_sky_log < 12) {
+            g_sky_log++;
+            g_log("sky object %u/%u: flags %08x pass %d, %u polygons in BSP, %u drawn, position (%.0f %.0f %.0f)",
+                  i + 1, n, *(const uint32_t *)(o + 40), pass, *(const uint32_t *)(wbsp + 0x50), drawn - before,
+                  ((const float *)(o + 64))[0], ((const float *)(o + 64))[1], ((const float *)(o + 64))[2]);
         }
         count++;
     }
