@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 5)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 6)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -423,7 +423,10 @@ static void create_controls(void)
     for (int t = 0; t < TAB_COUNT; t++) {
         TCITEMA ti; memset(&ti, 0, sizeof ti); ti.mask = TCIF_TEXT; ti.pszText = (char *)k_tab_names[t];
         TabCtrl_InsertItem(g_tab, t, &ti);
-        g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "", WS_CHILD | (t == 0 ? WS_VISIBLE : 0) | WS_VSCROLL | WS_CLIPCHILDREN,
+        /* No WS_CLIPCHILDREN: the group boxes are children too, and with visual styles they do
+           not paint their inside, so clipping them out of the page's background left whatever
+           was on screen before (the previous tab) showing through them. */
+        g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "", WS_CHILD | (t == 0 ? WS_VISIBLE : 0) | WS_VSCROLL,
                                      0, 0, 10, 10, g_main, NULL, g_inst, NULL);
         SetWindowLongPtrA(g_pages[t], GWLP_USERDATA, t);
         if (t == TAB_CHECK) ShowScrollBar(g_pages[t], SB_VERT, FALSE);
@@ -439,7 +442,7 @@ static void create_controls(void)
         if (s->tab < 0 || s->tab == TAB_CHECK) continue;
         HWND page = g_pages[s->tab];
         if (!group || gtab != s->tab || strcmp(group, s->group) != 0) {
-            gbox = CreateWindowExA(0, "BUTTON", s->group, WS_CHILD | WS_VISIBLE | BS_GROUPBOX, 0, 0, 10, 10, page, NULL, g_inst, NULL);
+            gbox = CreateWindowExA(0, "BUTTON", s->group, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 0, 0, 10, 10, page, NULL, g_inst, NULL);
             group = s->group; gtab = s->tab;
         }
         g_ctl[i].group = gbox;

@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 59 (model lighting as the original)"
+#define REN_VERSION "Ringmaster renderer test 60 (switching away: focus watcher)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -49,14 +49,18 @@ static void exe_dir_file(char *p, const char *name)
     strncat(p, name, MAX_PATH - strlen(p) - 1);
 }
 
+static CRITICAL_SECTION g_log_cs;   /* the focus watcher thread logs too */
+static int g_log_cs_ready;
 static void logf_(const char *fmt, ...)
 {
     if (!g_log) return;
+    if (g_log_cs_ready) EnterCriticalSection(&g_log_cs);
     LARGE_INTEGER n; QueryPerformanceCounter(&n);
     fprintf(g_log, "[%10.2f ms] ", (double)(n.QuadPart - g_q0.QuadPart) * 1000.0 / g_qf.QuadPart);
     va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
     fputc('\n', g_log);
     fflush(g_log);
+    if (g_log_cs_ready) LeaveCriticalSection(&g_log_cs);
 }
 
 static void hexdump(const char *what, const void *p, size_t n)
@@ -342,19 +346,142 @@ static void clip_to_window(int on)
     ClipCursor(&r);
 }
 
+/* ---- switching away (alt-tab) ----
+   The engine only stops pulling the cursor to the middle of the window, and only shuts the
+   renderer down, when WM_ACTIVATEAPP(FALSE) reaches its window procedure. Test 59's log
+   showed no such message at all, even with Task Manager in front, so test 60 logs every
+   focus message the window gets, and a watcher thread checks which window is really in
+   front. If another program is in front and the engine was never told, the watcher posts
+   the message itself (ini [Display] FocusFallback=1). */
+static volatile LONG g_wnd_msgs;        /* messages seen by our hook */
+static volatile LONG g_app_active = -1; /* last WM_ACTIVATEAPP the engine got: -1 none yet, 0, 1 */
+static volatile LONG g_app_synth;       /* the last one was posted by the watcher */
+static int g_focus_fallback = 1, g_min_on_switch = 1;
+static int g_focus_log_left = 400;
+
+static const char *msg_name(UINT m)
+{
+    switch (m) {
+    case WM_ACTIVATE: return "WM_ACTIVATE";
+    case WM_ACTIVATEAPP: return "WM_ACTIVATEAPP";
+    case WM_NCACTIVATE: return "WM_NCACTIVATE";
+    case WM_SETFOCUS: return "WM_SETFOCUS";
+    case WM_KILLFOCUS: return "WM_KILLFOCUS";
+    case WM_SYSKEYDOWN: return "WM_SYSKEYDOWN";
+    case WM_SYSKEYUP: return "WM_SYSKEYUP";
+    case WM_SYSCOMMAND: return "WM_SYSCOMMAND";
+    case WM_SHOWWINDOW: return "WM_SHOWWINDOW";
+    case WM_SIZE: return "WM_SIZE";
+    case WM_CANCELMODE: return "WM_CANCELMODE";
+    case WM_CAPTURECHANGED: return "WM_CAPTURECHANGED";
+    }
+    return NULL;
+}
+
 static LRESULT CALLBACK ring_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    InterlockedIncrement(&g_wnd_msgs);
+    {
+        const char *nm = msg_name(msg);
+        if (nm && g_focus_log_left > 0) {
+            g_focus_log_left--;
+            logf_("wndproc: %s wp %08lx lp %08lx (foreground %p)", nm, (unsigned long)wp, (unsigned long)lp,
+                  (void *)GetForegroundWindow());
+        }
+    }
     switch (msg) {
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT) { SetCursor(NULL); return TRUE; }
         break;
-    case WM_ACTIVATEAPP:
-        logf_("window %s", wp ? "activated" : "deactivated (switched away)");
+    case WM_ACTIVATEAPP: {
+        int synth = lp == 0x52494e47;   /* 'RING': posted by our watcher */
+        logf_("window %s%s", wp ? "activated" : "deactivated (switched away)", synth ? " [posted by Ringmaster]" : "");
+        InterlockedExchange(&g_app_active, wp ? 1 : 0);
+        InterlockedExchange(&g_app_synth, synth);
         if (wp) SetCursor(NULL);
         clip_to_window(wp != 0);
-        break;
+        WNDPROC prev = g_prevProc;
+        LRESULT r = CallWindowProcA(prev, h, msg, wp, lp);
+        if (!wp && !g_windowed && g_min_on_switch) {
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+            logf_("window: minimised while switched away");
+        }
+        return r;
+    }
     }
     return CallWindowProcA(g_prevProc, h, msg, wp, lp);
+}
+
+static HWND g_watch_hwnd;               /* the game window, kept across renderer restarts */
+static HANDLE g_watch_thread;
+
+static void describe_window(HWND w, char *out, size_t n)
+{
+    char cls[64] = "", title[64] = "";
+    DWORD pid = 0;
+    if (w) {
+        GetClassNameA(w, cls, sizeof cls);
+        GetWindowThreadProcessId(w, &pid);
+        /* not for the game's own windows: that would wait on the game's thread */
+        if (pid != GetCurrentProcessId()) GetWindowTextA(w, title, sizeof title);
+    }
+    snprintf(out, n, "%p class '%s' title '%s' pid %lu%s", (void *)w, cls, title, (unsigned long)pid,
+             pid == GetCurrentProcessId() ? " (the game)" : "");
+}
+
+static DWORD WINAPI focus_watch(void *unused)
+{
+    (void)unused;
+    HWND last = (HWND)-1;
+    int other_polls = 0, ours_polls = 0;
+    LONG last_msgs = 0; DWORD last_msg_log = GetTickCount();
+    for (;;) {
+        Sleep(200);
+        HWND gw = g_watch_hwnd;
+        if (!gw || !IsWindow(gw)) continue;
+        HWND fg = GetForegroundWindow();
+        DWORD pid = 0;
+        if (fg) GetWindowThreadProcessId(fg, &pid);
+        int ours = fg && pid == GetCurrentProcessId();
+        if (fg != last) {
+            char d[200]; describe_window(fg, d, sizeof d);
+            logf_("foreground: %s", fg ? d : "none");
+            last = fg;
+        }
+        /* is our hook still the window procedure while the renderer is running? */
+        if (g_prevProc && (WNDPROC)GetWindowLongPtrA(gw, GWLP_WNDPROC) != ring_wndproc) {
+            static int told;
+            if (!told) { told = 1; logf_("window hook: replaced by %p", (void *)GetWindowLongPtrA(gw, GWLP_WNDPROC)); }
+        }
+        if (GetTickCount() - last_msg_log > 5000) {
+            LONG m = g_wnd_msgs;
+            logf_("window: %ld messages through the hook in the last 5 s; engine told %s%s", (long)(m - last_msgs),
+                  g_app_active < 0 ? "nothing yet" : g_app_active ? "active" : "switched away",
+                  g_app_synth ? " (by Ringmaster)" : "");
+            last_msgs = m; last_msg_log = GetTickCount();
+        }
+        other_polls = (!ours && fg) ? other_polls + 1 : 0;
+        ours_polls = ours ? ours_polls + 1 : 0;
+        if (!g_focus_fallback) continue;
+        if (other_polls == 2 && g_app_active != 0) {
+            logf_("focus: another program is in front but the engine was never told; posting WM_ACTIVATEAPP(FALSE)");
+            PostMessageA(gw, WM_ACTIVATEAPP, FALSE, 0x52494e47);
+        } else if (ours_polls == 2 && g_app_active == 0 && g_app_synth) {
+            logf_("focus: the game is in front again; posting WM_ACTIVATEAPP(TRUE)");
+            PostMessageA(gw, WM_ACTIVATEAPP, TRUE, 0x52494e47);
+        }
+    }
+    return 0;
+}
+
+static void start_focus_watch(void)
+{
+    g_watch_hwnd = g_hwnd;
+    if (!g_watch_thread) {
+        g_watch_thread = CreateThread(NULL, 0, focus_watch, NULL, 0, NULL);
+        logf_("focus watcher: %s (fallback %s, minimise on switch %s)", g_watch_thread ? "running" : "could not start",
+              g_focus_fallback ? "on" : "off", g_min_on_switch ? "on" : "off");
+    }
 }
 
 static void hook_window(void)
@@ -560,7 +687,13 @@ static int __cdecl r_Init(RenderInit *in)
     /* No Windows cursor over the game window (DirectDraw fullscreen used to hide it). */
     SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, 0);
     SetCursor(NULL);
+    {
+        char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
+        g_focus_fallback = (int)GetPrivateProfileIntA("Display", "FocusFallback", 1, ini);
+        g_min_on_switch = (int)GetPrivateProfileIntA("Display", "MinimizeOnSwitch", 1, ini);
+    }
     hook_window();
+    start_focus_watch();
     {
         /* Pull the window to the front only on the game's first start. The engine also restarts
            the renderer when the player switches away (alt-tab) and back; stealing focus then
@@ -958,11 +1091,23 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         int reload = GetEnvironmentVariableA("RINGMASTER_REN_LOADED", seen, sizeof seen) > 0;
         SetEnvironmentVariableA("RINGMASTER_REN_LOADED", "1");
         g_log = fopen(p, reload ? "a" : "w");
+        InitializeCriticalSection(&g_log_cs); g_log_cs_ready = 1;
         logf_("%s %s", REN_VERSION, reload ? "reloaded by the engine" : "loaded");
         fakedd_init(logf_);
     } else if (reason == DLL_PROCESS_DETACH) {
         logf_("unloading");
+        /* Stop the focus watcher: its code is about to go away. It cannot be waited for here
+           (the loader lock is held), so take the log lock to be sure it is not mid-write and
+           stop it outright. */
+        if (g_watch_thread) {
+            if (g_log_cs_ready) EnterCriticalSection(&g_log_cs);
+            TerminateThread(g_watch_thread, 0);
+            CloseHandle(g_watch_thread); g_watch_thread = NULL;
+            if (g_log_cs_ready) LeaveCriticalSection(&g_log_cs);
+        }
+        g_log_cs_ready = 0;
         if (g_log) fclose(g_log);
+        g_log = NULL;
     }
     return TRUE;
 }

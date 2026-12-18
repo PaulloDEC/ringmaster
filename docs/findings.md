@@ -312,3 +312,26 @@ added there).
 So what test 57 and 58 got wrong: 57 used an even grid colour (no shape at all); 58 used the
 flag-0x8 camera-side light for every model. Most models (enemies, pickups, props, the weapon)
 should be lit from a fixed direction above, in 16 bands, plus the ambient A (often 0).
+
+## Alt-tab: the engine is never told; launcher group boxes (18 Dec 2026, renderer test 60, launcher test 6)
+
+- Paul's test 59 run (alt-tab tried in-game and from the menus, then Task Manager): the renderer
+  log has **no WM_ACTIVATEAPP at all**, and the input proxy log shows the keyboard and mouse were
+  never taken away by Windows. Even Task Manager coming to the front produced nothing.
+- Why the cursor sits in the middle: the engine's main loop (client.exe 0x1ca6963..0x1ca699f)
+  calls SetCursorPos(centre of the window) every frame while 0x1d41ac8 is set and 0x1d49f44 is 0.
+  0x1d49f44 is the engine's "switched away" flag, set only by its WM_ACTIVATEAPP(FALSE) handler
+  (0x1ca6d35) and cleared on reactivation. With no message, the cursor is pinned forever.
+- The engine's window procedure does not swallow Alt+Tab: WM_SYSKEYDOWN only handles the console
+  key; WM_SYSCOMMAND only blocks SC_KEYMENU (0xf100) and screensaver/monitor power. The window is
+  an ordinary top-level window (CreateWindowExA, no parent, style 0x10810000).
+- Cause still open. Test 60 logs every focus message reaching the window, reports which window
+  Windows really has in front (a watcher thread, every 0.2 s), checks the window hook is still
+  ours, and counts messages through the hook. If another program is in front for 0.4 s and the
+  engine was never told, the watcher posts WM_ACTIVATEAPP(FALSE) itself (lParam 'RING'), and
+  TRUE when the game is in front again ([Display] FocusFallback). On switching away in
+  fullscreen the window is minimised, as DirectDraw fullscreen did ([Display] MinimizeOnSwitch).
+  The watcher is stopped in DLL_PROCESS_DETACH, since the engine unloads the renderer on restarts.
+- Launcher tab corruption: the pages had WS_CLIPCHILDREN, and with visual styles a group box
+  paints only its frame, so the page never painted the area inside each group box; the previous
+  tab showed through. Pages no longer clip children; group boxes clip their siblings instead.
