@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 58 (per-vertex model lighting, alt-tab focus)"
+#define REN_VERSION "Ringmaster renderer test 59 (model lighting as the original)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

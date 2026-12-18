@@ -155,3 +155,12 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Alt-tab from menus: crash as before; from in-game: couldn't leave (focus pulled back). Test 58
   stops the focus pulling and keeps one log across renderer reloads; menu crash needs that log.
 - Launcher: first tab blank until switching tabs: launcher test 4.
+
+## Test 58 feedback (18 Dec 2026)
+
+- Model shading wrong in 58 (camera-side light on every model). Researched in full (findings.md),
+  test 59 implements it: ambient + directional from a fixed world direction above, 16 bands;
+  flag-0x8 models keep the camera-side per-vertex path. Open: does the flag-0x8 path add the
+  ambient A; console variable 0x100443cc (zeroes A for flag-0x4 opaque objects) not identified.
+- Alt-tab: window still stays in front (in game and menus); waiting for test 58's full-run log.
+- Launcher: previous tab's controls linger after switching: launcher test 5 repaints the window.

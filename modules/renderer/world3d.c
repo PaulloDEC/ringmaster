@@ -1066,6 +1066,7 @@ static float g_model_light = 0.8f;
 /* Model brightness: the average of the lightmap on the BSP node the model hangs from
    (a cheap stand-in for the original's per-vertex model lighting). */
 static const uint8_t *g_model_node_poly;
+static const uint8_t *g_cur_desc;      /* the scene being drawn (also declared below) */
 int g_model_grid_light = 1;    /* [Display] ModelLighting: 1 = light grid at the model (original), 0 = old (node polygon) */
 static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3]);
 static const uint8_t *g_ll_key[1024];
@@ -1315,12 +1316,56 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             enrm[v][1] = W.m[4] * m[0] + W.m[5] * m[1] + W.m[6] * m[2];
         }
     }
-    /* Per-vertex lighting, as the original (0x10013f16): no ambient; each light adds
+    /* Per-vertex lighting for flag-0x8 models, as the original (0x10013f16): no ambient; each light adds
        colour x (1 - d^2 / r^2) x max(0, normal . direction), summed and capped at 1. Lights: the
        light grid's colour 128 units from the model towards the camera (radius 512), then up to 3
        dynamic lights (not flagged 0x20) whose radius reaches the model. */
     static uint8_t vcol[MDL_MAXVERTS][4];
-    if (have_grid) {
+    if (have_grid && !(ofl & 0x8)) {
+        /* Most models, as the original (d3d.ren 0x1000fae0 / 0x1000f0a0; docs/findings.md):
+           ambient A = (object colour + model add + dynamic lights at the model, unless flag
+           0x200) x light scale, clamped 0..255; directional D = (light grid at the model + model
+           directional add) x light scale, capped at 255 - A. Each vertex takes one of 16 steps,
+           A + D x k/16, k = floor(8 x (n.L + 1)), L a fixed world direction from above. */
+        const float *opp = (const float *)(o + 64);
+        const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
+        const float *madd = g_cur_desc ? (const float *)(g_cur_desc + 0x1c) : NULL;
+        const float *dadd = g_cur_desc ? (const float *)(g_cur_desc + 0x28) : NULL;
+        float A[3], D[3], dl[3] = { 0, 0, 0 };
+        if (!(ofl & 0x200) && g_ndl) dlights_at(opp, dl, 40);
+        for (int k = 0; k < 3; k++) {
+            float sc = ls ? ls[k] : 1.0f;
+            float a = ((float)o[56 + k] + (madd ? madd[k] : 0) + dl[k] * 255.0f) * sc;
+            A[k] = a < 0 ? 0 : a > 255 ? 255 : a;
+            float d = (grid[k] * 255.0f + (dadd ? dadd[k] : 0)) * sc;
+            if (d < 0) d = 0;
+            if (d > 255 - A[k]) d = 255 - A[k];
+            D[k] = d;
+        }
+        uint8_t band[16][3];
+        for (int b = 0; b < 16; b++)
+            for (int k = 0; k < 3; k++) band[b][k] = (uint8_t)(A[k] + D[k] * (float)b / 16.0f);
+        static const float Lw[3] = { 0.0f, 0.894427191f, 0.447213595f };
+        for (uint32_t v = 0; v < nv; v++) {
+            const uint8_t *vp = verts + (size_t)v * 28;
+            unsigned n = vp[23];
+            if (n >= nn) n = 0;
+            float r[3] = { (float)(int8_t)vp[20], (float)(int8_t)vp[21], (float)(int8_t)vp[22] }, m[3], nw[3];
+            const float *g = G[n].m;
+            for (int k = 0; k < 3; k++) m[k] = g[k * 4] * r[0] + g[k * 4 + 1] * r[1] + g[k * 4 + 2] * r[2];
+            for (int k = 0; k < 3; k++) nw[k] = W.m[k * 4] * m[0] + W.m[k * 4 + 1] * m[1] + W.m[k * 4 + 2] * m[2];
+            float nl = sqrtf(nw[0] * nw[0] + nw[1] * nw[1] + nw[2] * nw[2]);
+            float ndl = nl > 1e-6f ? (nw[0] * Lw[0] + nw[1] * Lw[1] + nw[2] * Lw[2]) / nl : 0.0f;
+            /* the original: ((n x L x 1024) + 0x20000) >> 14 with normal bytes of length ~127 */
+            int b = (int)floorf(ndl * 127.0f * 1024.0f / 16384.0f + 8.0f);
+            if (b < 0) b = 0;
+            if (b > 15) b = 15;
+            vcol[v][0] = band[b][0]; vcol[v][1] = band[b][1]; vcol[v][2] = band[b][2];
+            vcol[v][3] = (uint8_t)alpha;
+        }
+    } else if (have_grid) {
+        /* Models with flag 0x8 (the player's own body parts, gibs, spawners): the original's
+           other path (0x10014d90 / 0x10014a90), lights per vertex: */
         const float *opp = (const float *)(o + 64);
         float l[3] = { g_cam_pos[0] - opp[0], g_cam_pos[1] - opp[1], g_cam_pos[2] - opp[2] };
         float ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
