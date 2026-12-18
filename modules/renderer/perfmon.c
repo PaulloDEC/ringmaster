@@ -223,6 +223,7 @@ static const char *const FONT[][7] = {
 #define TH (LINES * CH + 3)
 static uint32_t g_pix[TW * TH];
 static GLuint g_tex;
+void pm_gl_lost(void) { g_tex = 0; }
 static uint32_t g_line_col[LINES];
 
 static void put_text(int line, const char *s, uint32_t col)

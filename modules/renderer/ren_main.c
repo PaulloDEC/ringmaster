@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 60 (switching away: focus watcher)"
+#define REN_VERSION "Ringmaster renderer test 61 (switching away: renderer stays loaded)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -243,6 +243,7 @@ static void gl_teardown(void)
     if (g_glrc) {
         if (g_tex) glDeleteTextures(1, &g_tex);
         g_tex = 0;
+        w3d_gl_lost(); pm_gl_lost();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(g_glrc);
         g_glrc = NULL;
@@ -451,7 +452,16 @@ static DWORD WINAPI focus_watch(void *unused)
         /* is our hook still the window procedure while the renderer is running? */
         if (g_prevProc && (WNDPROC)GetWindowLongPtrA(gw, GWLP_WNDPROC) != ring_wndproc) {
             static int told;
-            if (!told) { told = 1; logf_("window hook: replaced by %p", (void *)GetWindowLongPtrA(gw, GWLP_WNDPROC)); }
+            if (!told) {
+                told = 1;
+                void *pw = (void *)GetWindowLongPtrW(gw, GWLP_WNDPROC);
+                HMODULE mod = NULL; char mn[MAX_PATH] = "?";
+                if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       (LPCSTR)pw, &mod) && mod)
+                    GetModuleFileNameA(mod, mn, sizeof mn);
+                logf_("window hook: another layer on top of ours: %p (wide %p, in %s)",
+                      (void *)GetWindowLongPtrA(gw, GWLP_WNDPROC), pw, mn);
+            }
         }
         if (GetTickCount() - last_msg_log > 5000) {
             LONG m = g_wnd_msgs;
@@ -484,20 +494,23 @@ static void start_focus_watch(void)
     }
 }
 
+/* Hooked once for the whole run and never unhooked: something else (seen 18 Dec: a handle
+   ffff0b8d, set about 0.4 s after start) wraps the window on top of us, so we could never take
+   ourselves out of the chain safely, and the renderer stays loaded (DllMain pins it). */
+static HWND g_hooked;
 static void hook_window(void)
 {
+    if (g_hooked == g_hwnd) return;
     WNDPROC cur = (WNDPROC)GetWindowLongPtrA(g_hwnd, GWLP_WNDPROC);
-    if (cur == ring_wndproc) return;
+    if (cur == ring_wndproc) { g_hooked = g_hwnd; return; }
     g_prevProc = cur;
     SetWindowLongPtrA(g_hwnd, GWLP_WNDPROC, (LONG_PTR)ring_wndproc);
+    g_hooked = g_hwnd;
 }
 
 static void unhook_window(void)
 {
     ClipCursor(NULL);
-    if (g_hwnd && g_prevProc && (WNDPROC)GetWindowLongPtrA(g_hwnd, GWLP_WNDPROC) == ring_wndproc)
-        SetWindowLongPtrA(g_hwnd, GWLP_WNDPROC, (LONG_PTR)g_prevProc);
-    g_prevProc = NULL;
 }
 
 /* Windows often refuses to hand focus to a newly started game window; borrow the
@@ -1081,6 +1094,14 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     (void)r;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
+        /* Stay loaded for the whole run. The engine unloads the renderer from inside the
+           window message that tells it the player switched away, which returned into freed
+           code (test 60 crash); our window hook and focus watcher also live here. */
+        {
+            HMODULE self;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                               (LPCSTR)(void *)DllMain, &self);
+        }
         QueryPerformanceFrequency(&g_qf); QueryPerformanceCounter(&g_q0);
         char p[MAX_PATH]; GetModuleFileNameA(NULL, p, MAX_PATH);
         char *s = strrchr(p, '\\'); if (s) s[1] = 0; else p[0] = 0;

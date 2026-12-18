@@ -335,3 +335,26 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
 - Launcher tab corruption: the pages had WS_CLIPCHILDREN, and with visual styles a group box
   paints only its frame, so the page never painted the area inside each group box; the previous
   tab showed through. Pages no longer clip children; group boxes clip their siblings instead.
+
+## Alt-tab crash; levels whose chrome texture is missing (18 Dec 2026, renderer test 61)
+
+- Test 60 log: about 0.4 s after start something wraps the game window on top of our hook
+  (GetWindowLongPtrA returns ffff0b8d, a proc handle, so the layer was set through the wide API).
+  Ordinary messages still reach us (~400 a second), but no WM_ACTIVATE/NCACTIVATE/ACTIVATEAPP/
+  KILLFOCUS ever did: that layer appears to keep them. The watcher saw the browser come to the
+  front and posted WM_ACTIVATEAPP(FALSE); the engine then ran its switched-away path
+  (0x1ca6d0a: unbind textures, DeleteContext, Term) and **unloaded d3d.ren from inside that
+  message**, so the return into ring_wndproc landed in freed code: the crash. With the old
+  unhook it was worse still: the hook could not be removed under the other layer.
+- Test 61: d3d.ren pins itself (GetModuleHandleEx PIN) and stays loaded for the whole run; the
+  window is hooked once and never unhooked; texture names cached outside the engine's texture
+  objects (falloff, canvas, frame monitor) are cleared when the GL context is deleted. The log
+  now names the module that owns the layer on top of ours.
+- Chrome missing after loading a level-2 save: not a Ringmaster fault. The level's
+  WorldProperties EnvironmentMap is `Textures\Chrome.dtx` (four worlds in PSYCHO.REZ ask for
+  it), which does not exist (only `textures\r1m2\CHROME.DTX` does); error.log shows
+  "Couldn't find texture Textures\Chrome.dtx". cshell 0x200c83xx runs `EnvMap <value>` from
+  the world properties (default `Textures\metal2.dtx` only when the property is empty), and the
+  engine's EnvMap command (client 0x1cbd4c0) stores the failed load (0) at RenderStruct +0x100,
+  so the original d3d.ren would draw no chrome there either. Possible fix for later: fall back
+  to metal2.dtx when the named texture is missing.

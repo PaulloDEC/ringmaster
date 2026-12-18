@@ -1615,6 +1615,9 @@ static GLenum d3dblend(uint32_t v)
     }
 }
 static GLuint g_ci_plain, g_ci_keyed, g_ci_bound;   /* current canvas texture: as is / black-keyed */
+/* The GL context is going away (renderer restart): forget texture names made in it. The
+   renderer now stays loaded across restarts, so these would otherwise be stale. */
+void w3d_gl_lost(void) { g_falloff_tex = 0; g_ci_plain = g_ci_keyed = g_ci_bound = 0; }
 static void ci_apply(void)
 {
     /* Added glow (dest factor ONE) uses the texture as is, so black adds nothing and bright
