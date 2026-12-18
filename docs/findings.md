@@ -210,3 +210,8 @@ red line = twice that). A frame is the time between successive SwapBuffers retur
   blitter, and the MaxFPS limiter's sleep). 3D: RenderScene. 2D: converting / uploading the 2D
   layer and compositing (includes the monitor). WAIT: inside SwapBuffers (vsync and GPU).
 The 5-second perf line in the log now also has the 1% low, jitter and hitch count.
+- Test 40 adds a VIEW line: while the view is turning (over 20 deg/s), how many times per second
+  the camera's orientation (SceneDesc +0xd0) actually changes, the share of frames where it didn't
+  change at all (STILL), and UNEVEN = average frame-to-frame change in turn speed relative to the
+  average speed. Scroll Lock (ini FrameTraceKey) logs the next 600 frames: frame time and view turn.
+  Purpose: check the report that mouse look feels choppy while the frame rate is steady.

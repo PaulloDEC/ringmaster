@@ -8,7 +8,9 @@ typedef struct {
     double t3d, t2d, wait, game, busy;     /* ms per frame, averages */
 } PmStats;
 
-extern int g_pm_on, g_pm_key;
+extern int g_pm_on, g_pm_key, g_pm_trace_key;
+extern void (*g_pm_log)(const char *fmt, ...);
+void pm_view(const float *q);    /* camera quaternion of the frame's main 3D view */
 void pm_frame(double end, double t3d, double t2d, double tw);   /* once per presented frame */
 void pm_stats(double now, double span, PmStats *s);
 unsigned pm_hitches(double now, double span, double median);

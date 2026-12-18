@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 39 (frame monitor)"
+#define REN_VERSION "Ringmaster renderer test 40 (view update monitor)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -563,6 +563,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_sky_on = (int)GetPrivateProfileIntA("Display", "Sky", 1, ini);
         g_pm_on = (int)GetPrivateProfileIntA("Display", "FrameMonitor", 0, ini);
         g_pm_key = (int)GetPrivateProfileIntA("Display", "FrameMonitorKey", VK_F10, ini);
+        g_pm_trace_key = (int)GetPrivateProfileIntA("Display", "FrameTraceKey", VK_SCROLL, ini);
+        g_pm_log = logf_;
         extern int g_sky_parallax, g_sky_sharp, g_flares_on;
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
@@ -654,6 +656,10 @@ static int __cdecl r_RenderScene(void *desc)
         if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = g_w; y2 = g_h; }
         fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();
+        {   /* main 3D view (a level, not an object list): note the camera turn for the monitor */
+            const uint8_t *d8 = (const uint8_t *)desc;
+            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) pm_view((const float *)(d8 + 0xd0));
+        }
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         double d3 = now_ms() - t0;
         g_perf.t3d += d3; g_f3d += d3;

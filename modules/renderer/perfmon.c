@@ -26,12 +26,16 @@
 #endif
 
 #define RING 8192                      /* frames kept (over 40 s at 200 fps) */
-typedef struct { double t, dt, t3d, t2d, tw; } Rec;
+typedef struct { double t, dt, t3d, t2d, tw, ang; int view; } Rec;   /* ang: view turn, degrees */
 static Rec g_ring[RING];
 static unsigned g_head, g_count;       /* g_head = next slot */
 static double g_last_end;
 int g_pm_on = 0;                       /* [Display] FrameMonitor */
 int g_pm_key = VK_F10;                 /* [Display] FrameMonitorKey (virtual-key code) */
+int g_pm_trace_key = VK_SCROLL;        /* [Display] FrameTraceKey: log 600 frames in detail */
+void (*g_pm_log)(const char *fmt, ...);
+static double g_view_ang; static int g_view_seen;   /* this frame's camera turn */
+static int g_trace_left;
 
 /* ---- statistics (also used for the log line) ---- */
 static int cmp_d(const void *a, const void *b)
@@ -99,11 +103,67 @@ void pm_frame(double end, double t3d, double t2d, double tw)
         if (dt < 1000.0) {                       /* skip pauses (loading, alt-tab) */
             Rec *r = &g_ring[g_head];
             r->t = end; r->dt = dt; r->t3d = t3d; r->t2d = t2d; r->tw = tw;
+            r->ang = g_view_ang; r->view = g_view_seen;
             g_head = (g_head + 1) % RING;
             if (g_count < RING) g_count++;
+            if (g_trace_left > 0 && g_pm_log) {
+                g_trace_left--;
+                g_pm_log("trace: frame %7.2f ms  view turn %7.4f deg (%s)  3D %5.2f  2D %5.2f  wait %5.2f",
+                         dt, g_view_ang, g_view_seen ? "3D view" : "no 3D view", t3d, t2d, tw);
+                if (!g_trace_left) g_pm_log("trace: end");
+            }
         }
     }
     g_last_end = end;
+    g_view_ang = 0; g_view_seen = 0;
+    if (GetAsyncKeyState(g_pm_trace_key) & 1) {
+        g_trace_left = 600;
+        if (g_pm_log) g_pm_log("trace: start (600 frames; turn the view with the mouse at a steady speed)");
+    }
+}
+
+/* Camera orientation of the frame's main 3D view (quaternion x, y, z, w). Records how far the
+   view turned since the previous frame, to show how often mouse look actually updates it. */
+void pm_view(const float *q)
+{
+    static float prev[4]; static int have;
+    float d = q[0] * prev[0] + q[1] * prev[1] + q[2] * prev[2] + q[3] * prev[3];
+    float n = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    float np = sqrtf(prev[0] * prev[0] + prev[1] * prev[1] + prev[2] * prev[2] + prev[3] * prev[3]);
+    if (have && n > 0.5f && np > 0.5f) {
+        double c = fabs(d) / (n * np);
+        if (c > 1.0) c = 1.0;
+        g_view_ang += 2.0 * acos(c) * (180.0 / 3.14159265358979);
+        g_view_seen = 1;
+    }
+    memcpy(prev, q, sizeof prev); have = 1;
+}
+
+/* View updates while turning, over the last `span` ms. Returns 0 if the view isn't turning. */
+static int view_stats(double now, double span, double *rate, double *still, double *uneven)
+{
+    static const Rec *rs[RING];
+    unsigned n = recent(now, span, rs, RING), seen = 0, moved = 0;
+    double total = 0, sp = 0, dsp = 0, prev_sp = -1; unsigned nsp = 0;
+    double t_first = 0, t_last = 0;
+    for (unsigned i = 0; i < n; i++) {
+        const Rec *r = rs[i];
+        if (!r->view) continue;
+        if (!seen) t_last = r->t;
+        t_first = r->t - r->dt;
+        seen++;
+        total += r->ang;
+        if (r->ang > 1e-4) moved++;
+        double v = r->ang / (r->dt > 0.1 ? r->dt : 0.1);    /* deg per ms */
+        sp += v;
+        if (prev_sp >= 0) { dsp += fabs(v - prev_sp); nsp++; }
+        prev_sp = v;
+    }
+    if (seen < 10 || total < 20.0 * span / 1000.0) return 0;     /* under 20 deg/s: not turning */
+    *rate = moved * 1000.0 / (t_last - t_first > 1 ? t_last - t_first : 1);
+    *still = 100.0 * (seen - moved) / seen;
+    *uneven = sp > 0 && nsp ? 100.0 * (dsp / nsp) / (sp / seen) : 0;
+    return 1;
 }
 
 /* ---- font: 5x7, rows top to bottom, '#' = on ---- */
@@ -155,8 +215,8 @@ static const char *const FONT[][7] = {
     { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },   /* Z */
 };
 
-#define LINES 6
-#define COLS 30
+#define LINES 7
+#define COLS 32
 #define CW 6                  /* glyph cell, pixels (5 + 1 gap) */
 #define CH 9                  /* line height */
 #define TW (COLS * CW + 4)
@@ -203,12 +263,17 @@ static void build_text(double now)
     snprintf(b[3], 64, "BUSY %5.2f MS  (MAX %4.0f FPS)", s.busy, s.busy > 0.05 ? 1000.0 / s.busy : 0.0);
     snprintf(b[4], 64, "GAME %4.1f  3D %4.1f  2D %4.1f", s.game, s.t3d, s.t2d);
     snprintf(b[5], 64, "WAIT %4.1f MS (DISPLAY/GPU)", s.wait);
+    double vr = 0, vs = 0, vu = 0;
+    int turning = view_stats(now, 1000.0, &vr, &vs, &vu);
+    if (turning) snprintf(b[6], 64, "VIEW %3.0f/S STILL %2.0f%% UNEVEN %3.0f%%", vr, vs, vu);
+    else snprintf(b[6], 64, "VIEW: TURN TO MEASURE");
     memset(g_pix, 0, sizeof g_pix);
     /* colour cues: worst frame vs typical, hitches */
     g_line_col[0] = WHITE;
     g_line_col[1] = s.worst > s.median * 2.0 && s.worst > s.median + 4.0 ? YELLOW : WHITE;
     g_line_col[2] = hit ? (hit > 5 ? RED : YELLOW) : GREEN;
     g_line_col[3] = g_line_col[4] = g_line_col[5] = WHITE;
+    g_line_col[6] = !turning ? 0xFFA0A0A0u : (vs > 10 || vu > 50) ? RED : (vs > 2 || vu > 25) ? YELLOW : GREEN;
     for (int i = 0; i < LINES; i++) put_text(i, b[i], g_line_col[i]);
     if (!g_tex) {
         glGenTextures(1, &g_tex);
