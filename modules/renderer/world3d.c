@@ -1153,6 +1153,7 @@ static unsigned draw_canvas(const uint8_t *o)
     return 1;
 }
 
+int g_flares_on = 1;          /* [Display] LensFlares */
 static unsigned draw_sprites(void)
 {
     if (!g_nsprites) return 0;
@@ -1167,9 +1168,19 @@ static unsigned draw_sprites(void)
     if (g_sprite_blend) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glEnable(GL_TEXTURE_2D);
+    /* camera position and forward axis in world space */
+    float cpos[3], cfw[3] = { -mv[2], -mv[6], -mv[10] };
+    for (int k = 0; k < 3; k++) cpos[k] = -(mv[k * 4 + 0] * mv[12] + mv[k * 4 + 1] * mv[13] + mv[k * 4 + 2] * mv[14]);
     unsigned n = 0;
+    /* The original (d3d.ren 0x1002fb90) sorts sprites by flags: 0x10 = added to the scene (glow),
+       otherwise normal transparency; 0x80 = drawn without the depth test, after the rest.
+       Pass 0 draws the depth-tested ones, pass 1 the 0x80 ones (lens flares). */
+    for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1) glDisable(GL_DEPTH_TEST);
     for (unsigned i = 0; i < g_nsprites; i++) {
         const uint8_t *o = g_sprites[i];
+        uint32_t ofl = *(const uint32_t *)(o + 40);
+        if (((o[118] == 3 && (ofl & 0x80)) ? 1 : 0) != pass) continue;
         if (o[118] == 8) { n += draw_ribbons(o); continue; }
         if (o[118] == 10) {
             n += draw_canvas(o);
@@ -1196,16 +1207,35 @@ static unsigned draw_sprites(void)
         const float *p = (const float *)(o + 64), *sc = (const float *)(o + 92);
         float hw = t->w * sc[0] * 0.5f, hh = t->h * sc[1] * 0.5f;
         float r[3], u[3];
-        if (*(const uint32_t *)(o + 40) & 0x8) {
+        const uint8_t *c = o + 56;
+        unsigned alpha = c[3];
+        if (ofl & 0x8) {
             Mat34 R; static const float z[3] = { 0, 0, 0 };
             m34_from(&R, z, (const float *)(o + 76));
             for (int k = 0; k < 3; k++) { r[k] = R.m[k * 4 + 0]; u[k] = R.m[k * 4 + 1]; }
+        } else if ((ofl & 0x22) == 0x22 && g_flares_on) {
+            /* Lens flare (flags 0x2 + 0x20; the original's 0x1002e110): the same size on screen
+               at any distance (scaled by depth / 256), fading in with depth (x depth / 768, at
+               most 0.75), and turned in the view plane by depth x 2pi/1024 plus pi x how far
+               the flare sits to the side of the view. */
+            float d[3] = { p[0] - cpos[0], p[1] - cpos[1], p[2] - cpos[2] };
+            float zc = d[0] * cfw[0] + d[1] * cfw[1] + d[2] * cfw[2];
+            if (zc <= 0.01f) continue;
+            float k = zc / 256.0f; hw *= k; hh *= k;
+            float fa = zc * (1.0f / 768.0f); if (fa > 0.75f) fa = 0.75f;
+            alpha = (unsigned)(alpha * fa + 0.5f);
+            float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            float side = dl > 0 ? (d[0] * cr[0] + d[1] * cr[1] + d[2] * cr[2]) / dl : 0;
+            float ang = zc * 0.0061359233f + side * 3.14159265f;
+            float ca = cosf(ang), sa = sinf(ang);
+            for (int q = 0; q < 3; q++) { r[q] = cr[q] * ca + cu[q] * sa; u[q] = cu[q] * ca - cr[q] * sa; }
         } else {
             memcpy(r, cr, sizeof r); memcpy(u, cu, sizeof u);
         }
-        const uint8_t *c = o + 56;
+        if (g_sprite_blend || !(ofl & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glBindTexture(GL_TEXTURE_2D, t->id);
-        glColor4ub(c[0], c[1], c[2], c[3]);
+        glColor4ub(c[0], c[1], c[2], (uint8_t)alpha);
         glBegin(GL_QUADS);
         glTexCoord2f(0, 1); glVertex3f(p[0] - r[0] * hw - u[0] * hh, p[1] - r[1] * hw - u[1] * hh, p[2] - r[2] * hw - u[2] * hh);
         glTexCoord2f(1, 1); glVertex3f(p[0] + r[0] * hw - u[0] * hh, p[1] + r[1] * hw - u[1] * hh, p[2] + r[2] * hw - u[2] * hh);
@@ -1214,6 +1244,8 @@ static unsigned draw_sprites(void)
         glEnd();
         n++;
     }
+    }
+    glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glColor4f(1, 1, 1, 1);

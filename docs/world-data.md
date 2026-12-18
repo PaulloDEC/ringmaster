@@ -324,3 +324,20 @@ Sky, from the original d3d.ren (18 Dec, test 35):
   fixed at the centre the clouds never moved, so they read as part of the backdrop.
 - Facing check: (v1 - v0) x (v2 - v0) points to the front; from the sky eye only each cloud
   box's underside and the floor's top face pass.
+
+## Sprite flags and lens flares (18 Dec, test 36)
+
+From the original d3d.ren: sprites go into lists by object flags (0x1002fb90) and are drawn in
+this order (0x1002fd00): no 0x10 / no 0x80 (normal transparency, depth tested); 0x10 (src alpha
++ one: glow); 0x10 + 0x80 (glow, no depth test); 0x80 (normal transparency, no depth test).
+0x40 picks another set of lists used in a different mode. Sprite drawing (0x1002dfd0) branches
+on 0x8 (oriented), 0x2 (0x1002e110) or plain.
+
+Lens flares (first level, corridor ceiling light): flags 0xa3 = 0x80 | 0x20 | 0x2 | 0x1, a
+32x32 one-frame sprite, colour white, scale 1. Hidden flares are 0xa2 with alpha 0 (the game
+does the occlusion check). In 0x1002e110 with flag 0x20, with z = camera-space depth:
+- size x z / 256 (constant size on screen),
+- alpha x clamp(z / 768, 0, 0.75),
+- angle = z x 2pi/1024 + pi x dot(unit vector to the sprite, camera right), turned about the
+  view axis.
+Without 0x200 the 0x2 path also lights the sprite from the light grid (not done yet).
