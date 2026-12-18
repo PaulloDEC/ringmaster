@@ -5,3 +5,4 @@ EXPORTS
     DirectInputCreateEx = DirectInputCreateEx@20
     DllGetClassObject = DllGetClassObject@12 PRIVATE
     DllCanUnloadNow = DllCanUnloadNow@0 PRIVATE
+    RingmasterMouseCounters

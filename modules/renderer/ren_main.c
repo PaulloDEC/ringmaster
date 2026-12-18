@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 40 (view update monitor)"
+#define REN_VERSION "Ringmaster renderer test 41 (mouse rate monitor)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

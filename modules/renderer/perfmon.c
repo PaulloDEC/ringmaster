@@ -215,7 +215,7 @@ static const char *const FONT[][7] = {
     { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },   /* Z */
 };
 
-#define LINES 7
+#define LINES 8
 #define COLS 32
 #define CW 6                  /* glyph cell, pixels (5 + 1 gap) */
 #define CH 9                  /* line height */
@@ -250,6 +250,32 @@ static void put_text(int line, const char *s, uint32_t col)
 #define YELLOW 0xFF40E0FFu
 #define RED    0xFF5050FFu
 
+/* Mouse counters from Ringmaster's input proxy (dinput.dll), if it's the one loaded:
+   frames the game read the mouse, frames that got movement, raw mouse reports from Windows. */
+typedef void (__cdecl *PFN_MouseCounters)(unsigned long *, unsigned long *, unsigned long *);
+static int mouse_rates(double now, double *moving, double *reports)
+{
+    static PFN_MouseCounters fn; static int looked;
+    static double t0; static unsigned long m0, r0;
+    static double last_m, last_r; static int have;
+    if (!looked) {
+        looked = 1;
+        HMODULE h = GetModuleHandleA("dinput.dll");
+        if (h) fn = (PFN_MouseCounters)(void *)GetProcAddress(h, "RingmasterMouseCounters");
+    }
+    if (!fn) return 0;
+    unsigned long d, m, r;
+    fn(&d, &m, &r);
+    if (!t0) { t0 = now; m0 = m; r0 = r; return 0; }
+    if (now - t0 >= 1000.0) {
+        last_m = (m - m0) * 1000.0 / (now - t0);
+        last_r = (r - r0) * 1000.0 / (now - t0);
+        t0 = now; m0 = m; r0 = r; have = 1;
+    }
+    *moving = last_m; *reports = last_r;
+    return have;
+}
+
 static void build_text(double now)
 {
     PmStats s, l;
@@ -267,12 +293,17 @@ static void build_text(double now)
     int turning = view_stats(now, 1000.0, &vr, &vs, &vu);
     if (turning) snprintf(b[6], 64, "VIEW %3.0f/S STILL %2.0f%% UNEVEN %3.0f%%", vr, vs, vu);
     else snprintf(b[6], 64, "VIEW: TURN TO MEASURE");
+    double mm = 0, mr = 0;
+    int have_mouse = mouse_rates(now, &mm, &mr);
+    if (have_mouse) snprintf(b[7], 64, "MOUSE IN %3.0f/S  REPORTS %4.0f/S", mm, mr);
+    else snprintf(b[7], 64, "MOUSE: NO RINGMASTER PROXY");
     memset(g_pix, 0, sizeof g_pix);
     /* colour cues: worst frame vs typical, hitches */
     g_line_col[0] = WHITE;
     g_line_col[1] = s.worst > s.median * 2.0 && s.worst > s.median + 4.0 ? YELLOW : WHITE;
     g_line_col[2] = hit ? (hit > 5 ? RED : YELLOW) : GREEN;
     g_line_col[3] = g_line_col[4] = g_line_col[5] = WHITE;
+    g_line_col[7] = 0xFFC0C0C0u;
     g_line_col[6] = !turning ? 0xFFA0A0A0u : (vs > 10 || vu > 50) ? RED : (vs > 2 || vu > 25) ? YELLOW : GREEN;
     for (int i = 0; i < LINES; i++) put_text(i, b[i], g_line_col[i]);
     if (!g_tex) {

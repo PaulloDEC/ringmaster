@@ -215,3 +215,7 @@ The 5-second perf line in the log now also has the 1% low, jitter and hitch coun
   change at all (STILL), and UNEVEN = average frame-to-frame change in turn speed relative to the
   average speed. Scroll Lock (ini FrameTraceKey) logs the next 600 frames: frame time and view turn.
   Purpose: check the report that mouse look feels choppy while the frame rate is steady.
+- 18 Dec: with the monitor, keyboard turning updates the view at the full frame rate (100/s) but
+  mouse turning only ~60/s. Proxy v13 exports RingmasterMouseCounters (frames the game read the
+  mouse, frames that got movement, raw reports from Windows); renderer test 41 shows them as
+  "MOUSE IN n/S  REPORTS n/S" to tell whether the input side or the game side loses updates.

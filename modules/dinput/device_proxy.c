@@ -135,9 +135,25 @@ static void note_events(ProxyDev *d, const DIDEVICEOBJECTDATA *ev, DWORD n)
     d->delivered += (int)n;
 }
 
+/* Counters for Ringmaster's frame monitor (renderer), read through RingmasterMouseCounters. */
+static volatile unsigned long g_ctr_drains, g_ctr_moving;
+__declspec(dllexport) void __cdecl RingmasterMouseCounters(unsigned long *drains, unsigned long *moving,
+                                                            unsigned long *reports)
+{
+    if (drains) *drains = g_ctr_drains;
+    if (moving) *moving = g_ctr_moving;
+    if (reports) *reports = rm_total_reports();
+}
+
 static void drain_end(ProxyDev *d, HRESULT hr)
 {
     d->drainActive = 0;
+    {
+        int mv = 0;
+        for (int i = 0; i < SUM_SLOTS; i++) if (d->sums[i]) mv = 1;
+        g_ctr_drains++;
+        if (mv) g_ctr_moving++;
+    }
     double dt = d->drainIdx ? d->tStart - d->tPrevStart : 0.0;
     double took = now_ms() - d->tStart;
     if (d->drainIdx < (unsigned long)g_drainLogMax) {
