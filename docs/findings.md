@@ -273,3 +273,42 @@ crash tests); harmless while the proxy hides joysticks.
   centred, nothing else appeared). Test 58 only brings the window forward on the game's first
   start, and place_window no longer activates. The renderer log now continues across the
   engine's reloads (it was wiped on each one).
+
+## Model lighting in the original: full research (18 Dec 2026, no code changed)
+
+Paul reported test 58's per-vertex lighting looked wrong; this is the complete picture from the
+original model draw (d3d.ren 0x1000fae0 onward), checked against d_ren's SceneDesc layout.
+
+SceneDesc fields involved (d_ren names): +0x1c "model add" (RGB, the ModelAdd console command),
++0x28 "model directional add" (ModelDirAdd), +0x50 global light scale (copied to 0x10166580),
++0xe8 / +0xec model hook function and user data. In Paul's snapshots (level 1): model add and
+directional add 0, light scale 1, no model hook.
+
+Per model, two colours (0..255 per channel):
+- **Ambient A** (0x1011f968): the object's colour bytes (+0x38..+0x3a; 0 if console variable
+  0x100443cc is on and the object has flag 0x4 and alpha 255), + model add, + (unless object
+  flag 0x200, "no light") the dynamic lights at the model's position (0x100164b0, the sprites'
+  formula), x light scale, clamped 0..255. The model hook (if any) is then called with
+  ModelHookData {object, flags 1, object flags, light_add = &A} and may change A.
+- **Directional D** (0x1011f910): 0 for models with flag 0x8; otherwise the light grid at the
+  model's position (0x10010af0) + model directional add, x light scale, then capped per channel
+  at 255 - A (so A + D <= 255). (0x10011110 can then darken it for cloud shadows: a sky poly
+  with flag 0x8000 above the model and the global pan texture.)
+
+Vertex colour, models without flag 0x8 (0x1000f0a0): a table of 16 colours A + k x D/16
+(k = 0..15); each vertex takes entry ((n . L x 1024) + 0x20000) >> 14, n = vertex normal bytes
+(+-127), i.e. k = floor(8 x (n.L + 1)) clamped 0..15. So colour = A + D x k/16: facing the
+light ~ A + D, facing away exactly A (black if A is 0). L is a fixed WORLD direction towards
+the light: (0, 0.894, 0.447), i.e. from above and a little towards +z (startup constant
+-(0, -2, -1)/sqrt 5 at 0x1011f998; it is taken through the context matrix 1 and back out
+through the node matrices built with the same matrix, which cancels).
+
+Models with flag 0x8 (player body parts, gibs, spawners in the snapshots) take a different
+path (0x10010683 -> 0x10014d90 / 0x10014a90): per-vertex lights, the grid colour as a light
+128 units from the model towards the camera (radius 512) plus up to 3 dynamic lights, each
+colour x (1 - d^2/r^2) x max(0, n.l), no ambient seen in the loop (to finish: whether A is
+added there).
+
+So what test 57 and 58 got wrong: 57 used an even grid colour (no shape at all); 58 used the
+flag-0x8 camera-side light for every model. Most models (enemies, pickups, props, the weapon)
+should be lit from a fixed direction above, in 16 bands, plus the ambient A (often 0).
