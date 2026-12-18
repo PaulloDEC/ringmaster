@@ -219,3 +219,7 @@ The 5-second perf line in the log now also has the 1% low, jitter and hitch coun
   mouse turning only ~60/s. Proxy v13 exports RingmasterMouseCounters (frames the game read the
   mouse, frames that got movement, raw reports from Windows); renderer test 41 shows them as
   "MOUSE IN n/S  REPORTS n/S" to tell whether the input side or the game side loses updates.
+- Resolved the same day by installing proxy v13 alongside renderer test 41: mouse turning is
+  smooth and the monitor agrees. v13 only adds the counters, so the installed proxy was most
+  likely older than v12 (without the 1 ms frame clock, PreciseTimer). The proxy log's first
+  line names the version ("kpc_dinput proxy vNN").
