@@ -164,3 +164,18 @@ Still missing or unconfirmed (need a snapshot where each appears):
   ambient A; console variable 0x100443cc (zeroes A for flag-0x4 opaque objects) not identified.
 - Alt-tab: window still stays in front (in game and menus); waiting for test 58's full-run log.
 - Launcher: previous tab's controls linger after switching: launcher test 5 repaints the window.
+
+## Alt-tab: fixed (18 Dec 2026, renderer test 63)
+- Fixed: renderer stays loaded, focus watcher fallback, one-pixel Overscan (on by default).
+  Watch the frame monitor for any pacing/latency change from Overscan (DWM may compose the window).
+
+## Missing chrome on some levels (original data bug; leave as-is for now, Paul 18 Dec 2026)
+- Four worlds (incl. R1M1b) set WorldProperties EnvironmentMap = `Textures\Chrome.dtx`, which
+  does not exist (only `textures\r1m2\CHROME.DTX`). The engine's EnvMap then stores no texture,
+  so weapons have no chrome there, in the original game too. Possible later "original bug fix"
+  option: fall back to `Textures\metal2.dtx`. See docs/findings.md.
+
+## Comparing with the original renderer
+- tools/start_original_renderer.bat swaps in d3d_original.ren (the US 1.13 d3d.ren) as d3d.ren,
+  runs the game, and restores Ringmaster's renderer afterwards. Do not use RenderDLL for this:
+  the engine saves it to autoexec.cfg and the profile and reloads the renderer on restarts.
