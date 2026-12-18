@@ -118,7 +118,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Graphics options for the launcher (settings-audit.md section 10): anti-aliasing, texture filtering
   (trilinear / anisotropic / original), frame rate cap, 3D render scale, aspect choice, monitor
   choice, resizable window.
-- InputRate: verify what 0 vs 1 does with the proxy before the launcher enforces a value.
+- Frame-rate cap: examine the engine's MaxFPS (Felizpe: high frame rates break gates and drowning).
 - New launcher: write autoexec.cfg directly with a backup, enforce the required values (
   CanvasParticles 1, c_AllowBlood 1, RenderDLL d3d.ren), reset the dead renderer switches, show
   what differs from the defaults, "Reset to Ringmaster defaults".

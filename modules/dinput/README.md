@@ -5,7 +5,7 @@ A replacement for Windows' legacy DirectInput, loaded from the game folder in pl
 What it does today (v4, tested on the home PC):
 
 - **Startup fix** (`Mode=2`): the engine's all-devices `EnumDevices` call is answered with exactly one system keyboard and one system mouse, so Windows' DirectInput never parses other HID devices (the cause of the startup crash).
-- **Raw Input mouse** (`MouseRaw=1`): movement and buttons come from Raw Input on a background thread, served to the engine as one event per axis per frame, stamped with the engine's own frame clock. Needs `"InputRate" "1"` in `autoexec.cfg`.
+- **Raw Input mouse** (`MouseRaw=1`): movement and buttons come from Raw Input on a background thread, served to the engine as one event per axis per frame, stamped with the engine's own frame clock. Works with `"InputRate"` at the game's default 0 (confirmed smooth, 18 Dec) or 1.
 - **Logging** to `dinput_proxy.log` next to `CLIENT.EXE`, including one line per frame of mouse data (`DrainLogLines`).
 
 Settings are in `dinput_proxy.ini`; see the comments there. Background: `docs/findings.md`.

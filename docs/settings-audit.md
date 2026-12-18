@@ -86,7 +86,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | Option | Default | Status |
 |---|---|---|
 | `c_MouseLook`, `c_MouseInvert`, `c_MouseSensitivity`, `c_LookSpring`, `c_AlwaysWalk`, `c_NormalTurnRate`, `c_FastTurnRate` | 1, 0, 2.5, 0, 0, 1.5, 2.3 | **Game-side** |
-| `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). The proxy README asks for 1; Paul's setup runs 0 and turning is smooth. **To verify** before the launcher enforces a value |
+| `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). **Works at 0** with the proxy: Paul's setup runs 0 and the frame monitor confirmed smooth turning (18 Dec); 1 was also smooth in earlier tests. Leave at the default |
 | `c_JoyLook`, `c_JoyInvert`, `c_DisableJoystick`, `c_JoyDeadZone`, `c_JoySensitivity` | | **Dead for now** (no joysticks reach the game; controller support is still to do) |
 
 **Sound and music**
@@ -215,6 +215,22 @@ old launcher's Advanced options haven't been changed. Deliberate changes: `c_Mou
 not in cshell's option table: `BitDepth 16` (**Dead**), `ModelWarble 0`, `WarbleScale .95`,
 `WarbleSpeed 15` (original renderer variables: **Dead**; mirror warble isn't drawn yet),
 `ModelAdd` / `ModelDirAdd 0 0 0` (engine model light adjustments, at zero).
+
+### Paul's default.cfg (18 Dec)
+
+Not the shipped file: lines were added during the earlier crash testing.
+
+| Added line | Status |
+|---|---|
+| `ErrorLog 1`, `AlwaysFlushLog 1` | engine (client.exe): writes error.log, flushed every line. Useful for testing; not for shipping |
+| `RenderDebug 5` | **Dead** (original renderer) |
+| `MaxFPS 0` | engine frame cap (client.exe variable table; 0 = no cap). Felizpe's Win10 patch notes it fixes high-frame-rate gate and drowning bugs: **the engine cap is the one to use for the frame-rate option** (to examine) |
+| `LodOffset -800` | **Dead** (original renderer; Ringmaster always draws full-detail models) |
+| `c_DisableJoystick 1`, `c_DisableMovies 1`, `c_DisableSound 1`, `c_DisableMusic 1` | **Hazard**: overridden today by autoexec.cfg (all 0), but if autoexec.cfg is deleted or reset, the game starts with no sound, music or movies |
+| joystick bindings commented out | matters only once controller support exists |
+
+Recommendation: put the shipped default.cfg back (keeping `ErrorLog` / `AlwaysFlushLog` if error.log
+is wanted). The patcher should check default.cfg against the shipped file.
 
 ## 10. Graphics options the launcher should offer (Paul, 18 Dec)
 
