@@ -57,11 +57,12 @@ Fixes to existing features, to look at before new ones.
 11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
     writes autoexec.cfg and registry settings, and runs
     `CLIENT.EXE -windowtitle "The Nightmare Child" -rez ... ++Renderer ...`.
-12. **Destruction effects.** Breakable objects (metal mesh grille, boxes) vanish when
+12. ~~Destruction effects.~~ Fixed in test 37 (debris = line-system triangles). Was: Breakable objects (metal mesh grille, boxes) vanish when
     attacked instead of bursting into polygon pieces. The pieces are probably drawn by an
     object type the renderer doesn't handle yet (particle system, or another canvas path).
     Needs an F11 snapshot taken while pieces are flying.
-13. **Blood fine-tuning (low priority).** Tests 31/32 colour-key black and blend canvases by
+13. ~~Blood fine-tuning.~~ Test 43 fixed the real causes (camera-facing cards, original blend
+    defaults); confirmed 18 Dec. Was: Tests 31/32 colour-key black and blend canvases by
     eye; the result looks close. If it ever looks off, trace the original's alpha-test /
     colour-key / blend state for the canvas pass instead.
 14. **Performance pass (on hold, 18 Dec).** Not reproduced: the next run was steady, so probably
@@ -79,3 +80,23 @@ Fixes to existing features, to look at before new ones.
     - GPU sync stalls (glGetFloatv, glIsEnabled) in the frame.
     Data to gather: monitor screenshots during a drop, a Scroll Lock trace with the log, the same
     spot with VSync=0, and a per-stage timer breakdown inside the renderer (to add).
+
+## Remaining visual features (18 Dec 2026)
+
+Done: level, lightmaps, doors and moving world models, models (posed, blended, hidden nodes),
+sky (layers, parallax), fog, sprites, lens flares, ribbons / streaks, sword trail, debris,
+canvas particles (blood, fire, frost).
+
+Still missing or unconfirmed (need a snapshot where each appears):
+- Decals: blood splats on floors and walls. Possibly canvas particles with flag 0x8 (the
+  world-space, own-rotation path) or oriented sprites (flag 0x8); unknown until seen.
+- Dynamic lights: muzzle flashes, fireballs and similar lighting nearby walls and models
+  (light objects; the original adds them on top of the lightmaps).
+- Water and other polygrids (object type 7).
+- Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
+  SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
+- Environment-map shine on models (SetEnvironmentMap is called with a texture in levels).
+- Mirrors and portals.
+- Model shadows (if KPC uses them).
+- Sprite lighting: sprites without flag 0x200 are lit from the level's light grid in the original.
+- Animation smoothing for objects between server updates.
