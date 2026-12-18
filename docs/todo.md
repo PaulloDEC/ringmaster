@@ -51,10 +51,8 @@ Fixes to existing features, to look at before new ones.
    `ModelFlip=0` (no mirror; the root's half-turn alone) should face models the right way AND
    un-mirror them. Note: test 15's right-handed weapon fix likely never applied, because the
    weapon's scene may not carry the level context the check looks for.
-9. **Sky parallax.** The intro flythrough shows a semi-transparent cloud layer moving in front
-   of the back layer. Ringmaster shows only the back layer. Suspects: the sky view should move
-   with the player inside the sky box (SceneDesc +0x88 / +0x94 look like limits for that), and
-   texture panning (SetGlobalPan) isn't applied.
+9. ~~Sky parallax.~~ Fixed in test 35 (confirmed 18 Dec): the sky camera moves with the player
+   as in the original, pieces drawn in the original's order, sharper sky textures (stars).
 10. **Small animation pops** may remain on the fortune teller.
 11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
     writes autoexec.cfg and registry settings, and runs
