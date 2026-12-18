@@ -1,0 +1,648 @@
+/* Ringmaster launcher: the settings table, reading and writing the game's files, backups and
+ * the Check tab's checks. Everything here comes from docs/settings-audit.md. */
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include "test/winshim.h"   /* native unit tests (test/test_settings.c) */
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include "settings.h"
+
+char g_game[260];
+
+#define A(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_AUTOEXEC, NULL, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+#define R(tab, grp, label, help, sec, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_REN, sec, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+#define P(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_PROXY, "Proxy", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+#define LATER(tab, grp, label, help) \
+    { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+#define NOTE(tab, grp, label) \
+    { tab, grp, label, NULL, SRC_NONE, NULL, NULL, NULL, ST_NOTE, "", NULL, 0, 0, 0, {0}, {0}, 0, {0}, {0}, {0}, {0} }
+
+#define ONOFF  "1|0"
+#define ONOFFF "1.0|0.0"
+
+Setting g_settings[] = {
+    /* ---- Display */
+    A(TAB_DISPLAY, "Screen", "Mode", "Fullscreen covers the whole monitor (a borderless window). Windowed uses the size below.",
+      "Windowed", ST_COMBO, "0", "0=Fullscreen (borderless)|1=Windowed", 0, 0, 0),
+    LATER(TAB_DISPLAY, "Screen", "Monitor", "Which monitor to use (the primary monitor for now)."),
+    { TAB_DISPLAY, "Screen", "Menu and HUD resolution",
+      "The 3D view always draws at the monitor's full resolution; this sets the size of the menus, HUD and text "
+      "(and the window size when windowed).", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
+      0, 0, 0, {0}, {0}, 0, {0}, {0}, {0}, {0} },
+    R(TAB_DISPLAY, "View", "Widescreen view", "Fill: keep the 4:3 vertical view and show more at the sides. "
+      "Original: the game's own field of view (crops the top and bottom on wide screens).",
+      "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),
+    A(TAB_DISPLAY, "View", "Field of view", "Degrees across a 4:3 screen (the game's setting; 90 is the default). "
+      "With Fill, wider screens see more at the sides.", "c_FOV", ST_NUMBER, "90", NULL, 60, 130, 0),
+    R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
+      "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
+    LATER(TAB_DISPLAY, "Timing", "Frame-rate cap", "Through the engine's MaxFPS (to examine first)."),
+
+    /* ---- Graphics */
+    LATER(TAB_GRAPHICS, "Picture", "Brightness", "The game's Gamma setting (Ringmaster doesn't apply it yet)."),
+    LATER(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges."),
+    LATER(TAB_GRAPHICS, "Picture", "Texture filtering", "Original look / smooth / sharp at angles (anisotropic)."),
+    LATER(TAB_GRAPHICS, "Picture", "3D render scale", "Draw the 3D view below or above the monitor's resolution."),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The game's overall detail level.",
+      "c_GlobalDetail", ST_COMBO, "2.0", "0.0=Low|1.0=Medium|2.0=High", 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Particles", NULL, "c_DetailParticles", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Special effects", NULL, "c_DetailSpecialFX", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Weapon effects", "First-person weapon effects.", "c_DetailFirstPersonWeaponFX", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Head bobbing", NULL, "c_DetailHeadBob", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Screen flashes", "The game's \"flash blending\" (screen flashes when hit or picking things up).",
+      "c_DetailFlashblend", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Water ripples", "Polygrids. Ringmaster doesn't draw water yet.", "c_DetailPolyGrids", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Blood", "Also needed for blood splats.", "c_AllowBlood", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Gib detail", "The game's default is 5; 0 = no gibs.", "GibDetail", ST_NUMBER, "5.0", NULL, 0, 10, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Fog", "Fog where the level asks for it.", "Display", "Fog", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Mirrors and portals", NULL, "Display", "Mirrors", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Chrome", "Moving metal reflection on the sword, black diamonds and other shiny models.", "Display", "Chrome", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Lens flares", "Off: drawn as ordinary sprites.", "Display", "LensFlares", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Dynamic lights", "Muzzle flashes, fireballs and other moving lights.", "Display", "DynamicLights", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Blob shadows", "Soft shadow under the player (cutscenes, mirrors).", "Display", "BlobShadows", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Sprite lighting", "Smoke, frost and similar take on the level's light.", "Display", "SpriteLighting", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Sky", "Off: the sky is left black.", "Display", "Sky", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Sky parallax", "Sky layers move against each other as you move.", "Display", "SkyParallax", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Sharp sky", "Keeps the small stars bright.", "Display", "SkySharp", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Game-drawn effects", "Blood splats and spray, fire, frost (canvases).", "Display", "Canvases", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Sprite blending", NULL, "Display", "SpriteBlend", ST_COMBO, "0", "0=As the original (glows added)|1=Normal transparency for all", 0, 0, 0),
+
+    /* ---- Sound */
+    A(TAB_SOUND, "Sound", "Sound", NULL, "c_DisableSound", ST_CHECK, "0", "0|1", 0, 0, 0),
+    A(TAB_SOUND, "Sound", "Sound volume", "0-100", "c_SoundVolume", ST_NUMBER, "80", NULL, 0, 100, 0),
+    A(TAB_SOUND, "Sound", "Speech", NULL, "c_SpeechEnabled", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_SOUND, "Sound", "Subtitles", NULL, "c_Subtitles", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    LATER(TAB_SOUND, "Sound", "3D sound", "The 1999 3D sound providers still need testing on Windows 10/11."),
+    A(TAB_SOUND, "Music and movies", "Music", NULL, "c_DisableMusic", ST_CHECK, "0", "0|1", 0, 0, 0),
+    A(TAB_SOUND, "Music and movies", "Music volume", "0-100", "c_MusicVol", ST_NUMBER, "50", NULL, 0, 100, 0),
+    A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
+
+    /* ---- Controls */
+    A(TAB_CONTROLS, "Mouse", "Mouse sensitivity", "The game's default is 2.5.", "c_MouseSensitivity", ST_NUMBER, "2.5", NULL, 0.05, 20, F_FLOAT),
+    A(TAB_CONTROLS, "Mouse", "Invert mouse", NULL, "c_MouseInvert", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
+    A(TAB_CONTROLS, "Mouse", "Mouse look", NULL, "c_MouseLook", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_CONTROLS, "Movement", "Always walk", NULL, "c_AlwaysWalk", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
+    NOTE(TAB_CONTROLS, "Keys", "Key bindings: use the game's own Options > Controls menu."),
+    LATER(TAB_CONTROLS, "Keys", "Controller", "Controller support is still to do."),
+
+    /* ---- Game */
+    A(TAB_GAME, "Play", "Crosshair", NULL, "c_Crosshair", ST_COMBO, "1", "0=None|1=Default", 0, 0, 0),
+    A(TAB_GAME, "Play", "Auto-switch weapons", NULL, "c_AutoSwitch", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "Play", "Auto-aim", NULL, "c_AutoAim", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "Play", "Hint time (seconds)", NULL, "c_HintBoxTime", ST_NUMBER, "3.0", NULL, 0, 30, F_FLOAT),
+    A(TAB_GAME, "HUD", "Health", NULL, "c_HudHealth", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Ammo", NULL, "c_HudAmmo", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Armour", NULL, "c_HudArmor", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Weapons", NULL, "c_HudWeapons", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Player state", NULL, "c_HudPlayerState", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Clues", NULL, "c_HudClues", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Score", NULL, "c_HudScore", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Time", NULL, "c_HudTime", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Stats", NULL, "c_HudStats", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    A(TAB_GAME, "HUD", "Damage bars", NULL, "DamageBars", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    LATER(TAB_GAME, "HUD", "HUD scale", "Follows the HUD work."),
+
+    /* ---- Testing */
+    R(TAB_TESTING, "Frame monitor", "Frame monitor at start", "Shown from the start (otherwise toggled in game with the key below).",
+      "Display", "FrameMonitor", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Frame monitor", "Frame monitor key", "Windows key code (121 = F10).", "Display", "FrameMonitorKey", ST_NUMBER, "121", NULL, 1, 254, 0),
+    R(TAB_TESTING, "Frame monitor", "Frame trace key", "Writes the next 600 frames to the log (145 = Scroll Lock).", "Display", "FrameTraceKey", ST_NUMBER, "145", NULL, 1, 254, 0),
+    R(TAB_TESTING, "Renderer debugging", "Snapshots (F11)", "Writes game memory to ringmaster_snapshot.bin (100-200 MB each).", "Debug", "Snapshot", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Draw models", NULL, "Debug", "Models", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Move doors and lifts", "Off: draw them where they started.", "Debug", "DoorTransform", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Invert camera rotation", NULL, "Debug", "InvertRotation", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Mirror models", "Debug only: 0 is correct.", "Debug", "ModelFlip", ST_COMBO, "0", "0=Correct|1=Mirror x|2=Mirror z", 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Mirror weapon", "Debug only: 0 is correct.", "Debug", "ViewModelFlip", ST_COMBO, "0", "0=Correct|1=Mirror x|2=Mirror z", 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Opaque sky", "Draw sky pieces without transparency.", "Debug", "SkyOpaque", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    P(TAB_TESTING, "Input proxy", "Device mode", "Must be 2: this is what fixed the startup crash.", "Mode", ST_COMBO, "2",
+      "2=Keyboard and mouse only|1=Scan keyboards and mice|0=Pass everything through", 0, 0, F_REQUIRED),
+    P(TAB_TESTING, "Input proxy", "Raw Input mouse", "Needed for smooth turning.", "MouseRaw", ST_CHECK, "1", ONOFF, 0, 0, F_REQUIRED),
+    P(TAB_TESTING, "Input proxy", "Mouse merging", "2 is needed for smooth turning.", "MouseCoalesce", ST_COMBO, "2",
+      "2=Merged, game frame clock|1=Merged|0=As Windows sends them", 0, 0, F_REQUIRED),
+    P(TAB_TESTING, "Input proxy", "1 ms game clock", "Needed for smooth turning above 64 fps.", "PreciseTimer", ST_CHECK, "1", ONOFF, 0, 0, F_REQUIRED),
+    P(TAB_TESTING, "Input proxy", "Proxy log", "dinput_proxy.log", "Log", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    P(TAB_TESTING, "Input proxy", "Mouse lines logged", "Frames of mouse data logged in full.", "DrainLogLines", ST_NUMBER, "6000", NULL, 0, 1000000, 0),
+
+    /* ---- hidden: values Ringmaster needs, and dead switches that should sit at their defaults */
+    A(TAB_HIDDEN, NULL, "Renderer file", "Must be d3d.ren (Ringmaster's renderer).", "RenderDLL", ST_COMBO, "d3d.ren", NULL, 0, 0, F_REQUIRED),
+    A(TAB_HIDDEN, NULL, "Old launcher: optimized surfaces", "Only the original renderer used it.", "c_EnableOptSurf", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: light maps", "Only the original renderer used it.", "c_EnableLightmap", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: triple buffering", "Only the original renderer used it.", "c_EnableTripBuf", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: poly gap fixing", "Only the original renderer used it.", "c_EnableTJuncs", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: DirectX 6 commands", "Only the original renderer used it.", "c_EnableDx6Cmds", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: DirectX 7 commands", "Only the original renderer used it.", "c_EnableDx7Cmds", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: beams", "Only the original renderer used it.", "c_EnableLines", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: skin fullbrights", "Only the original renderer used it.", "c_EnableModelFB", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: pixel doubling", "Only the original renderer used it.", "c_EnablePixDub", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: multitexturing", "Only the original renderer used it.", "c_EnableMultiTex", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: fog", "Use Graphics > Fog instead (one switch for one feature).", "c_EnableFog", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: environment mapping", "Use Graphics > Chrome instead.", "c_EnableEnvMap", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Old launcher: mirrors", "Use Graphics > Mirrors instead.", "c_DrawPortals", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    A(TAB_HIDDEN, NULL, "Texture quality", "Only the original renderer used it.", "MaxTextureSize", ST_NUMBER, "16384.0", NULL, 0, 1e9, F_STALE),
+};
+int g_nsettings = sizeof g_settings / sizeof g_settings[0];
+
+/* ------------------------------------------------------------ helpers */
+static void path_of(char *out, size_t len, const char *name) { snprintf(out, len, "%s\\%s", g_game, name); }
+
+const char *src_file(Src s)
+{
+    switch (s) {
+    case SRC_AUTOEXEC: return "autoexec.cfg";
+    case SRC_REN: return "ringmaster_ren.ini";
+    case SRC_PROXY: return "dinput_proxy.ini";
+    case SRC_SELF: return "ringmaster.ini";
+    default: return "";
+    }
+}
+
+static void trim(char *s)
+{
+    char *p = s;
+    while (*p == ' ' || *p == '\t') p++;
+    if (p != s) memmove(s, p, strlen(p) + 1);
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n')) s[--n] = 0;
+}
+
+static int parse_num(const char *s, double *v)
+{
+    char *e;
+    if (!*s) return 0;
+    *v = strtod(s, &e);
+    while (*e == ' ') e++;
+    return *e == 0;
+}
+
+int val_equal(const char *a, const char *b)
+{
+    char x[RM_VAL], y[RM_VAL];
+    snprintf(x, sizeof x, "%s", a ? a : ""); snprintf(y, sizeof y, "%s", b ? b : "");
+    trim(x); trim(y);
+    double p, q;
+    if (parse_num(x, &p) && parse_num(y, &q)) return fabs(p - q) < 1e-6;
+    return _stricmp(x, y) == 0;
+}
+
+static int g_mon_w = 1920, g_mon_h = 1080;
+void settings_set_monitor_default(int w, int h) { g_mon_w = w; g_mon_h = h; }
+
+const char *setting_default(const Setting *s)
+{
+    if (s->type == ST_RES) { snprintf(((Setting *)s)->defbuf, RM_VAL, "%d", g_mon_w); return s->defbuf; }
+    return s->def ? s->def : "";
+}
+const char *setting_default2(const Setting *s)
+{
+    if (s->type == ST_RES) { snprintf(((Setting *)s)->defbuf2, RM_VAL, "%d", g_mon_h); return s->defbuf2; }
+    return "";
+}
+
+int setting_differs(const Setting *s)
+{
+    if (s->src == SRC_NONE || s->type == ST_NOTE) return 0;
+    if (!val_equal(s->cur, setting_default(s))) return 1;
+    if (s->type == ST_RES && !val_equal(s->cur2, setting_default2(s))) return 1;
+    return 0;
+}
+
+void setting_reset(Setting *s)
+{
+    if (s->src == SRC_NONE) return;
+    snprintf(s->cur, RM_VAL, "%s", setting_default(s));
+    if (s->type == ST_RES) snprintf(s->cur2, RM_VAL, "%s", setting_default2(s));
+}
+
+/* ------------------------------------------------------------ autoexec.cfg / default.cfg */
+typedef struct { char **line; int n, cap, crlf, exists; } TextFile;
+static TextFile g_ae, g_dc;
+static int g_cfg_fix[4096];
+int g_cfg_fix_pending;
+
+static void tf_free(TextFile *t)
+{
+    for (int i = 0; i < t->n; i++) free(t->line[i]);
+    free(t->line);
+    memset(t, 0, sizeof *t);
+}
+
+static void tf_push(TextFile *t, const char *s, size_t len)
+{
+    if (t->n == t->cap) { t->cap = t->cap ? t->cap * 2 : 256; t->line = realloc(t->line, sizeof(char *) * t->cap); }
+    char *c = malloc(len + 1); memcpy(c, s, len); c[len] = 0;
+    t->line[t->n++] = c;
+}
+
+static int tf_load(TextFile *t, const char *name)
+{
+    tf_free(t);
+    char p[MAX_PATH]; path_of(p, sizeof p, name);
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+    char *buf = malloc(len + 1);
+    len = (long)fread(buf, 1, len, f); buf[len] = 0; fclose(f);
+    t->exists = 1;
+    t->crlf = strstr(buf, "\r\n") != NULL;
+    char *s = buf;
+    while (*s) {
+        char *e = strchr(s, '\n');
+        size_t l = e ? (size_t)(e - s) : strlen(s);
+        size_t k = l; if (k && s[k - 1] == '\r') k--;
+        tf_push(t, s, k);
+        if (!e) break;
+        s = e + 1;
+    }
+    free(buf);
+    return 1;
+}
+
+/* write via a temporary file, so a failure can't leave half a file */
+static int tf_save(TextFile *t, const char *name)
+{
+    char p[MAX_PATH], tmp[MAX_PATH]; path_of(p, sizeof p, name);
+    snprintf(tmp, sizeof tmp, "%s.ringmaster-tmp", p);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return 0;
+    for (int i = 0; i < t->n; i++) { fputs(t->line[i], f); fputs(t->crlf || !t->exists ? "\r\n" : "\n", f); }
+    if (fclose(f) != 0) { DeleteFileA(tmp); return 0; }
+    if (!MoveFileExA(tmp, p, MOVEFILE_REPLACE_EXISTING)) { DeleteFileA(tmp); return 0; }
+    return 1;
+}
+
+/* a "name" "value" line? */
+static int var_line(const char *line, char *name, int nlen, char *val, int vlen)
+{
+    const char *s = line;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s != '"') return 0;
+    const char *e = strchr(s + 1, '"');
+    if (!e) return 0;
+    snprintf(name, nlen, "%.*s", (int)(e - s - 1), s + 1);
+    s = e + 1;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s != '"') return 0;
+    e = strchr(s + 1, '"');
+    if (!e) return 0;
+    snprintf(val, vlen, "%.*s", (int)(e - s - 1), s + 1);
+    return 1;
+}
+
+static int tf_find(TextFile *t, const char *key, char *val, int vlen)
+{
+    char n[128], v[RM_VAL];
+    for (int i = 0; i < t->n; i++)
+        if (var_line(t->line[i], n, sizeof n, v, sizeof v) && _stricmp(n, key) == 0) {
+            if (val) snprintf(val, vlen, "%s", v);
+            return i;
+        }
+    return -1;
+}
+
+static void tf_set(TextFile *t, const char *key, const char *val)
+{
+    char buf[256];
+    snprintf(buf, sizeof buf, "\"%s\" \"%s\"", key, val);
+    int i = tf_find(t, key, NULL, 0);
+    if (i >= 0) { free(t->line[i]); t->line[i] = _strdup(buf); return; }
+    /* new variable: after the last variable line, before the bindings */
+    int at = 0;
+    char n[128], v[RM_VAL];
+    for (int k = 0; k < t->n; k++) if (var_line(t->line[k], n, sizeof n, v, sizeof v)) at = k + 1;
+    tf_push(t, "", 0);
+    memmove(&t->line[at + 1], &t->line[at], sizeof(char *) * (t->n - 1 - at));
+    t->line[at] = _strdup(buf);
+}
+
+/* ------------------------------------------------------------ ini files */
+static int ini_get(Src src, const char *sec, const char *key, char *out, int len)
+{
+    char p[MAX_PATH]; path_of(p, sizeof p, src_file(src));
+    GetPrivateProfileStringA(sec, key, "\x01", out, len, p);
+    if (out[0] == 1) { out[0] = 0; return 0; }
+    return 1;
+}
+
+int self_get_int(const char *key, int def)
+{
+    char p[MAX_PATH]; path_of(p, sizeof p, src_file(SRC_SELF));
+    return (int)GetPrivateProfileIntA("Launcher", key, def, p);
+}
+
+void self_set_int(const char *key, int v)
+{
+    char p[MAX_PATH], b[32]; path_of(p, sizeof p, src_file(SRC_SELF));
+    snprintf(b, sizeof b, "%d", v);
+    WritePrivateProfileStringA("Launcher", key, b, p);
+}
+
+/* ------------------------------------------------------------ load / save */
+static const char *effective(const Setting *s);
+static const char *effective2(const Setting *s);
+int settings_load(void)
+{
+    tf_load(&g_ae, "autoexec.cfg");
+    tf_load(&g_dc, "default.cfg");
+    memset(g_cfg_fix, 0, sizeof g_cfg_fix); g_cfg_fix_pending = 0;
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        s->file_val[0] = s->file_val2[0] = 0; s->present = 0;
+        if (s->src == SRC_NONE) { s->cur[0] = 0; continue; }
+        if (s->src == SRC_AUTOEXEC) {
+            s->present = tf_find(&g_ae, s->key, s->file_val, RM_VAL) >= 0;
+            if (s->key2) tf_find(&g_ae, s->key2, s->file_val2, RM_VAL);
+        } else {
+            s->present = ini_get(s->src, s->section, s->key, s->file_val, RM_VAL);
+        }
+        snprintf(s->cur, RM_VAL, "%s", effective(s));
+        if (s->type == ST_RES) snprintf(s->cur2, RM_VAL, "%s", effective2(s));
+    }
+    return g_ae.exists;
+}
+
+/* what the game uses now: the file's value; when absent, the game's built-in default (for the
+   resolution that is 640 x 480, not the monitor's size that Ringmaster suggests) */
+static const char *effective(const Setting *s)
+{
+    if (s->present) return s->file_val;
+    return s->type == ST_RES ? "640" : setting_default(s);
+}
+static const char *effective2(const Setting *s) { return s->file_val2[0] ? s->file_val2 : "480"; }
+
+static int setting_changed(const Setting *s)
+{
+    if (s->src == SRC_NONE || s->type == ST_NOTE) return 0;
+    if (!val_equal(s->cur, effective(s))) return 1;
+    return s->type == ST_RES && !val_equal(s->cur2, effective2(s));
+}
+
+int settings_dirty(void)
+{
+    if (g_cfg_fix_pending) return 1;
+    for (int i = 0; i < g_nsettings; i++) if (setting_changed(&g_settings[i])) return 1;
+    return 0;
+}
+
+/* backups: "Ringmaster backups\<date time>\", once per session, last 20 kept */
+static char g_backup_dir[MAX_PATH];
+
+/* a new launcher session: the next save gets its own backup folder (used by the tests) */
+void settings_new_session(void) { g_backup_dir[0] = 0; }
+
+static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+static void prune_backups(const char *root)
+{
+    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\*", root);
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    char *names[512]; int n = 0;
+    do {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.' && n < 512) names[n++] = _strdup(fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    qsort(names, n, sizeof names[0], cmp_str);
+    for (int i = 0; i < n - 20; i++) {
+        char dir[MAX_PATH], fp[MAX_PATH];
+        snprintf(dir, sizeof dir, "%s\\%s", root, names[i]);
+        snprintf(pat, sizeof pat, "%s\\*", dir);
+        h = FindFirstFileA(pat, &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) { snprintf(fp, sizeof fp, "%s\\%s", dir, fd.cFileName); DeleteFileA(fp); }
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        RemoveDirectoryA(dir);
+    }
+    for (int i = 0; i < n; i++) free(names[i]);
+}
+
+static int backup_file(const char *name)
+{
+    char src[MAX_PATH]; path_of(src, sizeof src, name);
+    if (GetFileAttributesA(src) == INVALID_FILE_ATTRIBUTES) return 1;   /* nothing to keep */
+    if (!g_backup_dir[0]) {
+        char root[MAX_PATH]; path_of(root, sizeof root, "Ringmaster backups");
+        CreateDirectoryA(root, NULL);
+        SYSTEMTIME st; GetLocalTime(&st);
+        snprintf(g_backup_dir, sizeof g_backup_dir, "%s\\%04d-%02d-%02d %02d%02d%02d", root,
+                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        if (!CreateDirectoryA(g_backup_dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) { g_backup_dir[0] = 0; return 0; }
+        prune_backups(root);
+    }
+    char dst[MAX_PATH]; snprintf(dst, sizeof dst, "%s\\%s", g_backup_dir, name);
+    if (GetFileAttributesA(dst) != INVALID_FILE_ATTRIBUTES) return 1;   /* already backed up this session */
+    return CopyFileA(src, dst, TRUE) != 0;
+}
+
+int settings_save(char *err, int errlen)
+{
+    int need[5] = { 0 };
+    for (int i = 0; i < g_nsettings; i++) if (setting_changed(&g_settings[i])) need[g_settings[i].src] = 1;
+    int need_dc = g_cfg_fix_pending;
+    /* back up everything first */
+    for (int s = SRC_AUTOEXEC; s <= SRC_PROXY; s++)
+        if (need[s] && !backup_file(src_file((Src)s))) { snprintf(err, errlen, "Couldn't back up %s; nothing was changed.", src_file((Src)s)); return 0; }
+    if (need_dc && !backup_file("default.cfg")) { snprintf(err, errlen, "Couldn't back up default.cfg; nothing was changed."); return 0; }
+
+    if (need[SRC_AUTOEXEC]) {
+        for (int i = 0; i < g_nsettings; i++) {
+            Setting *s = &g_settings[i];
+            if (s->src != SRC_AUTOEXEC || !setting_changed(s)) continue;
+            tf_set(&g_ae, s->key, s->cur);
+            if (s->key2) tf_set(&g_ae, s->key2, s->cur2);
+        }
+        if (!g_ae.exists) g_ae.crlf = 1;
+        if (!tf_save(&g_ae, "autoexec.cfg")) { snprintf(err, errlen, "Couldn't write autoexec.cfg (is the game running?)."); return 0; }
+    }
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if ((s->src != SRC_REN && s->src != SRC_PROXY) || !setting_changed(s)) continue;
+        char p[MAX_PATH]; path_of(p, sizeof p, src_file(s->src));
+        if (!WritePrivateProfileStringA(s->section, s->key, s->cur, p)) {
+            snprintf(err, errlen, "Couldn't write %s.", src_file(s->src)); return 0;
+        }
+    }
+    if (need_dc) {
+        for (int i = 0; i < g_dc.n && i < 4096; i++)
+            if (g_cfg_fix[i]) {
+                char buf[512]; snprintf(buf, sizeof buf, "// [Ringmaster: removed] %s", g_dc.line[i]);
+                free(g_dc.line[i]); g_dc.line[i] = _strdup(buf);
+            }
+        if (!tf_save(&g_dc, "default.cfg")) { snprintf(err, errlen, "Couldn't write default.cfg."); return 0; }
+    }
+    settings_load();
+    return 1;
+}
+
+/* ------------------------------------------------------------ checks */
+static int add_row(CheckRow *rows, int *n, int max, int kind, const char *what, const char *file,
+                   const char *cur, const char *want, const char *why, int setting, int line)
+{
+    if (*n >= max) return 0;
+    CheckRow *r = &rows[(*n)++];
+    memset(r, 0, sizeof *r);
+    r->kind = kind; r->setting = setting; r->cfg_line = line;
+    snprintf(r->what, sizeof r->what, "%s", what);
+    snprintf(r->file, sizeof r->file, "%s", file);
+    snprintf(r->cur, sizeof r->cur, "%s", cur ? cur : "");
+    snprintf(r->want, sizeof r->want, "%s", want ? want : "");
+    snprintf(r->why, sizeof r->why, "%s", why ? why : "");
+    return 1;
+}
+
+/* the label a combo or check value shows */
+static void value_label(const Setting *s, const char *v, char *out, int len)
+{
+    if (s->type == ST_RES) { snprintf(out, len, "%s x %s", v, s->cur2); return; }
+    if (s->type == ST_CHECK && s->choices) {
+        char on[RM_VAL]; const char *bar = strchr(s->choices, '|');
+        snprintf(on, sizeof on, "%.*s", bar ? (int)(bar - s->choices) : (int)strlen(s->choices), s->choices);
+        snprintf(out, len, "%s", val_equal(v, on) ? "on" : "off");
+        return;
+    }
+    if (s->type == ST_COMBO && s->choices) {
+        const char *c = s->choices;
+        while (c && *c) {
+            const char *eq = strchr(c, '='), *bar = strchr(c, '|');
+            if (!eq || (bar && eq > bar)) break;
+            char val[RM_VAL]; snprintf(val, sizeof val, "%.*s", (int)(eq - c), c);
+            if (val_equal(val, v)) { snprintf(out, len, "%.*s", bar ? (int)(bar - eq - 1) : (int)strlen(eq + 1), eq + 1); return; }
+            c = bar ? bar + 1 : NULL;
+        }
+    }
+    snprintf(out, len, "%s", v);
+}
+
+static const struct { const char *key; const char *bad; const char *why; } k_bad_cfg[] = {
+    { "c_DisableSound", "1", "left from crash testing: no sound if autoexec.cfg is reset" },
+    { "c_DisableMusic", "1", "left from crash testing: no music if autoexec.cfg is reset" },
+    { "c_DisableMovies", "1", "left from crash testing: no movies if autoexec.cfg is reset" },
+    { "c_DisableJoystick", "1", "left from crash testing" },
+    { "RenderDebug", NULL, "only the original renderer used it" },
+    { "LodOffset", NULL, "only the original renderer used it" },
+    { "CanvasParticles", "0", "blood splats and spray need it on" },
+    { "DrawPortals", "0", "mirrors are Ringmaster's Mirrors option now" },
+    { "c_DrawPortals", "0", "mirrors are Ringmaster's Mirrors option now" },
+};
+
+int checks_run(CheckRow *rows, int max)
+{
+    int n = 0;
+    char ren[128], px[128], buf[256];
+    static const char *need[] = { "CLIENT.EXE", "psycho.rez", "KPCPatch.rez", "d3d.ren", "dinput.dll", "cshell.dll" };
+    for (unsigned i = 0; i < sizeof need / sizeof need[0]; i++) {
+        char p[MAX_PATH]; path_of(p, sizeof p, need[i]);
+        if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES)
+            add_row(rows, &n, max, 2, "Missing game file", need[i], "missing", "present", "The game can't start without it.", -1, -1);
+    }
+    module_versions(ren, sizeof ren, px, sizeof px);
+    add_row(rows, &n, max, strstr(ren, "Ringmaster") ? 3 : 2, "Renderer", "d3d.ren", ren, "Ringmaster",
+            strstr(ren, "Ringmaster") ? "" : "The original renderer is installed: copy Ringmaster's d3d.ren into the game folder.", -1, -1);
+    add_row(rows, &n, max, strstr(px, "proxy") ? 3 : 2, "Input proxy", "dinput.dll", px, "Ringmaster",
+            strstr(px, "proxy") ? "" : "Ringmaster's dinput.dll isn't installed: the game may crash at startup.", -1, -1);
+    if (!g_ae.exists)
+        add_row(rows, &n, max, 3, "autoexec.cfg not found", "autoexec.cfg", "", "",
+                "The game creates it on its first exit; Save creates it now with the values shown.", -1, -1);
+
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (!(s->flags & (F_REQUIRED | F_STALE)) || !setting_differs(s)) continue;
+        char cl[RM_VAL], wl[RM_VAL];
+        value_label(s, s->cur, cl, sizeof cl); value_label(s, setting_default(s), wl, sizeof wl);
+        add_row(rows, &n, max, 1, s->label, src_file(s->src), cl, wl, s->help, i, -1);
+    }
+    for (int i = 0; i < g_dc.n && i < 4096; i++) {
+        char nm[128], v[RM_VAL];
+        if (g_cfg_fix[i] || !var_line(g_dc.line[i], nm, sizeof nm, v, sizeof v)) continue;
+        for (unsigned k = 0; k < sizeof k_bad_cfg / sizeof k_bad_cfg[0]; k++)
+            if (_stricmp(nm, k_bad_cfg[k].key) == 0 && (!k_bad_cfg[k].bad || val_equal(v, k_bad_cfg[k].bad))) {
+                snprintf(buf, sizeof buf, "default.cfg line %d: %s", i + 1, nm);
+                add_row(rows, &n, max, 1, buf, "default.cfg", v, "line removed", k_bad_cfg[k].why, -1, i);
+            }
+    }
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (s->tab == TAB_HIDDEN || (s->flags & (F_REQUIRED | F_STALE | F_LATER)) || !setting_differs(s)) continue;
+        char cl[RM_VAL], wl[RM_VAL];
+        value_label(s, s->cur, cl, sizeof cl);
+        if (s->type == ST_RES) snprintf(wl, sizeof wl, "%s x %s", setting_default(s), setting_default2(s));
+        else value_label(s, setting_default(s), wl, sizeof wl);
+        add_row(rows, &n, max, 0, s->label, src_file(s->src), cl, wl, NULL, i, -1);
+    }
+    return n;
+}
+
+void checks_fix(const CheckRow *r)
+{
+    if (r->setting >= 0) setting_reset(&g_settings[r->setting]);
+    if (r->cfg_line >= 0 && r->cfg_line < 4096) { g_cfg_fix[r->cfg_line] = 1; g_cfg_fix_pending = 1; }
+}
+
+/* ------------------------------------------------------------ launching */
+int missing_game_file(char *name, int len)
+{
+    static const char *need[] = { "CLIENT.EXE", "psycho.rez", "KPCPatch.rez" };
+    for (unsigned i = 0; i < sizeof need / sizeof need[0]; i++) {
+        char p[MAX_PATH]; path_of(p, sizeof p, need[i]);
+        if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) { snprintf(name, len, "%s", need[i]); return 1; }
+    }
+    return 0;
+}
+
+/* the original launcher's command line (docs/launcher-plan.md, step 1) */
+int build_command_line(char *out, int len)
+{
+    int n = snprintf(out, len,
+        "\"%s\\CLIENT.EXE\" -windowtitle \"The Nightmare Child\" -exedir \"%s\" -rez \"%s\\psycho.rez\" -rez \"%s\" -rez \"%s\\KPCPatch.rez\"",
+        g_game, g_game, g_game, g_game, g_game);
+    return n > 0 && n < len;
+}
+
+/* the version strings built into our modules */
+static void find_string(const char *file, const char *prefix, char *out, int len, const char *none)
+{
+    snprintf(out, len, "%s", none);
+    char p[MAX_PATH]; path_of(p, sizeof p, file);
+    FILE *f = fopen(p, "rb");
+    if (!f) { snprintf(out, len, "missing"); return; }
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > 64 * 1024 * 1024) { fclose(f); return; }
+    char *b = malloc(sz + 1); sz = (long)fread(b, 1, sz, f); b[sz] = 0; fclose(f);
+    size_t pl = strlen(prefix);
+    for (long i = 0; i + (long)pl < sz; i++)
+        if (memcmp(b + i, prefix, pl) == 0) {
+            long e = i; while (e < sz && b[e] >= 32 && b[e] < 127 && b[e] != '%' && e - i < len - 1) e++;
+            /* "kpc_dinput proxy v13 loaded into..." -> "kpc_dinput proxy v13" */
+            if (prefix[pl - 1] == 'v') { e = i + (long)pl; while (e < sz && b[e] >= '0' && b[e] <= '9') e++; }
+            snprintf(out, len, "%.*s", (int)(e - i), b + i);
+            break;
+        }
+    free(b);
+}
+
+void module_versions(char *ren, int rlen, char *proxy, int plen)
+{
+    find_string("d3d.ren", "Ringmaster renderer", ren, rlen, "original (not Ringmaster)");
+    find_string("dinput.dll", "kpc_dinput proxy v", proxy, plen, "not Ringmaster's");
+}

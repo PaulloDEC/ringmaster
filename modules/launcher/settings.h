@@ -1,0 +1,89 @@
+/* Ringmaster launcher: the settings table and the files behind it.
+ * See docs/launcher-spec.md and docs/settings-audit.md. */
+#ifndef RM_SETTINGS_H
+#define RM_SETTINGS_H
+
+#define RM_VAL 96
+
+typedef enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_SOUND, TAB_CONTROLS, TAB_GAME, TAB_CHECK, TAB_TESTING, TAB_COUNT,
+               TAB_HIDDEN = -1 } Tab;
+
+typedef enum {
+    ST_CHECK,   /* choices "on|off" (values written for checked / unchecked) */
+    ST_COMBO,   /* choices "value=Label|value=Label..." */
+    ST_NUMBER,  /* edit box; minv..maxv */
+    ST_RES,     /* resolution: key = width variable, key2 = height variable */
+    ST_NOTE     /* text only */
+} SType;
+
+typedef enum { SRC_NONE, SRC_AUTOEXEC, SRC_REN, SRC_PROXY, SRC_SELF } Src;
+
+enum {
+    F_LATER    = 1,   /* shown disabled: needs renderer work first */
+    F_REQUIRED = 2,   /* must have its default value: listed as a problem otherwise */
+    F_STALE    = 4,   /* hidden setting that should be at its default (dead or duplicated) */
+    F_FLOAT    = 8,   /* number with decimals */
+};
+
+typedef struct {
+    int tab;
+    const char *group;      /* group box title; a new title starts a new group */
+    const char *label;
+    const char *help;       /* tooltip and Check-tab explanation */
+    Src src;
+    const char *section;    /* ini section */
+    const char *key;        /* variable or ini key */
+    const char *key2;       /* second key (resolution height) */
+    SType type;
+    const char *def;        /* default; NULL for ST_RES = the monitor's resolution */
+    const char *choices;
+    double minv, maxv;
+    int flags;
+    /* runtime */
+    char file_val[RM_VAL];  /* as found in the file ("" if absent) */
+    char file_val2[RM_VAL];
+    int present;
+    char cur[RM_VAL];       /* current value, maybe not saved yet */
+    char cur2[RM_VAL];
+    char defbuf[RM_VAL], defbuf2[RM_VAL];
+} Setting;
+
+extern Setting g_settings[];
+extern int g_nsettings;
+
+/* game folder (no trailing backslash) */
+extern char g_game[260];
+
+const char *src_file(Src s);                 /* file name for a source */
+void settings_set_monitor_default(int w, int h);
+int  settings_load(void);                    /* read all files; returns 0 if autoexec.cfg is missing */
+int  settings_dirty(void);                   /* unsaved changes? */
+int  settings_save(char *err, int errlen);   /* back up and write changed values; 1 on success */
+int  val_equal(const char *a, const char *b);
+const char *setting_default(const Setting *s);
+const char *setting_default2(const Setting *s);
+int  setting_differs(const Setting *s);      /* current value differs from the default */
+void setting_reset(Setting *s);
+
+/* Check tab */
+typedef struct {
+    int kind;               /* 0 changed from default, 1 problem (fixable), 2 problem (not fixable), 3 info */
+    char what[160], file[48], cur[RM_VAL], want[RM_VAL];
+    char why[256];
+    int setting;            /* index into g_settings, or -1 */
+    int cfg_line;           /* default.cfg line to remove, or -1 */
+} CheckRow;
+int  checks_run(CheckRow *rows, int max);
+void checks_fix(const CheckRow *r);          /* fix or reset one row (pending until saved) */
+extern int g_cfg_fix_pending;                /* default.cfg lines to comment out at the next save */
+
+/* launching */
+int  build_command_line(char *out, int len);
+int  missing_game_file(char *name, int len); /* 1 if a required game file is missing */
+void module_versions(char *ren, int rlen, char *proxy, int plen);
+
+/* the launcher's own settings (ringmaster.ini) */
+int  self_get_int(const char *key, int def);
+void self_set_int(const char *key, int v);
+
+#endif

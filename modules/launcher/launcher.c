@@ -1,0 +1,671 @@
+/* Ringmaster launcher: the window. Plain Windows controls, per-monitor DPI aware.
+ * Spec: docs/launcher-spec.md. */
+#include <windows.h>
+#include <commctrl.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "settings.h"
+
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 1)"
+
+enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
+       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
+
+static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Game", "Check", "Testing" };
+
+static HINSTANCE g_inst;
+static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct, g_status, g_tip;
+static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_check_note;
+static HFONT g_font, g_font_bold;
+static UINT g_dpi = 96;
+static int g_page_scroll[TAB_COUNT], g_page_height[TAB_COUNT];
+
+typedef struct { HWND label, ctl, group; } SCtl;
+static SCtl *g_ctl;
+
+static CheckRow g_rows[256];
+static int g_nrows;
+
+static int S(int v) { return MulDiv(v, (int)g_dpi, 96); }
+
+static UINT dpi_for(HWND h)
+{
+    typedef UINT (WINAPI *PFN)(HWND);
+    static PFN f; static int tried;
+    if (!tried) { tried = 1; f = (PFN)(void *)GetProcAddress(GetModuleHandleA("user32.dll"), "GetDpiForWindow"); }
+    if (f && h) { UINT d = f(h); if (d) return d; }
+    HDC dc = GetDC(NULL); UINT d = (UINT)GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc);
+    return d ? d : 96;
+}
+
+static void make_fonts(void)
+{
+    if (g_font) DeleteObject(g_font);
+    if (g_font_bold) DeleteObject(g_font_bold);
+    LOGFONTA lf; memset(&lf, 0, sizeof lf);
+    lf.lfHeight = -MulDiv(9, (int)g_dpi, 72);
+    lf.lfWeight = FW_NORMAL; lf.lfQuality = CLEARTYPE_QUALITY;
+    strcpy(lf.lfFaceName, "Segoe UI");
+    g_font = CreateFontIndirectA(&lf);
+    lf.lfWeight = FW_BOLD;
+    g_font_bold = CreateFontIndirectA(&lf);
+}
+
+static BOOL CALLBACK set_font_cb(HWND h, LPARAM f) { SendMessageA(h, WM_SETFONT, (WPARAM)f, TRUE); return TRUE; }
+
+/* ------------------------------------------------------------ values <-> controls */
+static void choice_value(const char *item, char *val, int vlen, char *label, int llen)
+{
+    const char *eq = strchr(item, '=');
+    if (eq) { snprintf(val, vlen, "%.*s", (int)(eq - item), item); snprintf(label, llen, "%s", eq + 1); }
+    else { snprintf(val, vlen, "%s", item); snprintf(label, llen, "%s", item); }
+}
+
+/* split "a|b|c" into a static array of items */
+static int split(const char *s, char items[][160], int max)
+{
+    int n = 0;
+    while (s && *s && n < max) {
+        const char *bar = strchr(s, '|');
+        snprintf(items[n++], 160, "%.*s", bar ? (int)(bar - s) : (int)strlen(s), s);
+        s = bar ? bar + 1 : NULL;
+    }
+    return n;
+}
+
+static void fill_combo(int i)
+{
+    Setting *s = &g_settings[i];
+    HWND c = g_ctl[i].ctl;
+    SendMessageA(c, CB_RESETCONTENT, 0, 0);
+    int sel = -1;
+    if (s->type == ST_RES) {
+        char seen[128][24]; int ns = 0;
+        DEVMODEA dm; dm.dmSize = sizeof dm;
+        int w[128], h[128];
+        for (DWORD k = 0; EnumDisplaySettingsA(NULL, k, &dm) && ns < 120; k++) {
+            if (dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480) continue;
+            char b[24]; snprintf(b, sizeof b, "%lux%lu", dm.dmPelsWidth, dm.dmPelsHeight);
+            int dup = 0; for (int q = 0; q < ns; q++) if (!strcmp(seen[q], b)) dup = 1;
+            if (dup) continue;
+            strcpy(seen[ns], b); w[ns] = (int)dm.dmPelsWidth; h[ns] = (int)dm.dmPelsHeight; ns++;
+        }
+        static const int std[][2] = { {640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1600, 900}, {1920, 1080} };
+        for (unsigned k = 0; k < sizeof std / sizeof std[0] && ns < 127; k++) {
+            char b[24]; snprintf(b, sizeof b, "%dx%d", std[k][0], std[k][1]);
+            int dup = 0; for (int q = 0; q < ns; q++) if (!strcmp(seen[q], b)) dup = 1;
+            if (!dup) { strcpy(seen[ns], b); w[ns] = std[k][0]; h[ns] = std[k][1]; ns++; }
+        }
+        int cw = atoi(s->cur), chh = atoi(s->cur2), found = 0;
+        for (int q = 0; q < ns; q++) if (w[q] == cw && h[q] == chh) found = 1;
+        if (!found && cw > 0 && chh > 0 && ns < 128) { w[ns] = cw; h[ns] = chh; ns++; }
+        /* largest first */
+        for (int a = 0; a < ns; a++) for (int b = a + 1; b < ns; b++)
+            if (w[b] * 10000 + h[b] > w[a] * 10000 + h[a]) { int t = w[a]; w[a] = w[b]; w[b] = t; t = h[a]; h[a] = h[b]; h[b] = t; }
+        for (int q = 0; q < ns; q++) {
+            char b[48]; snprintf(b, sizeof b, "%d x %d", w[q], h[q]);
+            int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)b);
+            SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)(w[q] * 10000 + h[q]));
+            if (w[q] == cw && h[q] == chh) sel = idx;
+        }
+    } else {
+        char items[16][160]; int n = split(s->choices, items, 16), any = 0;
+        for (int k = 0; k < n; k++) {
+            char v[RM_VAL], l[160]; choice_value(items[k], v, sizeof v, l, sizeof l);
+            int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+            SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)k);
+            if (!(s->flags & F_LATER) && val_equal(v, s->cur)) { sel = idx; any = 1; }
+        }
+        if (s->flags & F_LATER) sel = 0;
+        else if (!any) {   /* a value the list doesn't know: show it as it is */
+            char l[160]; snprintf(l, sizeof l, "%s (set elsewhere)", s->cur);
+            sel = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+            SendMessageA(c, CB_SETITEMDATA, sel, (LPARAM)-1);
+        }
+    }
+    SendMessageA(c, CB_SETCURSEL, sel, 0);
+}
+
+static void update_label(int i)
+{
+    Setting *s = &g_settings[i];
+    if (!g_ctl[i].label) return;
+    char b[256];
+    /* a bullet (Windows-1252) marks a value that differs from Ringmaster's default */
+    if (setting_differs(s)) snprintf(b, sizeof b, "\x95 %s", s->label);
+    else snprintf(b, sizeof b, "%s", s->label);
+    SetWindowTextA(g_ctl[i].label, b);
+}
+
+static void show_values(void)
+{
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (!g_ctl[i].ctl) continue;
+        switch (s->type) {
+        case ST_CHECK: {
+            char items[2][160]; split(s->choices, items, 2);
+            SendMessageA(g_ctl[i].ctl, BM_SETCHECK, val_equal(s->cur, items[0]) ? BST_CHECKED : BST_UNCHECKED, 0);
+            break;
+        }
+        case ST_COMBO: case ST_RES: fill_combo(i); break;
+        case ST_NUMBER: SetWindowTextA(g_ctl[i].ctl, s->cur); break;
+        default: break;
+        }
+        update_label(i);
+    }
+}
+
+static void update_status(void)
+{
+    char b[512];
+    if (settings_dirty()) snprintf(b, sizeof b, "Unsaved changes. %s", g_game);
+    else snprintf(b, sizeof b, "%s", g_game);
+    SetWindowTextA(g_status, b);
+}
+
+/* ------------------------------------------------------------ Check tab */
+static void refresh_checks(void)
+{
+    g_nrows = checks_run(g_rows, 256);
+    ListView_DeleteAllItems(g_list);
+    int problems = 0;
+    for (int r = 0; r < g_nrows; r++) {
+        static const char *kinds[] = { "Changed", "Problem", "Problem", "OK" };
+        const CheckRow *c = &g_rows[r];
+        if (c->kind == 1 || c->kind == 2) problems++;
+        LVITEMA it; memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT | LVIF_PARAM; it.iItem = r; it.lParam = r;
+        it.pszText = (char *)kinds[c->kind];
+        int idx = ListView_InsertItem(g_list, &it);
+        ListView_SetItemText(g_list, idx, 1, (char *)c->what);
+        ListView_SetItemText(g_list, idx, 2, (char *)c->file);
+        ListView_SetItemText(g_list, idx, 3, (char *)c->cur);
+        ListView_SetItemText(g_list, idx, 4, (char *)c->want);
+        ListView_SetItemText(g_list, idx, 5, (char *)c->why);
+    }
+    char note[256];
+    snprintf(note, sizeof note, problems ? "%d problem(s) found. \"Changed\" lines are your own choices; reset them only if you want Ringmaster's defaults."
+                                        : "No problems found. \"Changed\" lines are your own choices; reset them only if you want Ringmaster's defaults.", problems);
+    SetWindowTextA(g_check_note, note);
+}
+
+/* ------------------------------------------------------------ layout */
+static void layout_page(int tab)
+{
+    HWND page = g_pages[tab];
+    RECT rc; GetClientRect(page, &rc);
+    int W = rc.right, m = S(10), rowh = S(27), labw = S(210), ctlw = S(300), gtitle = S(20);
+    if (tab == TAB_CHECK) {
+        int bh = S(26), y = rc.bottom - m - bh;
+        MoveWindow(g_check_note, m, m, W - 2 * m, S(36), TRUE);
+        MoveWindow(g_list, m, m + S(40), W - 2 * m, y - m - (m + S(40)), TRUE);
+        int x = m;
+        HWND bs[] = { g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups };
+        int bw[] = { S(150), S(130), S(230), S(130), S(150) };
+        for (int k = 0; k < 5; k++) { MoveWindow(bs[k], x, y, bw[k], bh, TRUE); x += bw[k] + S(6); }
+        int cw[] = { S(70), S(230), S(120), S(110), S(130), S(400) };
+        for (int k = 0; k < 6; k++) ListView_SetColumnWidth(g_list, k, cw[k]);
+        return;
+    }
+    int y = m - g_page_scroll[tab];
+    const char *group = NULL; HWND gbox = NULL; int gy = 0;
+    HDWP dw = BeginDeferWindowPos(64);
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (s->tab != tab) continue;
+        if (!group || strcmp(group, s->group) != 0) {
+            if (gbox) { y += S(8); dw = DeferWindowPos(dw, gbox, NULL, m, gy, W - 2 * m, y - gy, SWP_NOZORDER); y += S(8); }
+            group = s->group; gbox = g_ctl[i].group; gy = y; y += gtitle + S(4);
+        }
+        int x = m + S(14);
+        if (s->type == ST_NOTE) {
+            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, y + S(4), W - 2 * m - S(28), rowh, SWP_NOZORDER);
+        } else {
+            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, y + S(4), labw, rowh - S(4), SWP_NOZORDER);
+            int ch = s->type == ST_COMBO || s->type == ST_RES ? S(300) : S(23);
+            int cw = s->type == ST_CHECK ? S(24) : s->type == ST_NUMBER ? S(90) : ctlw;
+            dw = DeferWindowPos(dw, g_ctl[i].ctl, NULL, x + labw + S(8), y + S(1), cw, ch, SWP_NOZORDER);
+        }
+        y += rowh;
+    }
+    if (gbox) { y += S(8); dw = DeferWindowPos(dw, gbox, NULL, m, gy, W - 2 * m, y - gy, SWP_NOZORDER); }
+    EndDeferWindowPos(dw);
+    g_page_height[tab] = y + g_page_scroll[tab] + m;
+    SCROLLINFO si = { sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, g_page_height[tab], (UINT)rc.bottom, g_page_scroll[tab], 0 };
+    SetScrollInfo(page, SB_VERT, &si, TRUE);
+    InvalidateRect(page, NULL, TRUE);
+}
+
+static void layout(void)
+{
+    RECT rc; GetClientRect(g_main, &rc);
+    int m = S(10), bh = S(28), bw = S(100);
+    int by = rc.bottom - m - bh;
+    MoveWindow(g_tab, m, m, rc.right - 2 * m, by - 2 * m, TRUE);
+    RECT tr = { 0, 0, rc.right - 2 * m, by - 2 * m };
+    TabCtrl_AdjustRect(g_tab, FALSE, &tr);
+    for (int t = 0; t < TAB_COUNT; t++) {
+        MoveWindow(g_pages[t], m + tr.left, m + tr.top, tr.right - tr.left, tr.bottom - tr.top, TRUE);
+        layout_page(t);
+    }
+    MoveWindow(g_close, rc.right - m - bw, by, bw, bh, TRUE);
+    MoveWindow(g_save, rc.right - m - 2 * bw - S(6), by, bw, bh, TRUE);
+    MoveWindow(g_play, rc.right - m - 3 * bw - S(12), by, bw, bh, TRUE);
+    MoveWindow(g_direct, m, by - S(2), S(420), S(18), TRUE);
+    MoveWindow(g_status, m, by + S(16), rc.right - 3 * bw - S(40), S(16), TRUE);
+}
+
+/* ------------------------------------------------------------ actions */
+static int validate(void)
+{
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (s->type != ST_NUMBER || s->src == SRC_NONE) continue;
+        char *e; double v = strtod(s->cur, &e);
+        while (*e == ' ') e++;
+        if (!s->cur[0] || *e || v < s->minv || v > s->maxv) {
+            char msg[256];
+            snprintf(msg, sizeof msg, "%s: please enter a number from %g to %g.", s->label, s->minv, s->maxv);
+            if (s->tab >= 0) { TabCtrl_SetCurSel(g_tab, s->tab); for (int t = 0; t < TAB_COUNT; t++) ShowWindow(g_pages[t], t == s->tab ? SW_SHOW : SW_HIDE); }
+            MessageBoxA(g_main, msg, "Ringmaster", MB_ICONWARNING);
+            if (g_ctl[i].ctl) SetFocus(g_ctl[i].ctl);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int do_save(void)
+{
+    if (!validate()) return 0;
+    if (!settings_dirty()) return 1;
+    char err[256] = "";
+    if (!settings_save(err, sizeof err)) { MessageBoxA(g_main, err, "Ringmaster", MB_ICONERROR); return 0; }
+    show_values();
+    refresh_checks();
+    update_status();
+    return 1;
+}
+
+static int launch_game(HWND owner)
+{
+    char missing[64];
+    if (missing_game_file(missing, sizeof missing)) {
+        char msg[512]; snprintf(msg, sizeof msg, "%s isn't in %s.\n\nRingmaster.exe needs to be in the game folder.", missing, g_game);
+        MessageBoxA(owner, msg, "Ringmaster", MB_ICONERROR);
+        return 0;
+    }
+    char cmd[2048];
+    if (!build_command_line(cmd, sizeof cmd)) return 0;
+    STARTUPINFOA si; PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si); si.cb = sizeof si;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, g_game, &si, &pi)) {
+        char msg[512]; snprintf(msg, sizeof msg, "Couldn't start the game (error %lu).", GetLastError());
+        MessageBoxA(owner, msg, "Ringmaster", MB_ICONERROR);
+        return 0;
+    }
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return 1;
+}
+
+static void open_folder(const char *sub)
+{
+    char p[MAX_PATH];
+    if (sub) { snprintf(p, sizeof p, "%s\\%s", g_game, sub); CreateDirectoryA(p, NULL); }
+    else snprintf(p, sizeof p, "%s", g_game);
+    ShellExecuteA(g_main, "open", p, NULL, NULL, SW_SHOWNORMAL);
+}
+
+static void on_setting(int i, int code)
+{
+    Setting *s = &g_settings[i];
+    HWND c = g_ctl[i].ctl;
+    if (s->flags & F_LATER) return;
+    switch (s->type) {
+    case ST_CHECK:
+        if (code != BN_CLICKED) return;
+        { char items[2][160]; split(s->choices, items, 2);
+          snprintf(s->cur, RM_VAL, "%s", SendMessageA(c, BM_GETCHECK, 0, 0) == BST_CHECKED ? items[0] : items[1]); }
+        break;
+    case ST_COMBO: {
+        if (code != CBN_SELCHANGE) return;
+        int sel = (int)SendMessageA(c, CB_GETCURSEL, 0, 0);
+        int k = (int)SendMessageA(c, CB_GETITEMDATA, sel, 0);
+        if (k < 0) return;
+        char items[16][160]; split(s->choices, items, 16);
+        char v[RM_VAL], l[160]; choice_value(items[k], v, sizeof v, l, sizeof l);
+        snprintf(s->cur, RM_VAL, "%s", v);
+        break;
+    }
+    case ST_RES: {
+        if (code != CBN_SELCHANGE) return;
+        int sel = (int)SendMessageA(c, CB_GETCURSEL, 0, 0);
+        int d = (int)SendMessageA(c, CB_GETITEMDATA, sel, 0);
+        snprintf(s->cur, RM_VAL, "%d", d / 10000); snprintf(s->cur2, RM_VAL, "%d", d % 10000);
+        break;
+    }
+    case ST_NUMBER:
+        if (code != EN_CHANGE) return;
+        GetWindowTextA(c, s->cur, RM_VAL);
+        break;
+    default: return;
+    }
+    update_label(i);
+    update_status();
+}
+
+/* ------------------------------------------------------------ pages */
+static LRESULT CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    int tab = (int)GetWindowLongPtrA(h, GWLP_USERDATA);
+    switch (msg) {
+    case WM_COMMAND: case WM_NOTIFY:
+        return SendMessageA(g_main, msg, wp, lp);
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT);
+        return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+    }
+    case WM_MOUSEWHEEL: {
+        int d = GET_WHEEL_DELTA_WPARAM(wp);
+        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
+        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
+        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
+        return 0;
+    }
+    case WM_VSCROLL: {
+        RECT rc; GetClientRect(h, &rc);
+        int pos = g_page_scroll[tab], max = g_page_height[tab] - rc.bottom;
+        if (max < 0) max = 0;
+        switch (LOWORD(wp)) {
+        case SB_LINEUP: pos -= S(20); break;
+        case SB_LINEDOWN: pos += S(20); break;
+        case SB_PAGEUP: pos -= rc.bottom; break;
+        case SB_PAGEDOWN: pos += rc.bottom; break;
+        case SB_THUMBTRACK: case SB_THUMBPOSITION: { SCROLLINFO si = { sizeof si, SIF_TRACKPOS, 0, 0, 0, 0, 0 }; GetScrollInfo(h, SB_VERT, &si); pos = si.nTrackPos; break; }
+        default: break;
+        }
+        if (pos > max) pos = max;
+        if (pos < 0) pos = 0;
+        if (pos != g_page_scroll[tab]) { g_page_scroll[tab] = pos; layout_page(tab); }
+        return 0;
+    }
+    case WM_SIZE:
+        if (tab != TAB_CHECK) {
+            RECT rc; GetClientRect(h, &rc);
+            int max = g_page_height[tab] - rc.bottom;
+            if (g_page_scroll[tab] > max) g_page_scroll[tab] = max > 0 ? max : 0;
+        }
+        return 0;
+    case WM_ERASEBKGND: {
+        RECT rc; GetClientRect(h, &rc); FillRect((HDC)wp, &rc, GetSysColorBrush(COLOR_WINDOW)); return 1;
+    }
+    }
+    return DefWindowProcA(h, msg, wp, lp);
+}
+
+static void add_tip(HWND ctl, const char *text)
+{
+    if (!text || !ctl) return;
+    TOOLINFOA ti; memset(&ti, 0, sizeof ti);
+    ti.cbSize = sizeof ti; ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    ti.hwnd = g_main; ti.uId = (UINT_PTR)ctl; ti.lpszText = (char *)text;
+    SendMessageA(g_tip, TTM_ADDTOOLA, 0, (LPARAM)&ti);
+}
+
+static void create_controls(void)
+{
+    g_ctl = calloc(g_nsettings, sizeof *g_ctl);
+    g_tab = CreateWindowExA(0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 10, 10, g_main, (HMENU)ID_TAB, g_inst, NULL);
+    for (int t = 0; t < TAB_COUNT; t++) {
+        TCITEMA ti; memset(&ti, 0, sizeof ti); ti.mask = TCIF_TEXT; ti.pszText = (char *)k_tab_names[t];
+        TabCtrl_InsertItem(g_tab, t, &ti);
+        g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "", WS_CHILD | (t == 0 ? WS_VISIBLE : 0) | WS_VSCROLL | WS_CLIPCHILDREN,
+                                     0, 0, 10, 10, g_main, NULL, g_inst, NULL);
+        SetWindowLongPtrA(g_pages[t], GWLP_USERDATA, t);
+        if (t == TAB_CHECK) ShowScrollBar(g_pages[t], SB_VERT, FALSE);
+    }
+    g_tip = CreateWindowExA(WS_EX_TOPMOST, TOOLTIPS_CLASSA, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, g_main, NULL, g_inst, NULL);
+    SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
+    SendMessageA(g_tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 20000);
+
+    const char *group = NULL; int gtab = -1; HWND gbox = NULL;
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (s->tab < 0 || s->tab == TAB_CHECK) continue;
+        HWND page = g_pages[s->tab];
+        if (!group || gtab != s->tab || strcmp(group, s->group) != 0) {
+            gbox = CreateWindowExA(0, "BUTTON", s->group, WS_CHILD | WS_VISIBLE | BS_GROUPBOX, 0, 0, 10, 10, page, NULL, g_inst, NULL);
+            group = s->group; gtab = s->tab;
+        }
+        g_ctl[i].group = gbox;
+        HMENU id = (HMENU)(INT_PTR)(ID_SETTING0 + i);
+        DWORD dis = (s->flags & F_LATER) ? WS_DISABLED : 0;
+        if (s->type == ST_NOTE) {
+            g_ctl[i].label = CreateWindowExA(0, "STATIC", s->label, WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, page, NULL, g_inst, NULL);
+            continue;
+        }
+        g_ctl[i].label = CreateWindowExA(0, "STATIC", s->label, WS_CHILD | WS_VISIBLE | SS_NOTIFY | dis, 0, 0, 10, 10, page, NULL, g_inst, NULL);
+        switch (s->type) {
+        case ST_CHECK:
+            g_ctl[i].ctl = CreateWindowExA(0, "BUTTON", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
+            break;
+        case ST_COMBO: case ST_RES:
+            g_ctl[i].ctl = CreateWindowExA(0, "COMBOBOX", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
+            break;
+        case ST_NUMBER:
+            g_ctl[i].ctl = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
+            break;
+        default: break;
+        }
+        char tip[512];
+        if (s->src != SRC_NONE)
+            snprintf(tip, sizeof tip, "%s%s(%s: %s; Ringmaster default %s)", s->help ? s->help : "", s->help ? "\n" : "",
+                     src_file(s->src), s->key, s->type == ST_RES ? "the monitor's resolution" : setting_default(s));
+        else snprintf(tip, sizeof tip, "%s", s->help ? s->help : "");
+        char *keep = _strdup(tip);
+        add_tip(g_ctl[i].label, keep); add_tip(g_ctl[i].ctl, keep);
+    }
+
+    HWND cp = g_pages[TAB_CHECK];
+    g_check_note = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, cp, NULL, g_inst, NULL);
+    g_list = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEWA, "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
+                             0, 0, 10, 10, cp, (HMENU)ID_LIST, g_inst, NULL);
+    ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_INFOTIP);
+    static const char *cols[] = { "", "Setting", "File", "Now", "Ringmaster default", "Why" };
+    for (int k = 0; k < 6; k++) {
+        LVCOLUMNA c; memset(&c, 0, sizeof c); c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (char *)cols[k]; c.cx = 100;
+        ListView_InsertColumn(g_list, k, &c);
+    }
+    g_fix_sel = CreateWindowExA(0, "BUTTON", "Fix / reset selected", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_FIX_SEL, g_inst, NULL);
+    g_fix_all = CreateWindowExA(0, "BUTTON", "Fix all problems", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_FIX_ALL, g_inst, NULL);
+    g_reset_all = CreateWindowExA(0, "BUTTON", "Reset everything to Ringmaster defaults", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_RESET_ALL, g_inst, NULL);
+    g_open_game = CreateWindowExA(0, "BUTTON", "Open game folder", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_OPEN_GAME, g_inst, NULL);
+    g_open_backups = CreateWindowExA(0, "BUTTON", "Open backups folder", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_OPEN_BACKUPS, g_inst, NULL);
+
+    g_play = CreateWindowExA(0, "BUTTON", "Play", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 10, 10, g_main, (HMENU)ID_PLAY, g_inst, NULL);
+    g_save = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, g_main, (HMENU)ID_SAVE, g_inst, NULL);
+    g_close = CreateWindowExA(0, "BUTTON", "Close", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, g_main, (HMENU)ID_CLOSE, g_inst, NULL);
+    g_direct = CreateWindowExA(0, "BUTTON", "Start the game directly next time (hold Shift to open this window)",
+                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, g_main, (HMENU)ID_DIRECT, g_inst, NULL);
+    g_status = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS, 0, 0, 10, 10, g_main, NULL, g_inst, NULL);
+    SendMessageA(g_direct, BM_SETCHECK, self_get_int("StartDirect", 0) ? BST_CHECKED : BST_UNCHECKED, 0);
+}
+
+static void apply_fonts(void)
+{
+    EnumChildWindows(g_main, set_font_cb, (LPARAM)g_font);
+    for (int t = 0; t < TAB_COUNT; t++) EnumChildWindows(g_pages[t], set_font_cb, (LPARAM)g_font);
+    SendMessageA(g_play, WM_SETFONT, (WPARAM)g_font_bold, TRUE);
+}
+
+static void select_tab(int t)
+{
+    for (int k = 0; k < TAB_COUNT; k++) ShowWindow(g_pages[k], k == t ? SW_SHOW : SW_HIDE);
+    if (t == TAB_CHECK) refresh_checks();
+    self_set_int("LastTab", t);
+}
+
+static int confirm_close(void)
+{
+    if (!settings_dirty()) return 1;
+    int r = MessageBoxA(g_main, "Save your changes?", "Ringmaster", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (r == IDCANCEL) return 0;
+    if (r == IDYES) return do_save();
+    return 1;
+}
+
+static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_CREATE:
+        g_main = h;
+        g_dpi = dpi_for(h);
+        make_fonts();
+        create_controls();
+        apply_fonts();
+        show_values();
+        update_status();
+        return 0;
+    case WM_SIZE:
+        if (g_tab) layout();
+        return 0;
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO *mm = (MINMAXINFO *)lp;
+        mm->ptMinTrackSize.x = S(820); mm->ptMinTrackSize.y = S(480);
+        return 0;
+    }
+    case 0x02E0: {   /* WM_DPICHANGED */
+        g_dpi = HIWORD(wp);
+        make_fonts(); apply_fonts();
+        SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
+        RECT *r = (RECT *)lp;
+        SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        layout();
+        return 0;
+    }
+    case WM_NOTIFY: {
+        NMHDR *n = (NMHDR *)lp;
+        if (n->idFrom == ID_TAB && n->code == TCN_SELCHANGE) select_tab(TabCtrl_GetCurSel(g_tab));
+        if (n->idFrom == ID_LIST && n->code == NM_DBLCLK) SendMessageA(h, WM_COMMAND, ID_FIX_SEL, 0);
+        return 0;
+    }
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT);
+        return (LRESULT)GetSysColorBrush(COLOR_BTNFACE);
+    }
+    case WM_COMMAND: {
+        int id = LOWORD(wp), code = HIWORD(wp);
+        if (id >= ID_SETTING0 && id < ID_SETTING0 + g_nsettings) { on_setting(id - ID_SETTING0, code); return 0; }
+        switch (id) {
+        case ID_PLAY:
+            if (do_save() && launch_game(h)) DestroyWindow(h);
+            return 0;
+        case ID_SAVE: do_save(); return 0;
+        case ID_CLOSE: if (confirm_close()) DestroyWindow(h); return 0;
+        case ID_DIRECT: self_set_int("StartDirect", SendMessageA(g_direct, BM_GETCHECK, 0, 0) == BST_CHECKED); return 0;
+        case ID_FIX_SEL: {
+            int sel = -1, any = 0;
+            while ((sel = ListView_GetNextItem(g_list, sel, LVNI_SELECTED)) >= 0) {
+                LVITEMA it; memset(&it, 0, sizeof it); it.mask = LVIF_PARAM; it.iItem = sel;
+                ListView_GetItem(g_list, &it);
+                if (it.lParam >= 0 && it.lParam < g_nrows && g_rows[it.lParam].kind < 2) { checks_fix(&g_rows[it.lParam]); any = 1; }
+            }
+            if (any) { show_values(); refresh_checks(); update_status(); }
+            return 0;
+        }
+        case ID_FIX_ALL:
+            for (int r = 0; r < g_nrows; r++) if (g_rows[r].kind == 1) checks_fix(&g_rows[r]);
+            show_values(); refresh_checks(); update_status();
+            return 0;
+        case ID_RESET_ALL:
+            if (MessageBoxA(h, "Reset every setting in this launcher to Ringmaster's defaults, and fix all problems?\n\n"
+                               "Key bindings, your profile and save names are kept. Nothing is written until you Save or Play.",
+                            "Ringmaster", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0;
+            for (int i = 0; i < g_nsettings; i++) if (!(g_settings[i].flags & F_LATER)) setting_reset(&g_settings[i]);
+            for (int r = 0; r < g_nrows; r++) if (g_rows[r].kind == 1) checks_fix(&g_rows[r]);
+            show_values(); refresh_checks(); update_status();
+            return 0;
+        case ID_OPEN_GAME: open_folder(NULL); return 0;
+        case ID_OPEN_BACKUPS: open_folder("Ringmaster backups"); return 0;
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        if (confirm_close()) DestroyWindow(h);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(h, msg, wp, lp);
+}
+
+/* ------------------------------------------------------------ start */
+static int has_arg(const char *cmd, const char *a)
+{
+    const char *p = cmd;
+    size_t n = strlen(a);
+    while ((p = strstr(p, a)) != NULL) {
+        if ((p == cmd || p[-1] == ' ') && (p[n] == 0 || p[n] == ' ')) return 1;
+        p += n;
+    }
+    return 0;
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
+{
+    (void)prev;
+    g_inst = inst;
+    GetModuleFileNameA(NULL, g_game, sizeof g_game);
+    char *slash = strrchr(g_game, '\\');
+    if (slash) *slash = 0;
+
+    settings_set_monitor_default(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    settings_load();
+
+    int direct = has_arg(cmd, "-play") || self_get_int("StartDirect", 0);
+    if (has_arg(cmd, "-settings") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) direct = 0;
+    if (direct) {
+        char missing[64];
+        if (!missing_game_file(missing, sizeof missing) && launch_game(NULL)) return 0;
+        /* otherwise fall through to the window, which explains */
+    }
+
+    INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES | ICC_STANDARD_CLASSES };
+    InitCommonControlsEx(&icc);
+
+    WNDCLASSA wc; memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = page_proc; wc.hInstance = inst; wc.lpszClassName = "RmPage";
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    RegisterClassA(&wc);
+    wc.lpfnWndProc = main_proc; wc.lpszClassName = "RmLauncher";
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));
+    RegisterClassA(&wc);
+
+    char title[128]; snprintf(title, sizeof title, "%s", RM_LAUNCHER_VERSION);
+    /* size for the monitor's DPI before the window exists */
+    UINT d = dpi_for(NULL);
+    HWND h = CreateWindowExA(WS_EX_CONTROLPARENT, "RmLauncher", title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                             CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(900, (int)d, 96), MulDiv(700, (int)d, 96), NULL, NULL, inst, NULL);
+    if (!h) return 1;
+    int last = self_get_int("LastTab", 0);
+    if (last < 0 || last >= TAB_COUNT) last = 0;
+    TabCtrl_SetCurSel(g_tab, last);
+    select_tab(last);
+    layout();
+    ShowWindow(h, show);
+    UpdateWindow(h);
+
+    MSG m;
+    while (GetMessageA(&m, NULL, 0, 0) > 0) {
+        if (IsDialogMessageA(h, &m)) continue;
+        TranslateMessage(&m);
+        DispatchMessageA(&m);
+    }
+    return 0;
+}

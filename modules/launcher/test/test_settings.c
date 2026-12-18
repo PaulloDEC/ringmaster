@@ -1,0 +1,183 @@
+/* Native unit tests for the launcher's settings code (settings.c), run on copies of real files.
+ *   make test   (from modules/launcher)
+ * Needs: test/data/ with autoexec.cfg, default.cfg (one with test leftovers), ringmaster_ren.ini,
+ * dinput_proxy.ini; and the built d3d.ren / dinput.dll (copied in by the Makefile). */
+#include "winshim.h"
+#include "../settings.h"
+#include <stdio.h>
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static int find(const char *key)
+{
+    for (int i = 0; i < g_nsettings; i++) if (g_settings[i].key && strcasecmp(g_settings[i].key, key) == 0) return i;
+    return -1;
+}
+
+static char *slurp(const char *dir, const char *name)
+{
+    char p[1024]; snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char *b = malloc(n + 1); n = (long)fread(b, 1, n, f); b[n] = 0; fclose(f);
+    return b;
+}
+
+static int count_lines(const char *s) { int n = 0; for (; *s; s++) if (*s == '\n') n++; return n; }
+
+/* number of lines that differ between two texts of the same line count (-1 if counts differ) */
+static int diff_lines(const char *a, const char *b)
+{
+    if (count_lines(a) != count_lines(b)) return -1;
+    int d = 0;
+    while (*a && *b) {
+        const char *ea = strchr(a, '\n'), *eb = strchr(b, '\n');
+        size_t la = ea ? (size_t)(ea - a) : strlen(a), lb = eb ? (size_t)(eb - b) : strlen(b);
+        if (la != lb || memcmp(a, b, la)) d++;
+        if (!ea || !eb) break;
+        a = ea + 1; b = eb + 1;
+    }
+    return d;
+}
+
+static int count_dirs(const char *path)
+{
+    DIR *d = opendir(path); if (!d) return 0;
+    int n = 0; struct dirent *e;
+    while ((e = readdir(d))) if (e->d_name[0] != '.') n++;
+    closedir(d);
+    return n;
+}
+
+int main(int argc, char **argv)
+{
+    const char *data = argc > 1 ? argv[1] : "test/data";
+    const char *work = argc > 2 ? argv[2] : "build/testgame";
+    char cmd[2048];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s' && cp '%s'/* '%s'/ && touch '%s/CLIENT.EXE' '%s/psycho.rez' '%s/KPCPatch.rez' '%s/cshell.dll'",
+             work, work, data, work, work, work, work, work);
+    if (system(cmd) != 0) { printf("setup failed\n"); return 1; }
+    /* Ringmaster's built modules, if the data folder doesn't have them */
+    snprintf(cmd, sizeof cmd, "[ -f '%s/d3d.ren' ] || cp build/d3d.ren build/dinput.dll '%s'/ 2>/dev/null; true", work, work);
+    if (system(cmd) != 0) return 1;
+    snprintf(g_game, sizeof g_game, "%s", work);
+    char *orig_ae = slurp(work, "autoexec.cfg"), *orig_ren = slurp(work, "ringmaster_ren.ini"), *orig_dc = slurp(work, "default.cfg");
+
+    /* 1. load: nothing changed yet */
+    settings_set_monitor_default(3440, 1440);
+    CHECK(settings_load() == 1, "autoexec.cfg should load");
+    CHECK(!settings_dirty(), "nothing should be dirty straight after loading");
+    int sens = find("c_MouseSensitivity"), fov = find("c_FOV"), fog = find("Fog"), res = find("ScreenWidth");
+    CHECK(sens >= 0 && val_equal(g_settings[sens].cur, "0.966184"), "mouse sensitivity read as %s", sens >= 0 ? g_settings[sens].cur : "?");
+    CHECK(res >= 0 && !strcmp(g_settings[res].cur, "1920") && !strcmp(g_settings[res].cur2, "1080"), "resolution read");
+    CHECK(fog >= 0 && !strcmp(g_settings[fog].cur, "1"), "Fog read from ringmaster_ren.ini");
+
+    /* 2. checks on Paul's files: the old default.cfg's leftovers, two of his own changes */
+    CheckRow rows[256];
+    int n = checks_run(rows, 256), cfg = 0, changed_sens = 0, changed_res = 0, stale = 0, ren_ok = 0;
+    for (int i = 0; i < n; i++) {
+        printf("  [%d] %-44s %-18s now %-26s want %-22s %s\n", rows[i].kind, rows[i].what, rows[i].file, rows[i].cur, rows[i].want, rows[i].why);
+        if (rows[i].cfg_line >= 0) cfg++;
+        if (rows[i].kind == 0 && rows[i].setting == sens) changed_sens = 1;
+        if (rows[i].kind == 0 && rows[i].setting == res) changed_res = 1;
+        if (rows[i].kind == 1 && rows[i].setting >= 0) stale++;
+        if (rows[i].kind == 3 && strstr(rows[i].cur, "Ringmaster renderer")) ren_ok = 1;
+    }
+    CHECK(cfg == 6, "6 default.cfg leftovers expected, got %d", cfg);
+    CHECK(changed_sens && changed_res, "mouse sensitivity and resolution should show as changed");
+    CHECK(stale == 0, "Paul's autoexec has no stale or wrong required values, got %d", stale);
+    CHECK(ren_ok, "Ringmaster's d3d.ren should be recognised");
+
+    /* 3. change two settings, fix all problems, save */
+    snprintf(g_settings[fov].cur, RM_VAL, "100");
+    snprintf(g_settings[fog].cur, RM_VAL, "0");
+    for (int i = 0; i < n; i++) if (rows[i].kind == 1) checks_fix(&rows[i]);
+    CHECK(settings_dirty(), "should be dirty after changes");
+    char err[256] = "";
+    CHECK(settings_save(err, sizeof err), "save failed: %s", err);
+    char *ae = slurp(work, "autoexec.cfg"), *ren = slurp(work, "ringmaster_ren.ini"), *dc = slurp(work, "default.cfg");
+    CHECK(diff_lines(orig_ae, ae) == 1, "autoexec.cfg: exactly one line should change, got %d", diff_lines(orig_ae, ae));
+    CHECK(strstr(ae, "\"c_FOV\" \"100\"") != NULL, "c_FOV written");
+    CHECK(strstr(ae, "rangebind \"##keyboard\" \"W\"") != NULL, "key bindings kept");
+    CHECK((strstr(orig_ae, "\r\n") != NULL) == (strstr(ae, "\r\n") != NULL), "line endings kept");
+    CHECK(diff_lines(orig_ren, ren) == 1 && strstr(ren, "Fog=0"), "ringmaster_ren.ini: only Fog changed, comments kept");
+    CHECK(diff_lines(orig_dc, dc) == 6, "default.cfg: 6 lines commented out, got %d", diff_lines(orig_dc, dc));
+    CHECK(strstr(dc, "// [Ringmaster: removed] \"c_DisableSound\" \"1\"") != NULL, "default.cfg line commented, not deleted");
+    char bdir[1024]; snprintf(bdir, sizeof bdir, "%s/Ringmaster backups", work);
+    CHECK(count_dirs(bdir) == 1, "one backup folder");
+    {
+        DIR *d = opendir(bdir); struct dirent *e; char sub[1024] = "";
+        while (d && (e = readdir(d))) if (e->d_name[0] != '.') snprintf(sub, sizeof sub, "%s/%s", bdir, e->d_name);
+        if (d) closedir(d);
+        char *b1 = slurp(sub, "autoexec.cfg"), *b2 = slurp(sub, "default.cfg"), *b3 = slurp(sub, "ringmaster_ren.ini"), *b4 = slurp(sub, "dinput_proxy.ini");
+        CHECK(b1 && !strcmp(b1, orig_ae), "backup of autoexec.cfg is the original");
+        CHECK(b2 && !strcmp(b2, orig_dc), "backup of default.cfg is the original");
+        CHECK(b3 && !strcmp(b3, orig_ren), "backup of ringmaster_ren.ini is the original");
+        CHECK(!b4, "dinput_proxy.ini wasn't changed, so not backed up");
+    }
+
+    /* 4. reload: saved values stick, nothing dirty, leftovers gone */
+    settings_load();
+    CHECK(!settings_dirty(), "clean after reload");
+    CHECK(!strcmp(g_settings[fov].cur, "100") && !strcmp(g_settings[fog].cur, "0"), "values persisted");
+    n = checks_run(rows, 256); cfg = 0;
+    for (int i = 0; i < n; i++) if (rows[i].cfg_line >= 0) cfg++;
+    CHECK(cfg == 0, "default.cfg leftovers gone");
+
+    /* 5. a stale old-launcher value and a wrong required value are found and fixed */
+    {
+        char p[1024]; snprintf(p, sizeof p, "%s/autoexec.cfg", work);
+        char *s = slurp(work, "autoexec.cfg");
+        char *at = strstr(s, "\"c_EnableFog\" \"1\""); if (at) at[15] = '0';
+        at = strstr(s, "\"RenderDLL\" \"d3d.ren\""); if (at) memcpy(at + 13, "old.ren", 7);
+        FILE *f = fopen(p, "wb"); fputs(s, f); fclose(f); free(s);
+        snprintf(p, sizeof p, "%s/dinput_proxy.ini", work);
+        WritePrivateProfileStringA("Proxy", "Mode", "0", p);
+        settings_load();
+        n = checks_run(rows, 256); int probs = 0;
+        for (int i = 0; i < n; i++) if (rows[i].kind == 1) { probs++; checks_fix(&rows[i]); }
+        CHECK(probs == 3, "3 problems expected (c_EnableFog, RenderDLL, proxy Mode), got %d", probs);
+        CHECK(settings_save(err, sizeof err), "save: %s", err);
+        settings_load();
+        n = checks_run(rows, 256); probs = 0;
+        for (int i = 0; i < n; i++) if (rows[i].kind == 1) probs++;
+        CHECK(probs == 0, "problems fixed");
+    }
+
+    /* 6. no autoexec.cfg yet: the game's own defaults; Save creates it */
+    {
+        char p[1024]; snprintf(p, sizeof p, "%s/autoexec.cfg", work); unlink(p);
+        CHECK(settings_load() == 0, "missing autoexec.cfg reported");
+        CHECK(!strcmp(g_settings[res].cur, "640") && !strcmp(g_settings[res].cur2, "480"), "game default 640 x 480 when absent");
+        CHECK(!settings_dirty(), "not dirty without autoexec.cfg");
+        setting_reset(&g_settings[res]);
+        CHECK(settings_dirty(), "dirty after choosing the monitor's resolution");
+        CHECK(settings_save(err, sizeof err), "save: %s", err);
+        char *s = slurp(work, "autoexec.cfg");
+        CHECK(s && strstr(s, "\"ScreenWidth\" \"3440\"") && strstr(s, "\"ScreenHeight\" \"1440\""), "autoexec.cfg created with the resolution");
+    }
+
+    /* 7. backups: at most 20 kept */
+    for (int k = 0; k < 25; k++) {
+        shim_clock_offset = 10 + k;
+        settings_load();
+        snprintf(g_settings[fov].cur, RM_VAL, "%d", 80 + k);
+        extern void settings_new_session(void);
+        settings_new_session();
+        settings_save(err, sizeof err);
+    }
+    CHECK(count_dirs(bdir) <= 21, "backups pruned to the last 20 (plus this session), got %d", count_dirs(bdir));
+
+    /* 8. command line */
+    char cl[2048];
+    build_command_line(cl, sizeof cl);
+    char want[2048];
+    snprintf(want, sizeof want, "\"%s\\CLIENT.EXE\" -windowtitle \"The Nightmare Child\" -exedir \"%s\" -rez \"%s\\psycho.rez\" -rez \"%s\" -rez \"%s\\KPCPatch.rez\"",
+             work, work, work, work, work);
+    CHECK(!strcmp(cl, want), "command line:\n  %s", cl);
+
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}
