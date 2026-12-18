@@ -1,4 +1,8 @@
-# Ringmaster.exe launcher: spec (draft for review, 18 Dec 2026)
+# Ringmaster.exe launcher: spec (18 Dec 2026)
+
+**For now the launcher is Paul's testing tool** (Paul, 18 Dec): testing and debug settings are shown
+openly, and defaults favour testing (frame-rate cap off). If the project reaches a releasable
+state, the launcher gets a pass to hide those and set safer player defaults.
 
 Background: docs/settings-audit.md (what each setting does) and docs/launcher-plan.md (decisions).
 This draft covers the launcher; the patcher part (first run, 1.0 to 1.13) gets its own section
@@ -35,7 +39,7 @@ shows a small marker.
 | Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
 | Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
 | VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |
-| Frame-rate cap *(later)* | Off / 60 / 120 / 144 / custom | engine `MaxFPS` (to examine) | to decide |
+| Frame-rate cap *(later)* | Off / 60 / 120 / 144 / custom | engine `MaxFPS` (to examine) | Off |
 
 A note under resolution explains that the 3D view always draws at the monitor's full resolution,
 and this setting sizes menus and HUD (until the HUD work changes that).
@@ -51,7 +55,7 @@ and this setting sizes menus and HUD (until the HUD work changes that).
 | Detail level | Low / Medium / High (the game's Global Detail) | autoexec `c_GlobalDetail` | High (2) |
 | Particles, special effects, weapon effects, head bob, screen flashes | on / off each | autoexec `c_Detail...` | on |
 | Water ripples | on / off | autoexec `c_DetailPolyGrids` | on (note: water not drawn yet) |
-| Fog, mirrors, chrome, lens flares, dynamic lights, blob shadows, sprite lighting, sky parallax | on / off each ("as the original" when on) | ringmaster_ren.ini `[Display]` | on |
+| Original effects group: fog, mirrors, chrome, lens flares, dynamic lights, blob shadows, sprite lighting, sky parallax, sharp sky, game-drawn effects (canvases), sprite blending | on / off each; on = drawn the way the original renderer drew it, off = left out or simplified, for comparison | ringmaster_ren.ini `[Display]` | on |
 | Blood | on / off | autoexec `c_AllowBlood` | on |
 | Gibs | off / low / high | autoexec `GibDetail` | 5 |
 
@@ -102,7 +106,7 @@ The safety page.
 - **Reset everything to Ringmaster defaults** (keeps key bindings, profile and save name).
 - **Open the game folder** and **Open the backups folder**.
 
-### Tab: Testing (hidden unless switched on with `-testing` or a tick box on Check)
+### Tab: Testing (always shown for now)
 
 The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), and the
 `[Debug]` renderer settings, each with its plain description from the ini files.
@@ -117,7 +121,13 @@ The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), 
   `Ringmaster backups\<date time>\` in the game folder; the last 20 sessions are kept.
 - The game rewrites autoexec.cfg when it exits, so the launcher writes before starting the game,
   and the game keeps those values.
-- Its own settings (direct start, Testing tab, last tab) go in `ringmaster.ini`.
+- Its own settings (direct start, last tab) go in `ringmaster.ini`.
+
+## 3a. Shortcuts (agreed 18 Dec)
+
+- Button on the Check tab: **Create desktop shortcut** (`Ringmaster.exe -play`, game icon).
+- Button: **Add to Steam** as a non-Steam game with `-play` (for the Steam Deck), writing Steam's
+  shortcuts file for each Steam user found, with a backup, and only while Steam is closed.
 
 ## 4. Not in this version
 
@@ -125,12 +135,9 @@ The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), 
 - Multiplayer settings.
 - Translations.
 
-## 5. Questions for review
+## 5. Review answers (Paul, 18 Dec)
 
-1. Tabs and contents: anything to add, remove or move?
-2. Should Fog and the other "as the original" effects be on the Graphics tab, or tucked away
-   under an "Original effects" group, since most players will never change them?
-3. Default frame-rate cap: off (VSync limits it), or a fixed cap if the engine's high-frame-rate
-   bugs (gates, drowning) are confirmed?
-4. Should the launcher also offer to make a desktop shortcut and a Steam (non-Steam game) entry
-   with `-play`?
+1. Tabs: no changes asked for.
+2. Original effects: a group on the Graphics tab (shown openly while the launcher is a testing tool).
+3. Frame-rate cap: off by default.
+4. Desktop shortcut and Steam entry: yes (section 3a).
