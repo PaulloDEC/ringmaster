@@ -135,4 +135,5 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Fixed in launcher test 2: scrolling left old text behind; profiles (profiles\<name>.cfg) now
   read and written; Check tab flags autoexec.cfg / profile mismatches.
 - Fixed in renderer test 56: crash after a mid-game resolution change (back-buffer count).
-- To check: does a mid-game resolution change (profile pick, in-game Display options) now work?
+- Confirmed 18 Dec (Paul): launcher test 2 + renderer test 56 work; Check tab fixed the mismatch,
+  profile pick no longer crashes.
