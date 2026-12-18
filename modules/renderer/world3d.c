@@ -1542,6 +1542,9 @@ int g_sprite_blend = 0;        /* [Display] SpriteBlend: 0 additive, 1 normal tr
    object's own +0x148 (the list's sentinel). Segment: +0 flags (bit 0 = draw), +4 four 40-byte
    vertices {pos[3], u, v, 0, r, g, b, a} (0/1 and 2/3 are the edges at each end),
    +0xb4 SpriteRaw* (texture). */
+int g_lines_on = 1;            /* line-system line segments (projectile tracers) */
+int g_line_scale = 1;          /* [Display] LineScale: 1 = widen with the view height, 0 = one pixel */
+static float g_line_px = 1.0f;
 static unsigned draw_ribbons(const uint8_t *o)
 {
     if (!ok_ptr(o, 0x1f8)) return 0;
@@ -1557,7 +1560,43 @@ static unsigned draw_ribbons(const uint8_t *o)
     float om[16]; int have_om = 0;
     for (int guard = 0; p && p != end && guard < 4096; guard++, p = *(const uint8_t *const *)(p + 0xac)) {
         if (!ok_ptr(p, 0xb8)) break;
-        if (!(*(const uint32_t *)p & 1)) continue;
+        if (!(*(const uint32_t *)p & 1)) {
+            /* Segment flag bit 0 clear: the original draws a one-pixel line from vertex 0 to vertex 1
+               (0x100279b0: DrawPrimitive(LINELIST, 2 vertices)), colour = the vertices' RGB, alpha =
+               object alpha x vertex alpha, through the object's transform when flag 0x8 is set. It
+               binds no texture for it (the one already bound stays). Projectile tracers are these.
+               [Display] LineScale widens them with the view height (one pixel per 480 lines, the
+               look of the original at 640 x 480); 0 = always one pixel, as the original. */
+            if (!g_lines_on) continue;
+            const float *v = (const float *)(p + 4);
+            uint32_t lfl = *(const uint32_t *)p;
+            if (lfl & 0x8) {
+                if (!have_om) {
+                    Mat34 R; m34_from(&R, (const float *)(o + 64), (const float *)(o + 76));
+                    const float *sc = (const float *)(o + 92);
+                    for (int r = 0; r < 3; r++)
+                        for (int k = 0; k < 4; k++) om[k * 4 + r] = R.m[r * 4 + k] * (k < 3 ? sc[k] : 1.0f);
+                    om[3] = om[7] = om[11] = 0; om[15] = 1;
+                    have_om = 1;
+                }
+                glMatrixMode(GL_MODELVIEW);
+                glPushMatrix();
+                glMultMatrixf(om);
+            }
+            glLineWidth(g_line_px);
+            glBegin(GL_LINES);
+            for (int j = 0; j < 2; j++) {
+                const float *q = v + j * 10;
+                glColor4f(q[6], q[7], q[8], q[9] * oc[3] / 255.0f);
+                glTexCoord2f(q[3], q[4]);
+                glVertex3f(q[0], q[1], q[2]);
+            }
+            glEnd();
+            glLineWidth(1.0f);
+            if (lfl & 0x8) glPopMatrix();
+            drawn++;
+            continue;
+        }
         /* Texture, as the original (0x10027d7b): object flag 0x2 -> the object's own texture
            (+0x23c, e.g. the sword trail, whose segments carry none); otherwise the segment's
            (+0xb8). Either points at a SharedTexture* list. */
@@ -2466,11 +2505,17 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
     /* with a level loaded, this list is the first-person weapon: no mirror keeps it right-handed */
     const uint8_t *ctx = *(const uint8_t *const *)(desc + 0x34);
     int view = ctx && ok_ptr(ctx, 4) && *(const uint8_t *const *)ctx;
-    for (uint32_t i = 0; i < n; i++) {
-        const uint8_t *o = objs[i];
-        if (!o || !ok_ptr(o, 0x190)) continue;
-        if (o[118] == 1 && draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
-    }
+    /* As the original's model handler (d3d.ren 0x1002b6a0): alpha 255 -> VS_MODELS, drawn in
+       Pass_SolidModels; anything else -> VS_MODELS_TRANSLUCENT, drawn after the solid scene
+       (Pass_TranslucentModels, blended, no depth writes). Character select's see-through heads
+       came before the avatar cube in list order, and the cube covered them. */
+    for (int pass = 0; pass < 2; pass++)
+        for (uint32_t i = 0; i < n; i++) {
+            const uint8_t *o = objs[i];
+            if (!o || !ok_ptr(o, 0x190) || o[118] != 1) continue;
+            if ((o[59] != 255) != pass) continue;
+            if (draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
+        }
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
@@ -2643,6 +2688,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
 
     int vx, vy, vw, vh;
     viewport_for((const int *)(desc + 0xa8), gw, gh, ww, wh, &vx, &vy, &vw, &vh);
+    g_line_px = g_line_scale && vh > 480 ? vh / 480.0f : 1.0f;
     glViewport(vx, vy, vw, vh);
     glEnable(GL_SCISSOR_TEST);
     glScissor(vx, vy, vw, vh);

@@ -234,9 +234,26 @@ alpha-testing, with no depth writes, as the original), and doors (previously dra
   the original lights the models with them. Ringmaster's object-list path uses a fixed light
   (0.9) for now.
 
+- Models (type-table handler 0x1002b6a0, `ObjHandler_Model`; findings.md called it a close-object
+  sorter): object alpha (+0x3b) 255 -> VS_MODELS, else VS_MODELS_TRANSLUCENT; flag 0x40 picks the
+  CLOSE variants. So see-through models are always drawn after every solid one (rows 2 and 8),
+  in draw mode 2 too. Ringmaster test 71 does the same in its object-list path.
+- Projection (`SetupProjection` 0x10016b60): x scale 1 / tan(fov x / 2), y scale 1 / tan(fov y / 2)
+  over the rect. Ringmaster matches this for part-screen views since test 70, so any crop left in
+  the intermission portrait is the game's own framing at that screen shape (to compare with vanilla).
+
 Ringmaster renderer test 70: skybox (both modes), no Hor+ for views that don't span the screen's
 width (the intermission portrait at (32, 36)-(624, 624)), and object-list scenes get the 2D drawn
 under their rectangle as their background (except the full-screen first-person weapon list).
+
+## Line-system segments drawn as lines
+
+`DrawLineSystemObject` (0x100279b0): a segment whose flag bit 0 is clear is a **line**, not a ribbon:
+`DrawPrimitive(LINELIST, 2 vertices)` from vertex 0 to vertex 1 (the 40-byte vertices at +4 and
++0x2c), RGB from the vertices, alpha = object alpha x vertex alpha, object transform when flag 0x8;
+no texture is bound for it. Direct3D lines are one pixel wide. Ringmaster skipped these segments
+until test 71 (findings had bit 0 as "draw"); test 71 draws them, widened by view height / 480
+unless `[Display] LineScale=0`.
 
 ## Other open items this settles or touches
 

@@ -473,3 +473,7 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   walks the lists as the original (render-state-map.md).
 - Console variables: the full table (109 entries) is in `tools/ghidra/cvars.tsv`. The float at
   0x10166920, called the mirror flag above, is the `VisInterval` variable in that table.
+- Line-system segment flag bit 0 is not "draw": clear means a one-pixel line from vertex 0 to 1
+  (0x100279b0), set means the ribbon fan. 0x1002b6a0 is the model object handler (solid /
+  see-through lists by object alpha), not a close-object sorter. Render table +0xf4 / +0xf8 are
+  SetSkyBox / EnableSkyBox (renderer-interface.md corrected).

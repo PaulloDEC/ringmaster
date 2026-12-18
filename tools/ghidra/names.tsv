@@ -52,8 +52,8 @@
 0x10025010	Tex_Build	f
 0x100242b0	Tex_Convert	f
 0x1002bdc0	DrawScenePasses	f
-0x1002b6a0	SortCloseObjects_a	f
-0x100267f0	SortCloseObjects_b	f
+0x1002b6a0	ObjHandler_Model	f
+0x100267f0	ObjHandler_Canvas	f
 0x1002b9a0	DrawClosePass	f
 0x1000fae0	DrawModel	f
 0x1000f0a0	ModelVertexColour_Bands	f

@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 70 (19 Dec; untested). Test 69 confirmed: water perfect. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 71 (19 Dec; untested). Tests 69 (water) and 70 (skybox, intermission backdrop) confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -60,10 +60,15 @@ Open:
 - Test 70: skybox (render table +0xf4 / +0xf8, character select nebula), Hor+ only for views
   spanning the screen width (intermission portrait), 2D drawn behind object-list scenes.
 
+- Test 71: object-list scenes draw see-through models after solid ones (character select heads
+  vs the cube); line-system line segments (projectile tracers) drawn, widened by [Display] LineScale.
+- Intermission: still very slightly cropped at head and feet; projection now identical to the
+  original's, so it's the game's framing at 16:9 (compare with vanilla before changing anything).
+
 ## Next session
-1. Paul's verdict on test 70 (character select backdrop, intermission model size and backdrop).
-2. Then docs/todo.md "Paul's list (19 Dec)": fortune teller frame / crystal ball, projectile streak
-   width, detaching body parts, object-list lighting (todo 10), chrome fallback.
+1. Paul's verdict on test 71 (character select heads, projectile tracers).
+2. Fortune teller frame / crystal ball (snapshot needed), detaching body parts, object-list
+   lighting (todo 10), chrome fallback.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul
