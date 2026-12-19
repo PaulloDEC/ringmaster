@@ -10,4 +10,5 @@ The patcher refuses to apply a patch unless the original bytes match exactly.
 
 | Patch | Target | Fixes |
 | --- | --- | --- |
-| [server_frame_time.md](server_frame_time.md) | server.dll 1.13 | game time running fast above 100 fps (cutscene timing) |
+| [client_frame_time.md](client_frame_time.md) | client.exe 1.13 | game time running fast above 100 fps (cutscene timing; single player) |
+| [server_frame_time.md](server_frame_time.md) | server.dll 1.13 | the same clamp in the separate server (not used in single player; kept for consistency, untested) |

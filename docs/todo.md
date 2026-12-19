@@ -311,3 +311,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   dialogue overlap, gates/doors, drowning, physics at 120 fps.
 - Launcher: cover recent settings (FrameCap, LineScale, ModelCulling, PortraitZoomOut, Decals,
   KeyFlatSprites; MaxFPS lives in default.cfg, not autoexec.cfg) and apply binpatches.
+- 19 Dec, later: the server.dll patch changed nothing (intro 1:05 at 120 fps). client.exe has its own
+  copy of the server (0x1d06360) with the same clamp, and that's what runs in single player:
+  binpatches/client_frame_time.md. Paul: fortune teller pops and overlapping voice lines are this
+  timing (correct at FrameCap 60).
