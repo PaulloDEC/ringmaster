@@ -305,3 +305,9 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   clamp, so it can't drift. 1:19 -> 1:11 is 10% fast, which is what a 10 ms minimum frame time gives
   at ~110 fps; to look for in server.dll / object.lto (cutscenes run server-side). Not in this
   workspace: need Paul's copies.
+- Cutscene timing found (server.dll 0x1002a10d): server frame delta clamped to 0.01..0.2 s and
+  summed into game time, so above 100 fps game time runs fast (20% at 120). Binary patch
+  binpatches/server_frame_time.md lowers the floor to 1 ms. Paul to test: intro length (1:19),
+  dialogue overlap, gates/doors, drowning, physics at 120 fps.
+- Launcher: cover recent settings (FrameCap, LineScale, ModelCulling, PortraitZoomOut, Decals,
+  KeyFlatSprites; MaxFPS lives in default.cfg, not autoexec.cfg) and apply binpatches.

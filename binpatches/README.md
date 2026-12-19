@@ -6,4 +6,8 @@ Small, verified changes to game files, for bugs that can't be fixed from a repla
 - each change: file offset, original bytes, new bytes,
 - why the change is needed, with a link to the relevant notes in `docs/`.
 
-The patcher refuses to apply a patch unless the original bytes match exactly. None exist yet.
+The patcher refuses to apply a patch unless the original bytes match exactly.
+
+| Patch | Target | Fixes |
+| --- | --- | --- |
+| [server_frame_time.md](server_frame_time.md) | server.dll 1.13 | game time running fast above 100 fps (cutscene timing) |
