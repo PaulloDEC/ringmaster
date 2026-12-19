@@ -293,3 +293,15 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 - Changed in play too: the flag-0x8 light test (all modes), and the first-person weapon no longer
   takes the level's light grid (the original lights it from the scene's adds only). Paul to check
   weapon brightness against vanilla.
+
+## Frame cap and cutscene timing (19 Dec)
+- Engine limiter (client.exe 0x1cb3570, end of the frame loop 0x1cb36e0): frame work timed with
+  QueryPerformanceCounter, the rest of 1/MaxFPS (MaxFPS clamped 10..200) waited by Sleep(1) in a
+  loop checked against timeGetTime in whole ms (0x1d1a140): each frame 1-2 ms late.
+- Renderer test 81: [Display] FrameCap (0 = off): waits before SwapBuffers on a fixed schedule
+  (QPC; Sleep(1) with timeBeginPeriod(1) while > 2 ms remain, then spin). Use with MaxFPS 0; the log
+  line "frame cap:" shows both (engine value read through GetParameter). Launcher to expose later.
+- Cutscene timing: client game time (0x1cc3db0) = timeGetTime x 0.001 + offset each frame, no
+  clamp, so it can't drift. 1:19 -> 1:11 is 10% fast, which is what a 10 ms minimum frame time gives
+  at ~110 fps; to look for in server.dll / object.lto (cutscenes run server-side). Not in this
+  workspace: need Paul's copies.

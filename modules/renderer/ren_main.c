@@ -14,6 +14,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 #include <GL/gl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -34,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 80 (object-list scenes lit as the original: list lights, no world)"
+#define REN_VERSION "Ringmaster renderer test 81 (precise frame cap: [Display] FrameCap, with MaxFPS 0)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -187,6 +188,30 @@ static const char *cvar_string(const char *name)
     if (!gv || !vs) return NULL;
     void *v = gv(name);
     return v ? vs(v) : NULL;
+}
+
+/* ------------------------------------------------------------ frame cap */
+/* [Display] FrameCap: Ringmaster's own frame-rate cap (0 = off). The engine's cap (console
+   variable MaxFPS, client.exe 0x1cb3570) times the frame with QueryPerformanceCounter but waits
+   with Sleep(1) checked against timeGetTime in whole milliseconds, so frames end 1-2 ms late: a
+   120 cap gave ~105-115 fps. This one waits before SwapBuffers on a fixed schedule (frame n at
+   start + n x period; a late frame doesn't push the next one back, a very late one restarts the
+   schedule), sleeping while over 2 ms remain and spinning the rest. Use with MaxFPS 0. */
+static int g_frame_cap;
+static double now_ms(void);
+static void frame_cap_wait(void)
+{
+    static double next;
+    static int period_set;
+    if (g_frame_cap <= 0) { next = 0; return; }
+    if (!period_set) { period_set = 1; timeBeginPeriod(1); }
+    double period = 1000.0 / g_frame_cap, now = now_ms();
+    if (next == 0 || now > next + period) next = now;      /* first frame, or far behind */
+    else {
+        while (next - now > 2.0) { Sleep(1); now = now_ms(); }
+        while (now < next) { YieldProcessor(); now = now_ms(); }
+    }
+    next += period;
 }
 
 /* ------------------------------------------------------------ GL state */
@@ -732,6 +757,7 @@ static void present(void)
     }
     pm_draw(now_ms(), ww, wh, (ww - vw) / 2 + vw);     /* after the screenshot: never in it */
     double t1 = now_ms();
+    frame_cap_wait();          /* counted in WAIT on the monitor, with vsync */
     SwapBuffers(g_hdc);
     double t2 = now_ms();
     g_perf.t2d += t1 - t0; g_perf.tswap += t2 - t1;
@@ -825,6 +851,14 @@ static int __cdecl r_Init(RenderInit *in)
         g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
+        g_frame_cap = (int)GetPrivateProfileIntA("Display", "FrameCap", 0, ini);
+        if (g_frame_cap < 0 || g_frame_cap > 1000) g_frame_cap = 0;
+        {
+            const char *mf = cvar_string("MaxFPS");
+            logf_("frame cap: Ringmaster %d%s; engine MaxFPS %s%s", g_frame_cap, g_frame_cap ? " fps" : " (off)",
+                  mf ? mf : "(not readable)",
+                  g_frame_cap && mf && atof(mf) != 0 ? " - set MaxFPS 0 so the engine's cap doesn't add its own late frames" : "");
+        }
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
         g_blit_hole = KEY565; g_blit_hole_on = 1;
