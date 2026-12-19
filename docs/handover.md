@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 84 (19 Dec; confirmed: polygrids incl. the rising poison, camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 85 (19 Dec; untested: WeaponFOV, ChromeFallback. Confirmed: polygrids incl. the rising poison, camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 8 (19 Dec; untested: new settings, MaxFPS check, client.exe patch from the Check tab).
 
 ## Status
 Done and confirmed by Paul:
@@ -84,10 +84,10 @@ Open:
   server updates (UpdateRate 10/s); MaxFPS waits with Sleep(1), the ~115 fps ceiling. See todo.md.
 
 ## Next session
-1. Launcher: cover the new settings (FrameCap + MaxFPS 0 in default.cfg, LineScale, ModelCulling,
-   PortraitZoomOut, Decals, KeyFlatSprites) and apply binpatches (client_frame_time.md).
-2. Remaining items in todo.md: weapon FOV option, other liquids check, chrome fallback, animated/panning textures, model shadows, darkening dynamic lights, HUD,
-   gamma, launcher graphics options.
+1. Paul's verdicts on renderer test 85 (WeaponFOV, ChromeFallback) and launcher test 8.
+2. Remaining items in todo.md: gates/drowning check at 120 fps, polygrid environment-map pass,
+   animated/panning world textures, model shadows, darkening dynamic lights, HUD, gamma,
+   launcher graphics options (anti-aliasing, filtering, render scale).
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

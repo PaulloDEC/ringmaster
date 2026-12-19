@@ -78,10 +78,12 @@ typedef struct {
     int setting;            /* index into g_settings, or -1 */
     int sync_fix;           /* the fix copies the profile's value into autoexec.cfg */
     int cfg_line;           /* default.cfg line to remove, or -1 */
+    int bin_fix;            /* the fix applies the binary patch (binpatches/) */
 } CheckRow;
 int  checks_run(CheckRow *rows, int max);
 void checks_fix(const CheckRow *r);          /* fix or reset one row (pending until saved) */
 extern int g_cfg_fix_pending;                /* default.cfg lines to comment out at the next save */
+extern int g_bin_fix_pending;                /* binary patch to apply at the next save */
 
 /* the active profile (c_ProfileName): the game replays profiles\<name>.cfg over autoexec.cfg
    when the profile is picked, so the launcher reads its values and writes both files */

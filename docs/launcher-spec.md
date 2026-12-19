@@ -39,7 +39,7 @@ shows a small marker.
 | Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
 | Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
 | VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |
-| Frame-rate cap *(later)* | Off / 60 / 120 / 144 / custom | engine `MaxFPS` (to examine) | Off |
+| Frame-rate cap | 0 (off) or fps | ringmaster_ren.ini `FrameCap` (precise); Check tab keeps engine `MaxFPS` off | Off |
 
 A note under resolution explains that the 3D view always draws at the monitor's full resolution,
 and this setting sizes menus and HUD (until the HUD work changes that).

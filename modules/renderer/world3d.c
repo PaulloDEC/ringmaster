@@ -380,6 +380,33 @@ static void cam_note_rect(const uint8_t *desc)
     g_cam_fullwidth = (vr[2] <= vr[0]) || (vr[0] <= 0 && vr[2] >= g_vp_w);
 }
 
+/* [Display] WeaponFOV: the first-person weapon's own field of view (horizontal degrees at 4:3,
+   widened like the view for wider screens), 0 = the view's. A Ringmaster option, not original
+   behaviour: the original draws the close pass (0x1002b9a0) with the scene's projection, so a wide
+   view field of view stretches the weapon and shows its unmodelled back. Only the projection of
+   the close pass changes; camera position and angle stay, so the weapon stays attached. */
+int g_weapon_fov;
+static float g_proj_near = 2.0f, g_proj_far = 10000.0f, g_proj_aspect = 4.0f / 3.0f, g_proj_tx = 1, g_proj_ty = 0.75f;
+static void set_weapon_projection(void)
+{
+    if (g_weapon_fov < 10 || g_weapon_fov > 170 || !g_cam_fullwidth) return;
+    float ty = tanf(g_weapon_fov * 3.14159265f / 360.0f) * 0.75f;
+    float tx = ty * (g_horPlus ? g_proj_aspect : 4.0f / 3.0f);
+    if (!g_horPlus) ty = tx / g_proj_aspect;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-g_proj_near * tx, g_proj_near * tx, -g_proj_near * ty, g_proj_near * ty, g_proj_near, g_proj_far);
+    glMatrixMode(GL_MODELVIEW);
+}
+static void restore_projection(void)
+{
+    if (g_weapon_fov < 10 || g_weapon_fov > 170 || !g_cam_fullwidth) return;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-g_proj_near * g_proj_tx, g_proj_near * g_proj_tx, -g_proj_near * g_proj_ty, g_proj_near * g_proj_ty, g_proj_near, g_proj_far);
+    glMatrixMode(GL_MODELVIEW);
+}
+
 static void set_camera(const uint8_t *desc, float aspect)
 {
     float fovx = *(const float *)(desc + 0xb8), fovy = *(const float *)(desc + 0xbc);
@@ -412,6 +439,8 @@ static void set_camera(const uint8_t *desc, float aspect)
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glFrustum(-nearz * tx, nearz * tx, -nearz * ty, nearz * ty, nearz, farz);
+    g_proj_near = nearz; g_proj_far = farz; g_proj_tx = tx; g_proj_ty = ty;
+    g_proj_aspect = aspect > 0.1f ? aspect : 4.0f / 3.0f;
 
     float x = q[0], y = q[1], z = q[2], w = q[3];
     if (g_invertRot) { x = -x; y = -y; z = -z; }
@@ -2063,6 +2092,30 @@ static const uint8_t *g_decal_world;            /* level the records belong to *
 
 static void decals_reset(void) { g_ndecal = 0; g_decal_next = 0; }
 
+/* [Display] ChromeFallback: four levels (R1M1b among them) name `Textures\Chrome.dtx` as their
+   environment map, which doesn't exist, so the engine's EnvMap command (client.exe 0x1cbd4c0)
+   stores no texture at RenderStruct +0x100 and chrome weapons render without chrome - in the
+   original game too. With this on, once a level has been drawn for 30 frames (cshell has run its
+   own EnvMap from the level's properties at load) and +0x100 is still empty, Ringmaster runs
+   `EnvMap Textures\metal2.dtx` once through the engine (RunConsoleString, RenderStruct +0x1c):
+   the texture cshell itself uses when a level names none. Levels with working chrome are left
+   alone. An original-bug fix, not original behaviour. */
+int g_chrome_fallback = 1;
+static int g_env_frames;
+static void chrome_fallback(void)
+{
+    if (!g_chrome_fallback || !g_rs || g_env_frames > 30) return;
+    if (++g_env_frames <= 30) return;
+    if (*(void *const *)(g_rs + 0x100)) return;
+    typedef void (__cdecl *PFN_Run)(const char *);
+    PFN_Run run = *(PFN_Run *)(g_rs + 0x1c);
+    if (!run) return;
+    char cmd[] = "EnvMap Textures\\metal2.dtx";
+    run(cmd);
+    g_log("chrome fallback: this level has no environment map; ran \"%s\" -> %s", cmd,
+          *(void *const *)(g_rs + 0x100) ? "texture set" : "still none");
+}
+
 /* the polygon a sprite's +0x154 names, as 0x100301d0 / 0x1002f350 find it */
 static const uint8_t *decal_polygon(uint32_t id)
 {
@@ -3289,7 +3342,8 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     g_wm_phase = 2;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     draw_mirrors(world, bsp);
-    if (world != g_decal_world) { decals_reset(); g_decal_world = world; }
+    if (world != g_decal_world) { decals_reset(); g_decal_world = world; g_env_frames = 0; }
+    chrome_fallback();
     {   /* Pass_PolygonDecals: after the solid scene, before the see-through models */
         unsigned nd = draw_decals();
         static int dl; if (nd && dl < 2) { dl++; g_log("decals: %u drawn", nd); }
@@ -3315,6 +3369,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
         glColor4f(1, 1, 1, 1);
         g_close_pass = 1;
+        set_weapon_projection();
         g_nsprites = 0;
         fog_apply(0, 0);
         g_wm_phase = 2;
@@ -3326,6 +3381,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         nspr += draw_sprites();
         glDisable(GL_FOG);
         g_close_pass = 0;
+        restore_projection();
         static int close_logged;
         if (close_logged < 3) { close_logged++; g_log("close pass: %d close objects", g_close_seen); }
     }

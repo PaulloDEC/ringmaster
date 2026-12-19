@@ -41,6 +41,13 @@ Setting g_settings[] = {
       "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),
     A(TAB_DISPLAY, "View", "Field of view", "Degrees across a 4:3 screen (the game's setting; 90 is the default). "
       "With Fill, wider screens see more at the sides.", "c_FOV", ST_NUMBER, "90", NULL, 60, 130, 0),
+    R(TAB_DISPLAY, "View", "Weapon field of view", "The first-person weapon's own field of view, in degrees across a 4:3 "
+      "screen. 0 = the same as the view (as the original). A value below the view's keeps the weapon from stretching and "
+      "showing its unmodelled back at wide fields of view; 75-90 suits most weapons.",
+      "Display", "WeaponFOV", ST_NUMBER, "0", NULL, 0, 170, 0),
+    R(TAB_DISPLAY, "View", "Intermission portrait zoom-out", "Percent. Widens views that fill only part of the screen "
+      "(the player portrait between levels), whose framing crops head and feet on wide screens. 100 = the game's framing.",
+      "Display", "PortraitZoomOut", ST_NUMBER, "110", NULL, 100, 200, 0),
     R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
       "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
     R(TAB_DISPLAY, "Switching away", "Overscan by one pixel", "On: the fullscreen window is one pixel taller than the "
@@ -52,7 +59,9 @@ Setting g_settings[] = {
     R(TAB_DISPLAY, "Switching away", "Tell the game when switched away", "Windows' OpenGL layer can hold back the "
       "message that tells the game you switched away; Ringmaster then tells it itself.",
       "Display", "FocusFallback", ST_CHECK, "1", ONOFF, 0, 0, 0),
-    LATER(TAB_DISPLAY, "Timing", "Frame-rate cap", "Through the engine's MaxFPS (to examine first)."),
+    R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
+      "(the engine's MaxFPS waits in whole milliseconds and lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
+      "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
 
     /* ---- Graphics */
     LATER(TAB_GRAPHICS, "Picture", "Brightness", "The game's Gamma setting (Ringmaster doesn't apply it yet)."),
@@ -67,7 +76,7 @@ Setting g_settings[] = {
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Head bobbing", NULL, "c_DetailHeadBob", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Screen flashes", "The game's \"flash blending\" (screen flashes when hit or picking things up).",
       "c_DetailFlashblend", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
-    A(TAB_GRAPHICS, "Detail (the game's own options)", "Water ripples", "Polygrids. Ringmaster doesn't draw water yet.", "c_DetailPolyGrids", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Water ripples", "Rippling liquid surfaces (polygrids), such as the rising poison.", "c_DetailPolyGrids", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Blood", "Also needed for blood splats.", "c_AllowBlood", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Gib detail", "The game's default is 5; 0 = no gibs.", "GibDetail", ST_NUMBER, "5.0", NULL, 0, 10, 0),
     R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
@@ -97,6 +106,19 @@ Setting g_settings[] = {
       "Game-drawn effects", "Blood splats and spray, fire, frost (canvases).", "Display", "Canvases", ST_CHECK, "1", ONOFF, 0, 0, 0),
     R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
       "Sprite blending", NULL, "Display", "SpriteBlend", ST_COMBO, "0", "0=As the original (glows added)|1=Normal transparency for all", 0, 0, 0),
+    R(TAB_GRAPHICS, "Ringmaster fixes and options", "Chrome on levels missing it",
+      "Four levels ask for a chrome texture that doesn't exist, so chrome weapons lose their shine there (in the original "
+      "too). On: use the game's own default chrome (Textures\\metal2.dtx) on those levels.",
+      "Display", "ChromeFallback", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Ringmaster fixes and options", "Black-keyed splats", "Some blood splats have no transparency in their "
+      "texture and showed as black cards; on: their black is treated as see-through.",
+      "Display", "KeyFlatSprites", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Ringmaster fixes and options", "Hide model back faces", "Keeps the inside of models (the crystal ball) "
+      "from showing through their front.", "Display", "ModelCulling", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Ringmaster fixes and options", "Scale thin lines with resolution", "Beams drawn as single lines get "
+      "thicker at high resolutions, as they looked at 640x480.", "Display", "LineScale", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_GRAPHICS, "Ringmaster fixes and options", "Blood splats kept", "How many splats and marks stay on walls and "
+      "floors (the oldest go first).", "Display", "Decals", ST_NUMBER, "1024", NULL, 0, 4096, 0),
 
     /* ---- Sound */
     A(TAB_SOUND, "Sound", "Sound", NULL, "c_DisableSound", ST_CHECK, "0", "0|1", 0, 0, 0),
@@ -256,6 +278,7 @@ const char *src_file(Src s)
 
 static int g_cfg_fix[4096];
 int g_cfg_fix_pending;
+int g_bin_fix_pending;
 
 static void tf_free(TextFile *t)
 {
@@ -440,7 +463,7 @@ static int ae_out_of_step(const Setting *s)
 
 int settings_dirty(void)
 {
-    if (g_cfg_fix_pending) return 1;
+    if (g_cfg_fix_pending || g_bin_fix_pending) return 1;
     for (int i = 0; i < g_nsettings; i++)
         if (setting_changed(&g_settings[i]) || (g_settings[i].sync && ae_out_of_step(&g_settings[i]))) return 1;
     return 0;
@@ -501,6 +524,7 @@ static int backup_file(const char *name)
     return CopyFileA(src, dst, TRUE) != 0;
 }
 
+static int bin_apply(char *err, int errlen);
 int settings_save(char *err, int errlen)
 {
     int need[5] = { 0 }, need_pf = 0;
@@ -543,6 +567,10 @@ int settings_save(char *err, int errlen)
             snprintf(err, errlen, "Couldn't write %s.", src_file(s->src)); return 0;
         }
     }
+    if (g_bin_fix_pending) {
+        if (!bin_apply(err, errlen)) return 0;
+        g_bin_fix_pending = 0;
+    }
     if (need_dc) {
         for (int i = 0; i < g_dc.n && i < 4096; i++)
             if (g_cfg_fix[i]) {
@@ -552,6 +580,46 @@ int settings_save(char *err, int errlen)
         if (!tf_save(&g_dc, "default.cfg")) { snprintf(err, errlen, "Couldn't write default.cfg."); return 0; }
     }
     settings_load();
+    return 1;
+}
+
+/* ------------------------------------------------------------ binary patches (binpatches/) */
+/* client_frame_time.md: client.exe's built-in server counts every frame as at least 10 ms, so
+   game time (cutscenes, scripts) runs fast above 100 fps; the fix lowers that floor to 1 ms by
+   repointing two references from a 0.01 constant to an existing 0.001 one. */
+static const struct { const char *file; long off; unsigned char old[4], fix[4]; } k_bin[] = {
+    { "CLIENT.EXE", 0x664ba, { 0xc0, 0x78, 0xd3, 0x01 }, { 0xf4, 0x74, 0xd3, 0x01 } },
+    { "CLIENT.EXE", 0x664cf, { 0xc0, 0x78, 0xd3, 0x01 }, { 0xf4, 0x74, 0xd3, 0x01 } },
+};
+#define NBIN ((int)(sizeof k_bin / sizeof k_bin[0]))
+/* 0 = original (fix not applied), 1 = applied, 2 = neither (another client.exe), -1 = unreadable */
+static int bin_state(void)
+{
+    char p[MAX_PATH]; path_of(p, sizeof p, k_bin[0].file);
+    FILE *f = fopen(p, "rb");
+    if (!f) return -1;
+    int orig = 0, fixed = 0;
+    for (int i = 0; i < NBIN; i++) {
+        unsigned char b[4];
+        if (fseek(f, k_bin[i].off, SEEK_SET) || fread(b, 1, 4, f) != 4) { fclose(f); return -1; }
+        if (!memcmp(b, k_bin[i].old, 4)) orig++;
+        else if (!memcmp(b, k_bin[i].fix, 4)) fixed++;
+    }
+    fclose(f);
+    return orig == NBIN ? 0 : fixed == NBIN ? 1 : 2;
+}
+static int bin_apply(char *err, int errlen)
+{
+    if (bin_state() != 0) return 1;            /* already applied, or not a file we know: leave it */
+    if (!backup_file(k_bin[0].file)) { snprintf(err, errlen, "Couldn't back up %s; it was not changed.", k_bin[0].file); return 0; }
+    char p[MAX_PATH]; path_of(p, sizeof p, k_bin[0].file);
+    FILE *f = fopen(p, "r+b");
+    if (!f) { snprintf(err, errlen, "Couldn't open %s for the frame-time fix (is the game running?).", k_bin[0].file); return 0; }
+    int ok = 1;
+    for (int i = 0; i < NBIN && ok; i++)
+        ok = !fseek(f, k_bin[i].off, SEEK_SET) && fwrite(k_bin[i].fix, 1, 4, f) == 4;
+    if (fclose(f) != 0) ok = 0;
+    if (!ok || bin_state() != 1) { snprintf(err, errlen, "Couldn't write the frame-time fix into %s; the backup is in Ringmaster backups.", k_bin[0].file); return 0; }
     return 1;
 }
 
@@ -604,6 +672,8 @@ static const struct { const char *key; const char *bad; const char *why; } k_bad
     { "CanvasParticles", "0", "blood splats and spray need it on" },
     { "DrawPortals", "0", "mirrors are Ringmaster's Mirrors option now" },
     { "c_DrawPortals", "0", "mirrors are Ringmaster's Mirrors option now" },
+    { "MaxFPS", "!0", "the engine's frame cap waits in whole milliseconds (5-15 fps under its target) and works against "
+      "Ringmaster's precise one (Display > Frame-rate cap); with the line removed the engine's cap is off" },
 };
 
 int checks_run(CheckRow *rows, int max)
@@ -621,6 +691,17 @@ int checks_run(CheckRow *rows, int max)
             strstr(ren, "Ringmaster") ? "" : "The original renderer is installed: copy Ringmaster's d3d.ren into the game folder.", -1, -1);
     add_row(rows, &n, max, strstr(px, "proxy") ? 3 : 2, "Input proxy", "dinput.dll", px, "Ringmaster",
             strstr(px, "proxy") ? "" : "Ringmaster's dinput.dll isn't installed: the game may crash at startup.", -1, -1);
+    {
+        int bs = bin_state();
+        if (bs == 0 && !g_bin_fix_pending) {
+            if (add_row(rows, &n, max, 1, "Game time fix not applied", "CLIENT.EXE", "10 ms frame floor", "1 ms",
+                        "Above 100 fps the game's clock runs fast (20% at 120 fps): cutscenes hurry, voice lines overlap and "
+                        "animations cut short. Fix: two 4-byte changes to CLIENT.EXE (binpatches/client_frame_time.md), "
+                        "backed up first.", -1, -1)) rows[n - 1].bin_fix = 1;
+        } else if (bs == 2)
+            add_row(rows, &n, max, 3, "Game time fix", "CLIENT.EXE", "unknown version", "US 1.13",
+                    "CLIENT.EXE isn't the US 1.13 file the fix was made for, so it's left alone.", -1, -1);
+    }
     if (!g_ae.exists)
         add_row(rows, &n, max, 3, "autoexec.cfg not found", "autoexec.cfg", "", "",
                 "The game creates it on its first exit; Save creates it now with the values shown.", -1, -1);
@@ -649,7 +730,8 @@ int checks_run(CheckRow *rows, int max)
         char nm[128], v[RM_VAL];
         if (g_cfg_fix[i] || !var_line(g_dc.line[i], nm, sizeof nm, v, sizeof v)) continue;
         for (unsigned k = 0; k < sizeof k_bad_cfg / sizeof k_bad_cfg[0]; k++)
-            if (_stricmp(nm, k_bad_cfg[k].key) == 0 && (!k_bad_cfg[k].bad || val_equal(v, k_bad_cfg[k].bad))) {
+            if (_stricmp(nm, k_bad_cfg[k].key) == 0 &&
+                (!k_bad_cfg[k].bad || (k_bad_cfg[k].bad[0] == '!' ? !val_equal(v, k_bad_cfg[k].bad + 1) : val_equal(v, k_bad_cfg[k].bad)))) {
                 snprintf(buf, sizeof buf, "default.cfg line %d: %s", i + 1, nm);
                 add_row(rows, &n, max, 1, buf, "default.cfg", v, "line removed", k_bad_cfg[k].why, -1, i);
             }
@@ -671,6 +753,7 @@ void checks_fix(const CheckRow *r)
     if (r->setting >= 0 && r->sync_fix) g_settings[r->setting].sync = 1;
     else if (r->setting >= 0) setting_reset(&g_settings[r->setting]);
     if (r->cfg_line >= 0 && r->cfg_line < 4096) { g_cfg_fix[r->cfg_line] = 1; g_cfg_fix_pending = 1; }
+    if (r->bin_fix) g_bin_fix_pending = 1;
 }
 
 /* ------------------------------------------------------------ launching */

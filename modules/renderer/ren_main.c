@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 84 (polygrids marked as drawn, as the original)"
+#define REN_VERSION "Ringmaster renderer test 85 (WeaponFOV option, chrome fallback for levels missing their chrome texture)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -852,6 +852,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         g_frame_cap = (int)GetPrivateProfileIntA("Display", "FrameCap", 0, ini);
+        { extern int g_weapon_fov; g_weapon_fov = (int)GetPrivateProfileIntA("Display", "WeaponFOV", 0, ini); }
+        { extern int g_chrome_fallback; g_chrome_fallback = (int)GetPrivateProfileIntA("Display", "ChromeFallback", 1, ini); }
         if (g_frame_cap < 0 || g_frame_cap > 1000) g_frame_cap = 0;
         {
             const char *mf = cvar_string("MaxFPS");

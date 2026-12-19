@@ -146,6 +146,49 @@ int main(int argc, char **argv)
         CHECK(probs == 0, "problems fixed");
     }
 
+    /* 5b. MaxFPS: 0 is fine (Paul's default.cfg), a non-zero value is a problem; the client.exe
+       frame-time patch: original bytes -> problem, fix writes both changes, patched -> no row,
+       anything else -> left alone */
+    {
+        char p[1024];
+        n = checks_run(rows, 256); int mf = 0;
+        for (int i = 0; i < n; i++) if (strstr(rows[i].what, "MaxFPS")) mf++;
+        CHECK(mf == 0, "MaxFPS 0 in default.cfg is not a problem");
+        snprintf(p, sizeof p, "%s/default.cfg", work);
+        FILE *f = fopen(p, "ab"); fputs("\"MaxFPS\" \"120\"\r\n", f); fclose(f);
+        snprintf(p, sizeof p, "%s/CLIENT.EXE", work);
+        static unsigned char exe[0x70000];
+        memset(exe, 0x90, sizeof exe);
+        static const unsigned char old[4] = { 0xc0, 0x78, 0xd3, 0x01 }, fix[4] = { 0xf4, 0x74, 0xd3, 0x01 };
+        memcpy(exe + 0x664ba, old, 4); memcpy(exe + 0x664cf, old, 4);
+        f = fopen(p, "wb"); fwrite(exe, 1, sizeof exe, f); fclose(f);
+        settings_load();
+        n = checks_run(rows, 256); int fixes = 0;
+        for (int i = 0; i < n; i++)
+            if (rows[i].kind == 1 && (strstr(rows[i].what, "MaxFPS") || rows[i].bin_fix)) { fixes++; checks_fix(&rows[i]); }
+        CHECK(fixes == 2, "MaxFPS 120 and the frame-time fix should be fixable problems, got %d", fixes);
+        CHECK(settings_dirty(), "dirty with the fixes pending");
+        CHECK(settings_save(err, sizeof err), "save: %s", err);
+        unsigned char got[0x70000];
+        f = fopen(p, "rb"); size_t gl = fread(got, 1, sizeof got, f); fclose(f);
+        CHECK(gl == sizeof exe && !memcmp(got + 0x664ba, fix, 4) && !memcmp(got + 0x664cf, fix, 4), "both bytes patched");
+        memcpy(exe + 0x664ba, fix, 4); memcpy(exe + 0x664cf, fix, 4);
+        CHECK(gl == sizeof exe && !memcmp(got, exe, sizeof exe), "nothing else in CLIENT.EXE changed");
+        char *dc = slurp(work, "default.cfg");
+        CHECK(dc && strstr(dc, "// [Ringmaster: removed] \"MaxFPS\" \"120\""), "MaxFPS 120 commented out");
+        free(dc);
+        settings_load();
+        n = checks_run(rows, 256); int left = 0;
+        for (int i = 0; i < n; i++) if (rows[i].bin_fix || strstr(rows[i].what, "Game time") || strstr(rows[i].what, "MaxFPS")) left++;
+        CHECK(left == 0, "no frame-time or MaxFPS rows once fixed, got %d", left);
+        exe[0x664ba] = 0x12;
+        f = fopen(p, "wb"); fwrite(exe, 1, sizeof exe, f); fclose(f);
+        n = checks_run(rows, 256); int unk = 0;
+        for (int i = 0; i < n; i++) if (strstr(rows[i].what, "Game time fix") && rows[i].kind == 3) unk++;
+        CHECK(unk == 1, "an unknown CLIENT.EXE is reported and left alone");
+        unlink(p);
+    }
+
     /* 6. no autoexec.cfg yet: the game's own defaults; Save creates it */
     {
         char p[1024]; snprintf(p, sizeof p, "%s/autoexec.cfg", work); unlink(p);

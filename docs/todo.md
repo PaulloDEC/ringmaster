@@ -353,3 +353,16 @@ fire dogs' legs (test 79), frame cap (test 81).
   +0xc64 and sprites +0xc74, client.exe 0x1ca4730 / 0x1ca49f0). Moot: test 84 works, so the engine does convert it.
 - CSoulSoup (object.lto) is a volume brush class: surface sprite sprites/world/watersoul.spr,
   SurfaceHeight, SurfaceAlpha, ShowSurface, X/YScaleMin/Max/Duration, Moveable.
+
+## Weapon FOV, chrome fallback, launcher update (19 Dec evening): renderer test 85, launcher test 8
+- [Display] WeaponFOV (0 = the view's, as the original): the close pass gets its own projection
+  (horizontal degrees at 4:3, Hor+ like the view); camera unchanged. Not original behaviour.
+- [Display] ChromeFallback=1: if RenderStruct +0x100 (the engine's EnvMap texture, client.exe
+  0x1cbd4c0 -> 0x1d4c708) is still empty 30 frames into a level, run `EnvMap Textures\metal2.dtx`
+  once through RunConsoleString (+0x1c). An original-bug fix.
+- Launcher test 8: Frame-rate cap (FrameCap), Weapon field of view, Intermission portrait zoom-out
+  on Display; a "Ringmaster fixes and options" group on Graphics (chrome fallback, black-keyed
+  splats, back faces, line scaling, splats kept); Water ripples help updated; Check tab: a
+  non-zero MaxFPS line in default.cfg is a fixable problem (MaxFPS defaults to 0, so the line is
+  commented out), and the client.exe frame-time patch is checked (original / applied / unknown)
+  and applied from the Check tab with a backup. 59 unit checks.
