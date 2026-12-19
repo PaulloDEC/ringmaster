@@ -341,3 +341,16 @@ fire dogs' legs (test 79), frame cap (test 81).
   the solid phase, see-through ones with the see-through world models; not in the close pass.
   Not done: the environment-map second pass (+0x160) and environment-map-only grids (flag 0x20).
 - Still to check: tint/fog under the surface (game-side, cshell) once the surface shows.
+- 19 Dec, test 83 feedback: surface drawn but below the poison (volume top y -61, grid -177, grid
+  didn't follow the rising volume) and not animating. Cause found in cshell: the polygrid effect
+  (class vtable 0x200fe140, update 0x20059a90) only runs when the grid's flags have 0x10 (or its
+  +0x75 byte is set): then it copies the volume's position onto the grid (engine calls 0x268 ->
+  0x26c), animates ripples (0x20059e10 / 0x20059d60) and the texture scale (0x2005a000: X/Y scale
+  ping-pong between min and max over the duration; SetPolyGridTextureInfo 0x348 writes +0x164 x pan,
+  +0x168 y pan, +0x16c x scale, +0x170 y scale). The original's drawer sets flag 0x20000000 on every
+  polygrid it draws; Ringmaster didn't. Test 84 sets it (and logs grid flags when they change).
+  Not yet found: where the engine turns 0x20000000 into 0x10 for polygrids (it does for models
+  +0xc64 and sprites +0xc74, client.exe 0x1ca4730 / 0x1ca49f0). If test 84's log never shows 0x10,
+  look there next.
+- CSoulSoup (object.lto) is a volume brush class: surface sprite sprites/world/watersoul.spr,
+  SurfaceHeight, SurfaceAlpha, ShowSurface, X/YScaleMin/Max/Duration, Moveable.

@@ -2595,6 +2595,23 @@ static void draw_polygrid(const uint8_t *o)
 {
     if (!ok_ptr(o, 0x190 + 256 * 16)) return;
     uint32_t fl = *(const uint32_t *)(o + 40);
+    {   /* diagnostics: the flags as the game sees them, whenever they change (first 40 changes) */
+        static const uint8_t *who[16]; static uint32_t last[16]; static int n, lines;
+        int k = 0;
+        while (k < n && who[k] != o) k++;
+        if (k == n && n < 16) { who[n] = o; last[n] = ~fl; n++; }
+        if (k < n && last[k] != fl && lines < 40) {
+            lines++;
+            g_log("polygrid %p flags %08x (was %08x), pos %.1f %.1f %.1f, tex scale %.3f %.3f", (const void *)o, fl, last[k],
+                  ((const float *)(o + 64))[0], ((const float *)(o + 64))[1], ((const float *)(o + 64))[2],
+                  *(const float *)(o + 0x16c), *(const float *)(o + 0x170));
+            last[k] = fl;
+        }
+    }
+    /* As the original (0x1002c1f0): mark the grid as drawn. The game only updates a polygrid
+       (cshell 0x20059a90: follow its volume's position, ripple, texture-scale animation) when its
+       flags say it was seen; without this the rising poison's surface stayed put and still. */
+    *(uint32_t *)(o + 40) = fl | 0x20000000;
     if (fl & 0x20) {
         static int logged;
         if (!logged) { logged = 1; g_log("polygrid %p: environment-map-only (flag 0x20), not drawn yet", (const void *)o); }
