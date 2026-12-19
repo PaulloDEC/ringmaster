@@ -19,14 +19,14 @@ Fixes to existing features, to look at before new ones.
    both model flags 0xffff0013), plus torso and head pieces. One of them is probably meant to
    be hidden. Compare the two objects' fields in a snapshot taken during such a cutscene.
 
-5. **Attached body parts don't quite meet** (cutscene, player torso/head on the body).
+5. (test 78: model offset +0x1a0) **Attached body parts don't quite meet** (cutscene, player torso/head on the body).
    Checked against the 15 Dec cutscene snapshot with `tools/attach_check.py`: with the
    renderer's mirroring, the torso object sits about 1.1 units from the body's Waist joint
    (offset about (-0.3, +1.0, -0.2), the same at any blend value), and the head about 1.4 units
    from the torso's Head joint. Since the error doesn't change with the blend, it's not
    timing. Suspects: a socket offset the engine adds, or a root offset in the attached model
    (the engine's evaluated root matrix for PABLO once had a (0, 0, 10) translation).
-6. **Fire-spitting dogs' legs detach mid-leap** (18 Dec): when they jump at the player their legs
+6. (test 78, probably the same cause) **Fire-spitting dogs' legs detach mid-leap** (18 Dec): when they jump at the player their legs
    separate from the body and rejoin on landing. Probably the same attachment problem as 5.
    Sky note (old): Sky layers were alpha-tested (hard holes in clouds); test 19 blends them instead.
    More (15 Dec): the body's animation puts Waist about 2 units above Root (y 1.95-1.98 across
@@ -259,3 +259,15 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   remaining time in a loop of Sleep(1) (0x1cc8660), which overshoots by up to ~1-2 ms: a 120 cap
   (8.33 ms) lands near 9-9.5 ms, 105-115 fps. Fix: set MaxFPS 0 and cap in Ringmaster's present with
   a precise wait (sleep, then spin the last ~1 ms on the performance counter).
+
+## Detaching body parts (19 Dec): cause found, test 78
+- Ringmaster's posing matches the original's (d3d.ren 0x10034e90 / 0x10034610: parent x keyframe
+  local, same two poses +0x16c/+0x178, frames +0x170/+0x17c, blend +0x184). The original mirrors
+  the root in z only when model data +0xdc != 0, which is 0 for every loaded model in all snapshots
+  (so ModelFlip=0 is right). Only difference: slerp vs Ringmaster's normalised lerp (negligible).
+- The difference: the original draws and lights a model at position +0x40 PLUS object +0x1a0
+  (0x1000f920), and the game places attachments from the same sum (client.exe 0x1cd06f0, joint
+  lookup 0x1ce2d30 using the engine's own copy of the evaluator, 0x1ce2450). Ringmaster drew at
+  +0x40 only. The fortune-teller snapshot has the player body (PABLO) at offset (0, -6, 0); every
+  other model 0. A leaping creature likely uses the offset too. Test 78 adds it (draw, light grid,
+  dynamic lights, vertex lighting). Paul to check: player waist in cutscenes, dogs mid-leap.

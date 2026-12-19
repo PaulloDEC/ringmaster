@@ -327,3 +327,10 @@ polygon's own centre (199 of 199).
 - findings.md calls 0x10166920 the "mirror flag"; the console-variable table names that float
   `VisInterval` (default 1). The walk's mirror test is `context +0x454`. To be reconciled when the
   mirror code is read.
+
+## Model placement (19 Dec)
+DrawModel's caller 0x1000f920 sets the model origin to object +0x40 + object +0x1a0 (an offset the
+game sets, e.g. (0, -6, 0) on the player body in a cutscene), used for the world matrix, the light
+grid sample, dynamic lights and the frustum test. Node matrices: 0x10034e90 -> 0x10034610, M(node)
+= M(parent) x [slerp(qA, qB, t) | lerp(pA, pB, t)], keyframes 0x1c bytes (pos 3, quat 4); root row z
+negated when model data +0xdc != 0.

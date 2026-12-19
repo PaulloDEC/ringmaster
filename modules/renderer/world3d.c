@@ -1150,6 +1150,19 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
        invisible game objects, which showed as a white triangle); 1-254 is see-through. */
     unsigned alpha = o[59];
     if (alpha == 0) return 0;
+    /* Where the model stands: position +0x40 plus the offset at +0x1a0, as the original draws
+       and lights it (d3d.ren 0x1000f920). The game places attached objects (the player's torso
+       and head, creatures' pieces) from the same sum (client.exe 0x1cd06f0), so leaving the
+       offset out pulled bodies away from their attachments (the player's body is offset by -6
+       in y in the fortune-teller scene). */
+    float mpos[3];
+    {
+        const float *p0 = (const float *)(o + 64), *d0 = (const float *)(o + 0x1a0);
+        for (int k = 0; k < 3; k++) {
+            float d = d0[k];
+            mpos[k] = p0[k] + ((d == d && d > -1e5f && d < 1e5f) ? d : 0.0f);
+        }
+    }
     const uint8_t *md = *(const uint8_t **)(o + 352);
     if (!md || !ok_ptr(md, 0x104)) return 0;
     /* all vertices, not just the full-detail count at +0xa0: some models' faces use the rest */
@@ -1279,7 +1292,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     }
 
     /* object transform: position, rotation (same quaternion convention as the camera), scale */
-    const float *op = (const float *)(o + 64), *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
+    const float *op = mpos, *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
     Mat34 W; m34_from(&W, op, oq);
     for (int r = 0; r < 3; r++) { W.m[r * 4 + 0] *= os[0]; W.m[r * 4 + 1] *= os[1]; W.m[r * 4 + 2] *= os[2]; }
     float gm[16] = { W.m[0], W.m[4], W.m[8], 0, W.m[1], W.m[5], W.m[9], 0,
@@ -1298,7 +1311,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     float lv = g_model_light;
     float grid[3];
     int have_grid = 0;
-    if (g_model_grid_light && g_cur_world && lightgrid_sample(g_cur_world, (const float *)(o + 64), grid)) {
+    if (g_model_grid_light && g_cur_world && lightgrid_sample(g_cur_world, mpos, grid)) {
         /* as the original (d3d.ren 0x10014a90): the light grid's colour where the model stands,
            as a light 128 units in front of it on the camera's side (lit per vertex below) */
         have_grid = 1;
@@ -1313,7 +1326,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     }
     if (!have_grid) {   /* old method: one colour, plus nearby dynamic lights */
         float dl[3] = { 0, 0, 0 };
-        if (g_ndl) dlights_at((const float *)(o + 64), dl, 4);
+        if (g_ndl) dlights_at(mpos, dl, 4);
         float cr = (have_grid ? grid[0] : lv) + dl[0], cg = (have_grid ? grid[1] : lv) + dl[1], cb = (have_grid ? grid[2] : lv) + dl[2];
         cr = cr < 0 ? 0 : cr > 1 ? 1 : cr; cg = cg < 0 ? 0 : cg > 1 ? 1 : cg; cb = cb < 0 ? 0 : cb > 1 ? 1 : cb;
         glColor4f(cr, cg, cb, alpha / 255.0f);
@@ -1374,7 +1387,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
            0x200) x light scale, clamped 0..255; directional D = (light grid at the model + model
            directional add) x light scale, capped at 255 - A. Each vertex takes one of 16 steps,
            A + D x k/16, k = floor(8 x (n.L + 1)), L a fixed world direction from above. */
-        const float *opp = (const float *)(o + 64);
+        const float *opp = mpos;
         const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
         const float *madd = g_cur_desc ? (const float *)(g_cur_desc + 0x1c) : NULL;
         const float *dadd = g_cur_desc ? (const float *)(g_cur_desc + 0x28) : NULL;
@@ -1426,7 +1439,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     } else if (have_grid) {
         /* Models with flag 0x8 (the player's own body parts, gibs, spawners): the original's
            other path (0x10014d90 / 0x10014a90), lights per vertex: */
-        const float *opp = (const float *)(o + 64);
+        const float *opp = mpos;
         float l[3] = { g_cam_pos[0] - opp[0], g_cam_pos[1] - opp[1], g_cam_pos[2] - opp[2] };
         float ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
         if (ll < 1e-3f) { l[0] = 0; l[1] = 1; l[2] = 0; } else { l[0] /= ll; l[1] /= ll; l[2] /= ll; }

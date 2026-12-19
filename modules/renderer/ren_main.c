@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 77 (monitor: camera motion of any speed, turn and move together)"
+#define REN_VERSION "Ringmaster renderer test 78 (models drawn at position + offset +0x1a0, as the original)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
