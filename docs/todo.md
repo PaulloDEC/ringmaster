@@ -332,7 +332,7 @@ fire dogs' legs (test 79), frame cap (test 81).
   Whip trail: flag 0x13, 2 wide. Shotgun trails: flag 0x3, 8 wide (~180 long) plus 1.5-wide bits.
   Paul's "thin projectile trails" are probably this; a widening option can still follow if needed.
 
-## Poison / polygrids (19 Dec, rising-poison snapshot + vanilla screenshot): test 83
+## Poison / polygrids (19 Dec, rising-poison snapshot + vanilla screenshot): test 83, DONE with test 84 (confirmed by Paul 19 Dec: poison rises with an undulating surface)
 - Large poison bodies weren't drawn at all. The poison is a container (type 9, flags 0x100: the
   invisible volume that hurts and warps the view) plus a polygrid (type 7) for the surface: at the
   poison's x/z, 4x4 points scaled (184, 0.028, 104) = 690 x 390 units, matching the volume, colour
@@ -350,7 +350,6 @@ fire dogs' legs (test 79), frame cap (test 81).
   +0x168 y pan, +0x16c x scale, +0x170 y scale). The original's drawer sets flag 0x20000000 on every
   polygrid it draws; Ringmaster didn't. Test 84 sets it (and logs grid flags when they change).
   Not yet found: where the engine turns 0x20000000 into 0x10 for polygrids (it does for models
-  +0xc64 and sprites +0xc74, client.exe 0x1ca4730 / 0x1ca49f0). If test 84's log never shows 0x10,
-  look there next.
+  +0xc64 and sprites +0xc74, client.exe 0x1ca4730 / 0x1ca49f0). Moot: test 84 works, so the engine does convert it.
 - CSoulSoup (object.lto) is a volume brush class: surface sprite sprites/world/watersoul.spr,
   SurfaceHeight, SurfaceAlpha, ShowSurface, X/YScaleMin/Max/Duration, Moveable.

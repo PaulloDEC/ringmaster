@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 82 (19 Dec; confirmed: camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 84 (19 Dec; confirmed: polygrids incl. the rising poison, camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
