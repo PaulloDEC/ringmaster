@@ -334,3 +334,8 @@ game sets, e.g. (0, -6, 0) on the player body in a cutscene), used for the world
 grid sample, dynamic lights and the frustum test. Node matrices: 0x10034e90 -> 0x10034610, M(node)
 = M(parent) x [slerp(qA, qB, t) | lerp(pA, pB, t)], keyframes 0x1c bytes (pos 3, quat 4); root row z
 negated when model data +0xdc != 0.
+Vertex-animated nodes (node +0x2a & 4): 0x10035430 decodes each deforming node's vertices into the
+model's vertex array (anim +0x14 records: +0x08 data, +0x10 scale, +0x1c offset, count = node +0x20);
+for the same animation it lerps the raw bytes and BuildNodeMatrices multiplies the node's matrix by
+diag(scale)+offset; across two animations it decodes each and lerps, and the node keeps its plain
+matrix. Every vertex is then transformed by the matrix of its node (vertex byte +0x17), 0x1000f8a0.

@@ -271,3 +271,11 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   +0x40 only. The fortune-teller snapshot has the player body (PABLO) at offset (0, -6, 0); every
   other model 0. A leaping creature likely uses the offset too. Test 78 adds it (draw, light grid,
   dynamic lights, vertex lighting). Paul to check: player waist in cutscenes, dogs mid-leap.
+- Fire dogs (STUMP.ABC, 19 Dec snapshot pair): no +0x1a0 offset; the real cause is vertex-animated
+  nodes (node flags 0x4). Original: decoded vertices (0x10035430; same animation = raw byte lerp,
+  scale/offset then folded into the node matrix; different animations = decoded and lerped) go
+  through the node's OWN matrix M(parent) x keyframe (0x10034610 tail, vertex callback 0x1000f8a0).
+  Ringmaster used the parent's matrix, dropping the node's keyframe motion: d_Torso moves (0,-10,
+  37..40) in attackC, so the torso stayed behind while the legs (its children) went with it.
+  Test 79 uses the node's own matrix. Side effect, as the original: STUMP's torso sits 10 units
+  lower than in earlier tests (its keyframes all carry y -10).

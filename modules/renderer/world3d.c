@@ -1256,7 +1256,13 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         uint32_t dn = *(const uint32_t *)(nd + 0x20);
         if (!cvA || !cvB || !dv || !dn || dn > MDL_MAXVERTS || !ok_ptr(dv, dn * 2) ||
             !ok_ptr(cvA, (size_t)(A + 1) * dn * 3) || !ok_ptr(cvB, (size_t)(B + 1) * dn * 3)) continue;
-        const Mat34 *P = parent[i] >= 0 ? &G[parent[i]] : &root;
+        /* The node's own matrix (parent x this node's keyframe position/rotation), as the
+           original: it builds the decoded vertices' node matrix as M(node) x scale/offset
+           (d3d.ren 0x10034610 tail) and transforms each vertex by its node's matrix
+           (0x1000f8a0). Using the parent's matrix dropped the node's own keyframe motion: the
+           fire dogs' torso moves 37-40 units forward in its leap (attackC) and was left behind
+           while the legs, its children, went with it. */
+        const Mat34 *P = &G[i];
         const uint8_t *ca = cvA + (size_t)A * dn * 3, *cb = cvB + (size_t)B * dn * 3;
         for (uint32_t j = 0; j < dn; j++) {
             uint16_t vi = dv[j];
