@@ -140,8 +140,12 @@ void w3d_bind_texture(void *shared, int force)
 }
 
 
-/* Effects (canvases) drawn with textures that have no alpha mask treat black as see-through,
-   like the original's colour key. Built on first use from the engine's texture data. */
+/* Black-keyed copy of a texture that has no alpha mask (black = see-through, soft edge), built on
+   first use from the engine's texture data. A Ringmaster fix, not the original: d3d.ren colour-keys
+   only 2D surfaces for blits (DDCKEY_SRCBLT in 0x10021900 / 0x10021b14), never 3D textures, and
+   leaves COLORKEYENABLE off (checked 19 Dec). Used for canvases (blood cards) and, with
+   [Display] KeyFlatSprites, for flat sprites and decals (one of the five SPRITETEXTURES\SPLATS
+   textures has no alpha mask and drew as a black card). */
 static GLuint tex_keyed(void *shared, Tex *t)
 {
     if (!t || t->alpha) return t ? t->id : 0;
@@ -1993,6 +1997,7 @@ typedef struct {
 static Decal g_decals[1024];
 static int g_ndecal, g_decal_next;              /* records in use; next slot (oldest when full) */
 int g_decal_max = 1024;                         /* [Display] Decals (the original's SurfSprites) */
+int g_key_flat = 1;                             /* [Display] KeyFlatSprites */
 static const uint8_t *g_decal_world;            /* level the records belong to */
 
 static void decals_reset(void) { g_ndecal = 0; g_decal_next = 0; }
@@ -2097,7 +2102,7 @@ static unsigned draw_decals(void)
         Tex *t = *(Tex **)((uint8_t *)d->shared + 0x10);
         if (!t) { w3d_bind_texture(d->shared, 0); t = *(Tex **)((uint8_t *)d->shared + 0x10); }
         if (!t || !t->id) continue;
-        glBindTexture(GL_TEXTURE_2D, t->id);
+        glBindTexture(GL_TEXTURE_2D, (g_key_flat && !t->alpha) ? tex_keyed(d->shared, t) : t->id);
         glColor4ub(d->rgba[0], d->rgba[1], d->rgba[2], d->rgba[3]);
         glBegin(GL_TRIANGLE_FAN);
         for (int k = 0; k < d->nv; k++) { glTexCoord2f(d->v[k].u, d->v[k].v); glVertex3f(d->v[k].x, d->v[k].y, d->v[k].z); }
@@ -2193,7 +2198,8 @@ static unsigned draw_sprites(void)
         }
         if (g_sprite_blend || !(ofl & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        glBindTexture(GL_TEXTURE_2D, t->id);
+        GLuint sprite_tex = (g_key_flat && (ofl & 0x8) && !t->alpha) ? tex_keyed(shared, t) : t->id;
+        glBindTexture(GL_TEXTURE_2D, sprite_tex);
         {   /* As the original: unless flagged 0x200, a sprite's colour is its own colour times
                the scene's light scale (SceneDesc +0x50) plus the level's light at its position */
             unsigned cr8 = c[0], cg8 = c[1], cb8 = c[2];

@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 75 (19 Dec; untested; includes 74). 73 confirmed good. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 76 (19 Dec; untested). 75 confirmed: decals stay; some were black cards. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -76,6 +76,8 @@ Open:
 
 - Test 75: decals as the original (splats clipped to their polygon, kept in a pool of 1024,
   drawn every frame before see-through models); [Display] Decals.
+- Test 76: splats whose texture has no alpha mask are black-keyed ([Display] KeyFlatSprites; a
+  Ringmaster fix, the original would show the card).
 
 ## Next session
 1. Paul's verdict on test 75 (blood and other marks staying on walls/floors; any doubled or

@@ -493,3 +493,9 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   polygon at +0x154 and, with flag 0x4, keeps the clipped copy in its own pool of 1024
   (cv_SurfSprites), drawn every frame from the polygons. Test 75 implements this.
   render-state-map.md, "Decals".
+- Black splat cards (test 75 feedback): 5 of 40 logged splats use a 32x32 SPRITETEXTURES\SPLATS
+  texture without an alpha mask (TextureData +0x14 bit 0x2 clear). The original has no colour key for
+  3D textures (SetColorKey only on 2D blit surfaces, 0x10021900 / 0x10021b14; COLORKEYENABLE stays 0)
+  and no texture-dependent blending in its sprite or decal drawers, so these would be cards there
+  too. Ringmaster's older note calling the canvas keying "like the original's colour key" was wrong.
+  Test 76 keys black on flat sprites and decals with no alpha mask ([Display] KeyFlatSprites=1).
