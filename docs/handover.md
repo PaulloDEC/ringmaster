@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 77 (19 Dec; untested). Decals confirmed solved (76), all weapon marks too. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 81 (19 Dec; confirmed: precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -84,10 +84,11 @@ Open:
   server updates (UpdateRate 10/s); MaxFPS waits with Sleep(1), the ~115 fps ceiling. See todo.md.
 
 ## Next session
-1. Paul reads CAMERA / UNEVEN during a cutscene pan with test 77; then decide: Prediction 1, or our
-   own smoothing, per todo.md "Camera smoothness".
-2. Precise frame cap in Ringmaster (MaxFPS 0 + our limiter) for the ~115 fps ceiling.
-3. Then: object-list lighting, detaching body parts, chrome fallback.
+1. Launcher: cover the new settings (FrameCap + MaxFPS 0 in default.cfg, LineScale, ModelCulling,
+   PortraitZoomOut, Decals, KeyFlatSprites) and apply binpatches (client_frame_time.md).
+2. Remaining items in todo.md: weapon FOV option, other liquids check, chrome fallback, streak
+   widening option, animated/panning textures, model shadows, darkening dynamic lights, HUD,
+   gamma, launcher graphics options.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

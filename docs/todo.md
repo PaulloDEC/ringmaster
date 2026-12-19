@@ -43,7 +43,7 @@ Fixes to existing features, to look at before new ones.
 
 ## Testing round, 18 Dec 2026 (to fix after the missing features are in)
 
-7. **Cutscene timing above 60 fps.** At ~110 fps the fortune-teller intro runs 1:11 instead of
+7. DONE (confirmed by Paul 19 Dec), binpatches/client_frame_time.md: **Cutscene timing above 60 fps.** At ~110 fps the fortune-teller intro runs 1:11 instead of
    1:19; animations and dialogue drift. Suspect: the game mixes clocks. Proxy v12 gives client.exe
    a 1 ms GetTickCount, but other modules (cshell.dll, server.dll) or other timers may still use
    the 15.6 ms one, or the engine rounds each frame's time. First test: same run with
@@ -55,7 +55,7 @@ Fixes to existing features, to look at before new ones.
    weapon's scene may not carry the level context the check looks for.
 9. ~~Sky parallax.~~ Fixed in test 35 (confirmed 18 Dec): the sky camera moves with the player
    as in the original, pieces drawn in the original's order, sharper sky textures (stars).
-10. **Small animation pops** may remain on the fortune teller.
+10. DONE (confirmed by Paul 19 Dec): **Small animation pops** on the fortune teller: caused by the fast game time (item 7).
 11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
     writes autoexec.cfg and registry settings, and runs
     `CLIENT.EXE -windowtitle "The Nightmare Child" -rez ... ++Renderer ...`.
@@ -100,7 +100,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
   SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
 - Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
 - Blob shadow under flag-0x2 models: done in test 54 (confirmed 18 Dec; size approximate).
-- Mirrors and portals.
+- Mirrors and portals: DONE (confirmed by Paul 19 Dec).
 - Model shadows (if KPC uses them).
 - Sprite lighting: done in test 52 (light grid).
 - Dynamic lights: done in test 54 (no issues seen 18 Dec; more play needed). Not yet: darkening lights on the world, world
@@ -208,17 +208,17 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 6. Other liquids (poison etc.): surfaces may be fixed by test 69; check. Dive effects are cshell's.
 7. Missing chrome on some levels: optional fallback to Textures\metal2.dtx (no decomp needed).
 8. Frame rate tops out ~115 fps: frame pacing (MaxFPS, engine clock, present); client.exe main loop.
-9. Cutscene timing above 60 fps: item 7 above; game-side.
-10. (test 80) Object-list scenes (character select, intermission): the original runs every listed object
+9. DONE (confirmed by Paul 19 Dec): Cutscene timing above 60 fps (client.exe frame-time patch).
+10. DONE (confirmed by Paul 19 Dec), test 80: Object-list scenes (character select, intermission): the original runs every listed object
    through its handler and the full pass sequence, so the scene's own lights (intermission: white,
    red, green, blue type-4 lights) colour the models. Ringmaster draws models only, at a fixed light.
 
 ## Paul's additions (19 Dec, later)
-11. Hitch the first time a blood spray appears. Found: the renderer wrote an automatic ~200 MB
+11. DONE (confirmed by Paul 19 Dec): Hitch the first time a blood spray appears. Found: the renderer wrote an automatic ~200 MB
     snapshot at the first splat when [Debug] Snapshot=1 (test-48 diagnostic). Removed in test 74
     (built, not packaged). If a smaller hitch remains: first-use texture work (black-keyed canvas
     copies, tex_keyed) is the next suspect.
-12. (test 77: monitor reworked) Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
+12. DONE (confirmed by Paul 19 Dec) (smooth once game time was fixed): Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
     clock, Raw Input); cutscene cameras are moved by game code. Test 74 adds a MOVE line to the F10
     monitor (camera position updates per second while it travels, STILL %, UNEVEN %). Paul: watch it
     during a cutscene pan. If updates arrive at a fixed rate below the frame rate (e.g. 30/s), the
@@ -315,3 +315,9 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   copy of the server (0x1d06360) with the same clamp, and that's what runs in single player:
   binpatches/client_frame_time.md. Paul: fortune teller pops and overlapping voice lines are this
   timing (correct at FrameCap 60).
+
+## Confirmed 19 Dec (afternoon)
+Paul: cutscenes smooth with the client.exe patch at FrameCap 120. Closed: blood spray hitch, cutscenes
+fast above 60 fps, fortune teller animation pops, character select / intermission lighting, uneven
+cutscene camera motion, mirrors and portals. Also confirmed earlier today: player torso (test 78),
+fire dogs' legs (test 79), frame cap (test 81).
