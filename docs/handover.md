@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 73 (19 Dec; untested; 72 feedback: cutscene FOV pops, ball over pillars). Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 74 built and committed, NOT packaged (Paul away). 73 confirmed good. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -71,10 +71,13 @@ Open:
 - Test 73: Hor+ from fov x alone (the game's fov y is always fov x x 9/16; the old ratio carry
   made cutscene zooms pop), see-through models before see-through world models (ball vs pillars).
 
+- Test 74: removed the automatic snapshot at the first splat (the first-blood hitch with
+  Snapshot=1); F10 monitor MOVE line for cutscene camera smoothness.
+
 ## Next session
-1. Paul's verdict on test 73 (cutscene framing, ball behind pillars) and test 72 (gold frame, ball
-   surface, intermission framing, any culling holes).
-2. Detaching body parts, object-list lighting (todo 10), chrome fallback, tracers once seen.
+1. Ask Paul before packaging test 74; then he reads the MOVE line during a cutscene pan.
+2. "Next best tasks" in docs/todo.md: blood decals from polygon lists, the ~115 fps ceiling
+   (MaxFPS whole-ms waits?), object-list lighting, detaching body parts, chrome fallback.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

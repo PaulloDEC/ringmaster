@@ -212,3 +212,31 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 10. Object-list scenes (character select, intermission): the original runs every listed object
    through its handler and the full pass sequence, so the scene's own lights (intermission: white,
    red, green, blue type-4 lights) colour the models. Ringmaster draws models only, at a fixed light.
+
+## Paul's additions (19 Dec, later)
+11. Hitch the first time a blood spray appears. Found: the renderer wrote an automatic ~200 MB
+    snapshot at the first splat when [Debug] Snapshot=1 (test-48 diagnostic). Removed in test 74
+    (built, not packaged). If a smaller hitch remains: first-use texture work (black-keyed canvas
+    copies, tex_keyed) is the next suspect.
+12. Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
+    clock, Raw Input); cutscene cameras are moved by game code. Test 74 adds a MOVE line to the F10
+    monitor (camera position updates per second while it travels, STILL %, UNEVEN %). Paul: watch it
+    during a cutscene pan. If updates arrive at a fixed rate below the frame rate (e.g. 30/s), the
+    fix is interpolation between updates (todo: "animation smoothing between server updates");
+    if every frame moves but unevenly, it's the game's timing (todo 7).
+13. Projectile streaks: not a bug (ribbons drawn as the original); a widening option is quality of
+    life, to revisit later.
+
+## Next best tasks (assessed 19 Dec)
+1. Blood decals that vanish after one frame (todo "Decals"): the original draws flat sprites from
+   per-polygon lists (polygon +0x00, chain +0x10c; QueuePolygonDecals 0x1000d460, Pass_PolygonDecals
+   0x1002ba70). The engine probably moves each splat into its polygon's list and frees the object,
+   which would explain the one-frame lifetime Ringmaster sees. Check polygon +0x00 in a snapshot
+   taken after shooting a wall; then draw from those lists. Big visible win, renderer-side, code known.
+2. Frame rate tops out ~115 (Paul's list 8): likely the engine's MaxFPS limiter waiting in whole
+   milliseconds (a 120 cap needs 8.33 ms; whole-ms waits give 111 or 125 fps, averaging between).
+   To confirm in client.exe's main loop (decompiled; MaxFPS clamp near the GetTickCount read).
+3. Object-list lighting (todo 10): the intermission's coloured lights, straight from the decomp.
+4. Detaching body parts (todo 5/6): biggest remaining bug; client.exe attachment placement plus the
+   original's node matrices (0x10034e90).
+5. Chrome fallback to Textures\metal2.dtx (Paul's list 7): small, optional.

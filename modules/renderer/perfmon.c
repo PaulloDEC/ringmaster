@@ -26,7 +26,7 @@
 #endif
 
 #define RING 8192                      /* frames kept (over 40 s at 200 fps) */
-typedef struct { double t, dt, t3d, t2d, tw, ang; int view; } Rec;   /* ang: view turn, degrees */
+typedef struct { double t, dt, t3d, t2d, tw, ang, mov; int view; } Rec;   /* ang: view turn, degrees; mov: camera travel, units */
 static Rec g_ring[RING];
 static unsigned g_head, g_count;       /* g_head = next slot */
 static double g_last_end;
@@ -34,7 +34,7 @@ int g_pm_on = 0;                       /* [Display] FrameMonitor */
 int g_pm_key = VK_F10;                 /* [Display] FrameMonitorKey (virtual-key code) */
 int g_pm_trace_key = VK_SCROLL;        /* [Display] FrameTraceKey: log 600 frames in detail */
 void (*g_pm_log)(const char *fmt, ...);
-static double g_view_ang; static int g_view_seen;   /* this frame's camera turn */
+static double g_view_ang, g_view_mov; static int g_view_seen;   /* this frame's camera turn and travel */
 static int g_trace_left;
 
 /* ---- statistics (also used for the log line) ---- */
@@ -103,19 +103,19 @@ void pm_frame(double end, double t3d, double t2d, double tw)
         if (dt < 1000.0) {                       /* skip pauses (loading, alt-tab) */
             Rec *r = &g_ring[g_head];
             r->t = end; r->dt = dt; r->t3d = t3d; r->t2d = t2d; r->tw = tw;
-            r->ang = g_view_ang; r->view = g_view_seen;
+            r->ang = g_view_ang; r->mov = g_view_mov; r->view = g_view_seen;
             g_head = (g_head + 1) % RING;
             if (g_count < RING) g_count++;
             if (g_trace_left > 0 && g_pm_log) {
                 g_trace_left--;
-                g_pm_log("trace: frame %7.2f ms  view turn %7.4f deg (%s)  3D %5.2f  2D %5.2f  wait %5.2f",
-                         dt, g_view_ang, g_view_seen ? "3D view" : "no 3D view", t3d, t2d, tw);
+                g_pm_log("trace: frame %7.2f ms  view turn %7.4f deg  move %7.3f (%s)  3D %5.2f  2D %5.2f  wait %5.2f",
+                         dt, g_view_ang, g_view_mov, g_view_seen ? "3D view" : "no 3D view", t3d, t2d, tw);
                 if (!g_trace_left) g_pm_log("trace: end");
             }
         }
     }
     g_last_end = end;
-    g_view_ang = 0; g_view_seen = 0;
+    g_view_ang = 0; g_view_mov = 0; g_view_seen = 0;
     if (GetAsyncKeyState(g_pm_trace_key) & 1) {
         g_trace_left = 600;
         if (g_pm_log) g_pm_log("trace: start (600 frames; turn the view with the mouse at a steady speed)");
@@ -124,6 +124,22 @@ void pm_frame(double end, double t3d, double t2d, double tw)
 
 /* Camera orientation of the frame's main 3D view (quaternion x, y, z, w). Records how far the
    view turned since the previous frame, to show how often mouse look actually updates it. */
+void pm_view_pos(const float *p)
+{
+    /* camera travel between frames (position, world units): cutscene cameras pan and dolly */
+    static float prev[3]; static int have;
+    if (have) {
+        float d[3] = { p[0] - prev[0], p[1] - prev[1], p[2] - prev[2] };
+        float m = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (m < 500.0f) g_view_mov += m;        /* larger jumps are cuts, not movement */
+    }
+    memcpy(prev, p, sizeof prev); have = 1;
+}
+
+/* Camera travel while moving, over the last `span` ms: position updates per second, share of
+   frames where it stayed put, and unevenness of its speed. 0 if moving under 30 units/s. */
+static int move_stats(double now, double span, double *rate, double *still, double *uneven);
+
 void pm_view(const float *q)
 {
     static float prev[4]; static int have;
@@ -137,6 +153,32 @@ void pm_view(const float *q)
         g_view_seen = 1;
     }
     memcpy(prev, q, sizeof prev); have = 1;
+}
+
+static int move_stats(double now, double span, double *rate, double *still, double *uneven)
+{
+    static const Rec *rs[RING];
+    unsigned n = recent(now, span, rs, RING), seen = 0, moved = 0;
+    double total = 0, sp = 0, dsp = 0, prev_sp = -1; unsigned nsp = 0;
+    double t_first = 0, t_last = 0;
+    for (unsigned i = 0; i < n; i++) {
+        const Rec *r = rs[i];
+        if (!r->view) continue;
+        if (!seen) t_last = r->t;
+        t_first = r->t - r->dt;
+        seen++;
+        total += r->mov;
+        if (r->mov > 1e-3) moved++;
+        double v = r->mov / (r->dt > 0.1 ? r->dt : 0.1);
+        sp += v;
+        if (prev_sp >= 0) { dsp += fabs(v - prev_sp); nsp++; }
+        prev_sp = v;
+    }
+    if (seen < 10 || total < 30.0 * span / 1000.0) return 0;
+    *rate = moved * 1000.0 / (t_last - t_first > 1 ? t_last - t_first : 1);
+    *still = 100.0 * (seen - moved) / seen;
+    *uneven = sp > 0 && nsp ? 100.0 * (dsp / nsp) / (sp / seen) : 0;
+    return 1;
 }
 
 /* View updates while turning, over the last `span` ms. Returns 0 if the view isn't turning. */
@@ -215,7 +257,7 @@ static const char *const FONT[][7] = {
     { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },   /* Z */
 };
 
-#define LINES 8
+#define LINES 9
 #define COLS 32
 #define CW 6                  /* glyph cell, pixels (5 + 1 gap) */
 #define CH 9                  /* line height */
@@ -298,6 +340,10 @@ static void build_text(double now)
     int have_mouse = mouse_rates(now, &mm, &mr);
     if (have_mouse) snprintf(b[7], 64, "MOUSE IN %3.0f/S  REPORTS %4.0f/S", mm, mr);
     else snprintf(b[7], 64, "MOUSE: NO RINGMASTER PROXY");
+    double mvr = 0, mvs = 0, mvu = 0;
+    int moving = move_stats(now, 1000.0, &mvr, &mvs, &mvu);
+    if (moving) snprintf(b[8], 64, "MOVE %3.0f/S STILL %2.0f%% UNEVEN %3.0f%%", mvr, mvs, mvu);
+    else snprintf(b[8], 64, "MOVE: CAMERA STILL");
     memset(g_pix, 0, sizeof g_pix);
     /* colour cues: worst frame vs typical, hitches */
     g_line_col[0] = WHITE;
@@ -306,6 +352,7 @@ static void build_text(double now)
     g_line_col[3] = g_line_col[4] = g_line_col[5] = WHITE;
     g_line_col[7] = 0xFFC0C0C0u;
     g_line_col[6] = !turning ? 0xFFA0A0A0u : (vs > 10 || vu > 50) ? RED : (vs > 2 || vu > 25) ? YELLOW : GREEN;
+    g_line_col[8] = !moving ? 0xFFA0A0A0u : (mvs > 10 || mvu > 50) ? RED : (mvs > 2 || mvu > 25) ? YELLOW : GREEN;
     for (int i = 0; i < LINES; i++) put_text(i, b[i], g_line_col[i]);
     if (!g_tex) {
         glGenTextures(1, &g_tex);

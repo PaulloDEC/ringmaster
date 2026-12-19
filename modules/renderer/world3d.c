@@ -1907,7 +1907,6 @@ static void decal_seen(const uint8_t *o, const Tex *t, uint32_t nf, uint32_t len
               o[56], o[57], o[58], o[59], t ? t->w : 0, t ? t->h : 0, t ? t->alpha : -1, nf, len,
               *(const uint32_t *)(o + 0x14c), *(const uint32_t *)(o + 0x150));
     }
-    if (!g_w3d_snap_request) g_w3d_snap_request = 1;
 }
 static void decal_frame_end(void)
 {

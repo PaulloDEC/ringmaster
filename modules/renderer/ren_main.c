@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 73 (Hor+ from fov x only: no cutscene pops; see-through world models after see-through models)"
+#define REN_VERSION "Ringmaster renderer test 74 (no automatic snapshot at the first splat; monitor MOVE line)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -962,19 +962,14 @@ static int __cdecl r_RenderScene(void *desc)
         double t0 = now_ms();
         {   /* main 3D view (a level, not an object list): note the camera turn for the monitor */
             const uint8_t *d8 = (const uint8_t *)desc;
-            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) pm_view((const float *)(d8 + 0xd0));
+            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) { pm_view((const float *)(d8 + 0xd0)); pm_view_pos((const float *)(d8 + 0xc4)); }
         }
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         double d3 = now_ms() - t0;
         g_perf.t3d += d3; g_f3d += d3;
     }
-    {   /* one automatic snapshot when the first splat appears (diagnostic) */
-        extern int g_w3d_snap_request;
-        if (g_w3d_snap_request == 1) {
-            g_w3d_snap_request = 2;
-            if (g_snapshotOn) { hexdump("SceneDesc at snapshot", desc, 0x120); write_snapshot("first decal"); }
-        }
-    }
+    /* (Removed 19 Dec: the automatic snapshot at the first splat, a test-48 diagnostic. With
+       [Debug] Snapshot=1 it wrote ~200 MB the first time blood appeared: a hitch.) */
     if (g_snapshotOn && (GetAsyncKeyState(VK_F11) & 1)) {
         hexdump("SceneDesc at snapshot", desc, 0x120);
         write_snapshot("F11");
