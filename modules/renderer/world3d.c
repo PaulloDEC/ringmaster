@@ -1646,6 +1646,7 @@ static unsigned draw_ribbons(const uint8_t *o)
     if (g_sprite_blend || !(*(const uint32_t *)(o + 40) & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     float om[16]; int have_om = 0;
+    float prev[2][3]; int have_prev = 0;     /* last ribbon segment's far edge (flag 0x10) */
     for (int guard = 0; p && p != end && guard < 4096; guard++, p = *(const uint8_t *const *)(p + 0xac)) {
         if (!ok_ptr(p, 0xb8)) break;
         if (!(*(const uint32_t *)p & 1)) {
@@ -1727,6 +1728,37 @@ static unsigned draw_ribbons(const uint8_t *o)
             glPushMatrix();
             glMultMatrixf(om);
         }
+        /* Vertex positions, as the original (DrawLineSystemObject 0x100279b0):
+           flag 0x2 = camera-facing: each end edge (0-1, 2-3) is replaced by its midpoint +- its
+           half width along normalize(cross(far mid - near mid, camera - near mid)), so the strip
+           always faces the camera (whip rope, projectile trails; drawn as given they are flat
+           strips that vanish edge-on). Flag 0x10 = joined: the near edge is the previous
+           segment's (rebuilt) far edge. Colours and UVs stay the segment's own. */
+        float P[4][3];
+        for (int j = 0; j < 4; j++) for (int k = 0; k < 3; k++) P[j][k] = v[j * 10 + k];
+        if (sfl & 0x2) {
+            float m0[3], m1[3], h0[3], h1[3], d[3], tc[3], n[3];
+            for (int k = 0; k < 3; k++) {
+                h0[k] = (P[1][k] - P[0][k]) * 0.5f; m0[k] = P[0][k] + h0[k];
+                h1[k] = (P[3][k] - P[2][k]) * 0.5f; m1[k] = P[2][k] + h1[k];
+                d[k] = m1[k] - m0[k]; tc[k] = g_cam_pos[k] - m0[k];
+            }
+            float w0 = sqrtf(h0[0] * h0[0] + h0[1] * h0[1] + h0[2] * h0[2]);
+            float w1 = sqrtf(h1[0] * h1[0] + h1[1] * h1[1] + h1[2] * h1[2]);
+            n[0] = d[1] * tc[2] - d[2] * tc[1];
+            n[1] = d[2] * tc[0] - d[0] * tc[2];
+            n[2] = d[0] * tc[1] - d[1] * tc[0];
+            float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl != 0.0f) for (int k = 0; k < 3; k++) n[k] /= nl;
+            for (int k = 0; k < 3; k++) {
+                P[0][k] = m0[k] + n[k] * w0; P[1][k] = m0[k] - n[k] * w0;
+                P[2][k] = m1[k] + n[k] * w1; P[3][k] = m1[k] - n[k] * w1;
+            }
+        }
+        if ((sfl & 0x10) && have_prev)
+            for (int k = 0; k < 3; k++) { P[0][k] = prev[0][k]; P[1][k] = prev[1][k]; }
+        for (int k = 0; k < 3; k++) { prev[0][k] = P[2][k]; prev[1][k] = P[3][k]; }
+        have_prev = 1;
         static const int order[4] = { 0, 1, 3, 2 };
         int nvx = (sfl & 0x4) ? 3 : 4;
         glBegin(nvx == 3 ? GL_TRIANGLES : GL_QUADS);
@@ -1734,7 +1766,7 @@ static unsigned draw_ribbons(const uint8_t *o)
             const float *q = v + order[j] * 10;
             glColor4f(q[6] * oc[0] / 255.0f, q[7] * oc[1] / 255.0f, q[8] * oc[2] / 255.0f, q[9] * oc[3] / 255.0f);
             glTexCoord2f(q[3], q[4]);
-            glVertex3f(q[0], q[1], q[2]);
+            glVertex3fv(P[order[j]]);
         }
         glEnd();
         if (sfl & 0x8) glPopMatrix();

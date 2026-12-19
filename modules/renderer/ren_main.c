@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 81 (precise frame cap: [Display] FrameCap, with MaxFPS 0)"
+#define REN_VERSION "Ringmaster renderer test 82 (camera-facing line-system ribbons: whip rope, trails)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

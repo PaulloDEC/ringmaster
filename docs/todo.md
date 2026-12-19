@@ -321,3 +321,13 @@ Paul: cutscenes smooth with the client.exe patch at FrameCap 120. Closed: blood 
 fast above 60 fps, fortune teller animation pops, character select / intermission lighting, uneven
 cutscene camera motion, mirrors and portals. Also confirmed earlier today: player torso (test 78),
 fire dogs' legs (test 79), frame cap (test 81).
+
+## Camera-facing ribbons (19 Dec, snapshots: whip, whip trail, shotgun trails): test 82
+- Line-system segment flags (DrawLineSystemObject 0x100279b0): 0x1 draw as a strip (else a line),
+  0x2 camera-facing (each end edge -> midpoint +- half width along normalize(cross(far mid - near
+  mid, camera - near mid))), 0x4 triangle, 0x8 object space, 0x10 joined (near edge = previous
+  segment's rebuilt far edge). Ringmaster ignored 0x2 and 0x10, so these strips lay flat along
+  world x (the game gives each edge as two points 1-8 units apart in x) and vanished edge-on.
+- Whip (SCOURGE) rope: line system with object flag 0x43, 13 segments flagged 0x13, 1 unit wide.
+  Whip trail: flag 0x13, 2 wide. Shotgun trails: flag 0x3, 8 wide (~180 long) plus 1.5-wide bits.
+  Paul's "thin projectile trails" are probably this; a widening option can still follow if needed.
