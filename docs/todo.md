@@ -331,3 +331,13 @@ fire dogs' legs (test 79), frame cap (test 81).
 - Whip (SCOURGE) rope: line system with object flag 0x43, 13 segments flagged 0x13, 1 unit wide.
   Whip trail: flag 0x13, 2 wide. Shotgun trails: flag 0x3, 8 wide (~180 long) plus 1.5-wide bits.
   Paul's "thin projectile trails" are probably this; a widening option can still follow if needed.
+
+## Poison / polygrids (19 Dec, rising-poison snapshot + vanilla screenshot): test 83
+- Large poison bodies weren't drawn at all. The poison is a container (type 9, flags 0x100: the
+  invisible volume that hurts and warps the view) plus a polygrid (type 7) for the surface: at the
+  poison's x/z, 4x4 points scaled (184, 0.028, 104) = 690 x 390 units, matching the volume, colour
+  table entry 128 (188, 190, 188), no environment map. Ringmaster never drew polygrids.
+- Test 83 draws polygrids as the original (0x1002c1f0, see world3d.c draw_polygrid): solid ones in
+  the solid phase, see-through ones with the see-through world models; not in the close pass.
+  Not done: the environment-map second pass (+0x160) and environment-map-only grids (flag 0x20).
+- Still to check: tint/fog under the surface (game-side, cshell) once the surface shows.

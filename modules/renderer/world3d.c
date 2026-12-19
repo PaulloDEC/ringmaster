@@ -2577,6 +2577,133 @@ static void wm_blend_end(void)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+/* ------------------------------------------------------------ polygrids
+ * PolyGrid object (type 7), as the original draws it (d3d.ren 0x1002c1f0; vertices 0x1002d640 /
+ * 0x1002d6f0): +0x188 x +0x18c points, one height byte each at +0x140 (signed; flag 0x2 =
+ * unsigned, lowered by 128); triangle list +0x144, +0x178 indices; texture **(+0x154) when +0x148
+ * is set; texture pan +0x164 / +0x168 and scale +0x16c / +0x170; colour table at +0x190, 256 x
+ * {r, g, b, a} floats indexed by height (+128 when signed). Point (x, y) sits at
+ * (x - (w-1)/2, height, y - (h-1)/2), scaled by ((w+1)/w x scale.x, scale.y, (h+1)/h x scale.z),
+ * then the object's rotation and position. Colour = table through the light-scale tables (entry
+ * x SceneDesc +0x50), alpha = table alpha x object alpha. UV = (pan / texture size + x) x
+ * w/(w-1) / tex scale / texture width x scale.x (v alike with z). Alpha 255 = Pass_PolyGrids_a
+ * (solid), otherwise the translucent list. Flag 0x20 skips the main pass (environment-map only;
+ * that second pass, texture +0x160, is not done yet). The poison is one of these: its container
+ * (type 9, flags 0x100) is the invisible volume. */
+static unsigned g_polygrids_drawn;
+static void draw_polygrid(const uint8_t *o)
+{
+    if (!ok_ptr(o, 0x190 + 256 * 16)) return;
+    uint32_t fl = *(const uint32_t *)(o + 40);
+    if (fl & 0x20) {
+        static int logged;
+        if (!logged) { logged = 1; g_log("polygrid %p: environment-map-only (flag 0x20), not drawn yet", (const void *)o); }
+        return;
+    }
+    const uint8_t *data = *(const uint8_t *const *)(o + 0x140);
+    const uint16_t *idx = *(const uint16_t *const *)(o + 0x144);
+    uint32_t W = *(const uint32_t *)(o + 0x188), H = *(const uint32_t *)(o + 0x18c);
+    uint32_t ni = *(const uint32_t *)(o + 0x178);
+    if (!data || !idx || W < 2 || H < 2 || W > 1024 || H > 1024 || !ni || ni > 3000000 ||
+        !ok_ptr(data, (size_t)W * H) || !ok_ptr(idx, (size_t)ni * 2)) return;
+    /* texture */
+    Tex *t = NULL;
+    if (*(const uint32_t *)(o + 0x148)) {
+        void *const *sp = *(void *const *const *)(o + 0x154);
+        void *shared = (sp && ok_ptr(sp, 4)) ? *sp : NULL;
+        if (shared && ok_ptr(shared, 0x14)) {
+            t = *(Tex **)((uint8_t *)shared + 0x10);
+            if (!t) { w3d_bind_texture(shared, 0); t = *(Tex **)((uint8_t *)shared + 0x10); }
+        }
+    }
+    if (t) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id); }
+    else glDisable(GL_TEXTURE_2D);
+    float itw = t && t->w > 0 ? 1.0f / t->w : 1.0f, ith = t && t->h > 0 ? 1.0f / t->h : 1.0f;
+    const float *sc = (const float *)(o + 92);
+    float tsx = *(const float *)(o + 0x16c), tsy = *(const float *)(o + 0x170);
+    if (!(tsx != 0.0f)) tsx = 1.0f;
+    if (!(tsy != 0.0f)) tsy = 1.0f;
+    float su = ((float)W / (float)(W - 1)) * (1.0f / tsx) * itw * sc[0];
+    float sv = ((float)H / (float)(H - 1)) * (1.0f / tsy) * sc[2] * ith;
+    float pu = itw * *(const float *)(o + 0x164), pv = ith * *(const float *)(o + 0x168);
+    /* light-scale tables, as r_RenderScene builds them: entry i = (i x (scale x 65536)) >> 16 */
+    uint8_t lst[3][256];
+    for (int k = 0; k < 3; k++) {
+        float ls = g_cur_desc ? ((const float *)(g_cur_desc + 0x50))[k] : 1.0f;
+        int step = (int)(ls * 65536.0f);
+        for (int i = 0, acc = 0; i < 256; i++, acc += step) lst[k][i] = (uint8_t)((unsigned)acc >> 16);
+    }
+    float oa = o[59] / 255.0f;
+    int unsig = (fl & 0x2) != 0;
+    const float *tab = (const float *)(o + 0x190);
+    /* transform: rotation and position, axes scaled */
+    Mat34 M; m34_from(&M, (const float *)(o + 64), (const float *)(o + 76));
+    float kx = (float)(W + 1) * sc[0] / (float)W, ky = sc[1], kz = (float)(H + 1) * sc[2] / (float)H;
+    for (int r = 0; r < 3; r++) { M.m[r * 4 + 0] *= kx; M.m[r * 4 + 1] *= ky; M.m[r * 4 + 2] *= kz; }
+    float gm[16] = { M.m[0], M.m[4], M.m[8], 0, M.m[1], M.m[5], M.m[9], 0,
+                     M.m[2], M.m[6], M.m[10], 0, M.m[3], M.m[7], M.m[11], 1 };
+    static float *vb; static uint8_t *cb; static float *tb; static size_t cap;
+    size_t n = (size_t)W * H;
+    if (n > cap) {
+        free(vb); free(cb); free(tb);
+        vb = (float *)malloc(n * 12); cb = (uint8_t *)malloc(n * 4); tb = (float *)malloc(n * 8);
+        cap = (vb && cb && tb) ? n : 0;
+        if (!cap) return;
+    }
+    float x0 = -((float)W - 1.0f) * 0.5f, z0 = -((float)H - 1.0f) * 0.5f;
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++) {
+            size_t i = (size_t)y * W + x;
+            int hv = unsig ? (int)data[i] : (int)(int8_t)data[i];
+            const float *c = tab + (unsig ? hv : hv + 128) * 4;
+            vb[i * 3 + 0] = x0 + (float)x;
+            vb[i * 3 + 1] = (float)hv - (unsig ? 128.0f : 0.0f);
+            vb[i * 3 + 2] = z0 + (float)y;
+            for (int k = 0; k < 3; k++) cb[i * 4 + k] = lst[k][(int)c[k] & 0xff];
+            cb[i * 4 + 3] = (uint8_t)(int)(oa * c[3]);
+            tb[i * 2 + 0] = (pu + (float)x) * su;
+            tb[i * 2 + 1] = (pv + (float)y) * sv;
+        }
+    int trans = o[59] != 255;
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glMultMatrixf(gm);
+    GLboolean at = glIsEnabled(GL_ALPHA_TEST);
+    glDisable(GL_ALPHA_TEST);
+    if (trans) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glEnableClientState(GL_VERTEX_ARRAY); glVertexPointer(3, GL_FLOAT, 0, vb);
+    glEnableClientState(GL_COLOR_ARRAY); glColorPointer(4, GL_UNSIGNED_BYTE, 0, cb);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY); glTexCoordPointer(2, GL_FLOAT, 0, tb);
+    uint32_t nt = ni - ni % 3;
+    static uint16_t *ib; static size_t icap;
+    if (nt > icap) { free(ib); ib = (uint16_t *)malloc(nt * 2); icap = ib ? nt : 0; if (!ib) goto done; }
+    {   /* drop indices outside the grid rather than read past the vertex arrays */
+        uint32_t m = 0;
+        for (uint32_t i = 0; i + 2 < nt; i += 3) {
+            if (idx[i] >= n || idx[i + 1] >= n || idx[i + 2] >= n) continue;
+            ib[m++] = idx[i]; ib[m++] = idx[i + 1]; ib[m++] = idx[i + 2];
+        }
+        glDrawElements(GL_TRIANGLES, (GLsizei)m, GL_UNSIGNED_SHORT, ib);
+    }
+done:
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    if (trans) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
+    if (at) glEnable(GL_ALPHA_TEST);
+    glPopMatrix();
+    glColor4f(1, 1, 1, 1);
+    glEnable(GL_TEXTURE_2D);
+    g_polygrids_drawn++;
+    static int logged;
+    if (logged < 4) {
+        logged++;
+        g_log("polygrid %p: %ux%u, %u indices, alpha %u, texture %dx%d, pos %.0f %.0f %.0f", (const void *)o, W, H, ni,
+              o[59], t ? t->w : 0, t ? t->h : 0, ((const float *)(o + 64))[0], ((const float *)(o + 64))[1], ((const float *)(o + 64))[2]);
+    }
+}
+
 static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     static const uint8_t *seen[8192];
@@ -2592,7 +2719,22 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
             if (o && node_list_end(o)) break;     /* the rest of the list is the server's copies */
-            if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10)) continue;
+            if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10 && o[118] != 7)) continue;
+            if (o[118] == 7) {
+                /* polygrids: solid ones with the solid models (Pass_PolyGrids_a), see-through ones
+                   with the see-through world models (translucent list); never in the close pass;
+                   in a mirror only without flag2 0x8 (as Pass_PolyGrids_a) */
+                uint32_t of = *(const uint32_t *)(o + 40);
+                if (!(of & 1) || g_close_pass || !ok_ptr(o, 0x190)) continue;
+                if (g_in_mirror && (*(const uint32_t *)(o + 44) & 0x8)) continue;
+                if (g_wm_phase && g_wm_phase != (o[59] == 255 ? 2 : 4)) continue;
+                unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
+                while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
+                if (seen[h] == o) continue;
+                seen[h] = o;
+                draw_polygrid(o);
+                continue;
+            }
             /* type 9 = container (water, lava...): a world model to draw, as the original
                (d3d.ren type table 0x10046058 gives it the world-model handler 0x100305e0) */
             int is_wm = o[118] == 2 || o[118] == 9;

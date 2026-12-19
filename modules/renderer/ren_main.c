@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 82 (camera-facing line-system ribbons: whip rope, trails)"
+#define REN_VERSION "Ringmaster renderer test 83 (polygrids: poison and other liquid surfaces)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
