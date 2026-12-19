@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 76 (19 Dec; untested). 75 confirmed: decals stay; some were black cards. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 77 (19 Dec; untested). Decals confirmed solved (76), all weapon marks too. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -79,10 +79,15 @@ Open:
 - Test 76: splats whose texture has no alpha mask are black-keyed ([Display] KeyFlatSprites; a
   Ringmaster fix, the original would show the card).
 
+- Test 77: F10 monitor camera measurement reworked (CAMERA updates/s and STILL %, UNEVEN turn and
+  move; any motion counts). client.exe findings: Prediction (off by default) smooths objects between
+  server updates (UpdateRate 10/s); MaxFPS waits with Sleep(1), the ~115 fps ceiling. See todo.md.
+
 ## Next session
-1. Paul's verdict on test 75 (blood and other marks staying on walls/floors; any doubled or
-   too-dark splats; the first-blood hitch gone) and the MOVE line during a cutscene pan.
-2. Then: the ~115 fps ceiling, object-list lighting, detaching body parts, chrome fallback.
+1. Paul reads CAMERA / UNEVEN during a cutscene pan with test 77; then decide: Prediction 1, or our
+   own smoothing, per todo.md "Camera smoothness".
+2. Precise frame cap in Ringmaster (MaxFPS 0 + our limiter) for the ~115 fps ceiling.
+3. Then: object-list lighting, detaching body parts, chrome fallback.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

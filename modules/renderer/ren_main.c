@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 76 (black-keyed splats whose texture has no alpha mask)"
+#define REN_VERSION "Ringmaster renderer test 77 (monitor: camera motion of any speed, turn and move together)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -964,7 +964,7 @@ static int __cdecl r_RenderScene(void *desc)
         double t0 = now_ms();
         {   /* main 3D view (a level, not an object list): note the camera turn for the monitor */
             const uint8_t *d8 = (const uint8_t *)desc;
-            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) { pm_view((const float *)(d8 + 0xd0)); pm_view_pos((const float *)(d8 + 0xc4)); }
+            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4));
         }
         w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
         double d3 = now_ms() - t0;

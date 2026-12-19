@@ -218,7 +218,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
     snapshot at the first splat when [Debug] Snapshot=1 (test-48 diagnostic). Removed in test 74
     (built, not packaged). If a smaller hitch remains: first-use texture work (black-keyed canvas
     copies, tex_keyed) is the next suspect.
-12. Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
+12. (test 77: monitor reworked) Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
     clock, Raw Input); cutscene cameras are moved by game code. Test 74 adds a MOVE line to the F10
     monitor (camera position updates per second while it travels, STILL %, UNEVEN %). Paul: watch it
     during a cutscene pan. If updates arrive at a fixed rate below the frame rate (e.g. 30/s), the
@@ -240,3 +240,22 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 4. Detaching body parts (todo 5/6): biggest remaining bug; client.exe attachment placement plus the
    original's node matrices (0x10034e90).
 5. Chrome fallback to Textures\metal2.dtx (Paul's list 7): small, optional.
+
+## Camera smoothness and the frame-rate ceiling (19 Dec, from client.exe)
+- Test 77 monitor: CAMERA line = camera updates per second (rotation OR position changed) and
+  STILL % (frames, while the camera moves, where it didn't change); UNEVEN line = frame-to-frame
+  variation of turn speed and of travel speed. Counts any motion over 1 deg/s or 2 units/s (test
+  74's MOVE needed 30 units/s and VIEW 20 deg/s, so slow pans read as still). Only the first main
+  3D view per frame counts; jumps over 30 deg / 500 units are cuts.
+- Engine object smoothing: client.exe 0x1cf2500 moves each object part of the way to its latest
+  server position (linear) and rotation (slerp) every frame, over the time left until the next
+  update, but only when the console variable `Prediction` is non-zero (0x1d4b68c, zero-initialised:
+  off unless a config sets it). Server updates arrive `UpdateRate` = 10 times a second (0x1d41adc,
+  default 10). So with Prediction off, anything the server moves (cutscene cameras included, if
+  they follow a server object) changes 10 times a second. Next: Paul reads CAMERA during a cutscene
+  pan; if ~10/s with STILL high, try `Prediction 1` (autoexec.cfg or console) before writing any
+  smoothing of our own.
+- ~115 fps ceiling: the engine's limiter (0x1cb3570, MaxFPS clamped 10..200) waits out the frame's
+  remaining time in a loop of Sleep(1) (0x1cc8660), which overshoots by up to ~1-2 ms: a 120 cap
+  (8.33 ms) lands near 9-9.5 ms, 105-115 fps. Fix: set MaxFPS 0 and cap in Ringmaster's present with
+  a precise wait (sleep, then spin the last ~1 ms on the performance counter).
