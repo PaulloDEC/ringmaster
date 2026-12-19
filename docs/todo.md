@@ -209,7 +209,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 7. Missing chrome on some levels: optional fallback to Textures\metal2.dtx (no decomp needed).
 8. Frame rate tops out ~115 fps: frame pacing (MaxFPS, engine clock, present); client.exe main loop.
 9. Cutscene timing above 60 fps: item 7 above; game-side.
-10. Object-list scenes (character select, intermission): the original runs every listed object
+10. (test 80) Object-list scenes (character select, intermission): the original runs every listed object
    through its handler and the full pass sequence, so the scene's own lights (intermission: white,
    red, green, blue type-4 lights) colour the models. Ringmaster draws models only, at a fixed light.
 
@@ -279,3 +279,17 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   37..40) in attackC, so the torso stayed behind while the legs (its children) went with it.
   Test 79 uses the node's own matrix. Side effect, as the original: STUMP's torso sits 10 units
   lower than in earlier tests (its keyframes all carry y -10).
+
+## Object-list lighting (19 Dec): test 80
+- Original draw mode 2: SetupSceneView clears the world (no light grid, also for the first-person
+  weapon list); every listed object goes through its type handler; lights (type 4, 0x10027410) go
+  to AddDynLight (0x10027460: all but flag 0x20, at most 40). Models then use the usual formulas:
+  banded A/D with D = directional add only; flag-0x8 models (all intermission pieces) per-vertex
+  lights from 0x10014a90: up to 4 lights in all (grid light counts as one when a world exists),
+  taken when dist^2 - R^2 < r^2 (R = object +0x68), attenuation 1 - d^2/(2r)^2, colour bytes/255.
+- Intermission snapshot: white (191) light at (0,0,108) r 512, red/green/blue r 38.8 around the
+  legs; with the new selection every piece gets the white light plus the coloured ones near it
+  (the old 3-light cap and r + 64 test would have dropped the white on body and calves).
+- Changed in play too: the flag-0x8 light test (all modes), and the first-person weapon no longer
+  takes the level's light grid (the original lights it from the scene's adds only). Paul to check
+  weapon brightness against vanilla.

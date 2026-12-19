@@ -1315,7 +1315,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         glDepthMask(GL_FALSE);
     }
     float lv = g_model_light;
-    float grid[3];
+    float grid[3] = { 0, 0, 0 };
     int have_grid = 0;
     if (g_model_grid_light && g_cur_world && lightgrid_sample(g_cur_world, mpos, grid)) {
         /* as the original (d3d.ren 0x10014a90): the light grid's colour where the model stands,
@@ -1387,18 +1387,21 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
        light grid's colour 128 units from the model towards the camera (radius 512), then up to 3
        dynamic lights (not flagged 0x20) whose radius reaches the model. */
     static uint8_t vcol[MDL_MAXVERTS][4];
-    if ((have_grid || (ofl & 0x200)) && !(ofl & 0x8)) {
+    /* No world (object-list scenes: character select, intermission, the first-person weapon):
+       the original (SetupSceneView 0x100198c0) clears its world for these, so models take the
+       same formulas with no light grid (D = directional add only; flag 0x8: dynamic lights only)
+       and the list's own lights (draw_object_list). */
+    if ((have_grid || (ofl & 0x200) || !g_cur_world) && !(ofl & 0x8)) {
         /* Most models, as the original (d3d.ren 0x1000fae0 / 0x1000f0a0; docs/findings.md):
            ambient A = (object colour + model add + dynamic lights at the model, unless flag
            0x200) x light scale, clamped 0..255; directional D = (light grid at the model + model
            directional add) x light scale, capped at 255 - A. Each vertex takes one of 16 steps,
            A + D x k/16, k = floor(8 x (n.L + 1)), L a fixed world direction from above. */
-        const float *opp = mpos;
         const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL;
         const float *madd = g_cur_desc ? (const float *)(g_cur_desc + 0x1c) : NULL;
         const float *dadd = g_cur_desc ? (const float *)(g_cur_desc + 0x28) : NULL;
         float A[3], D[3], dl[3] = { 0, 0, 0 };
-        if (!(ofl & 0x200) && g_ndl) dlights_at(opp, dl, 40);
+        if (!(ofl & 0x200) && g_ndl) dlights_at((const float *)(o + 64), dl, 40);   /* +0x40 only, as 0x100164b0 */
         for (int k = 0; k < 3; k++) {
             float sc = ls ? ls[k] : 1.0f;
             float a = ((float)o[56 + k] + (madd ? madd[k] : 0) + (ofl & 0x200 ? 0.0f : dl[k] * 255.0f)) * sc;
@@ -1442,7 +1445,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             vcol[v][0] = band[b][0]; vcol[v][1] = band[b][1]; vcol[v][2] = band[b][2];
             vcol[v][3] = (uint8_t)alpha;
         }
-    } else if (have_grid) {
+    } else if (have_grid || !g_cur_world) {
         /* Models with flag 0x8 (the player's own body parts, gibs, spawners): the original's
            other path (0x10014d90 / 0x10014a90), lights per vertex: */
         const float *opp = mpos;
@@ -1450,14 +1453,21 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
         float ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
         if (ll < 1e-3f) { l[0] = 0; l[1] = 1; l[2] = 0; } else { l[0] /= ll; l[1] /= ll; l[2] /= ll; }
         float lp[3] = { opp[0] + l[0] * 128.0f, opp[1] + l[1] * 128.0f, opp[2] + l[2] * 128.0f };
-        int dli[3], ndli = 0;
-        float dld[3][3];
-        for (int i = 0; i < g_ndl && ndli < 3; i++) {
+        int dli[4], ndli = 0;
+        float dld[4][3];
+        /* as 0x10014a90: four lights in all (the grid light counts as one when there is a
+           world), each taken when distance^2 - R^2 < radius^2, R = object +0x68, measured from
+           object +0x40 */
+        const float *op40 = (const float *)(o + 64);
+        float R = *(const float *)(o + 0x68);
+        if (!(R == R) || R < 0 || R > 1e5f) R = 0;
+        int maxdl = have_grid ? 3 : 4;
+        for (int i = 0; i < g_ndl && ndli < maxdl; i++) {
             const DLight *L = &g_dl[i];
             if (L->fl & 0x20) continue;
-            float d[3] = { L->p[0] - opp[0], L->p[1] - opp[1], L->p[2] - opp[2] };
+            float d[3] = { L->p[0] - op40[0], L->p[1] - op40[1], L->p[2] - op40[2] };
             float dd = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            if (dd >= L->r + 64.0f) continue;
+            if (dd * dd - R * R >= L->r * L->r) continue;
             if (dd < 1e-3f) { d[0] = 0; d[1] = 1; d[2] = 0; dd = 1; }
             dld[ndli][0] = d[0] / dd; dld[ndli][1] = d[1] / dd; dld[ndli][2] = d[2] / dd;
             dli[ndli++] = i;
@@ -2748,6 +2758,25 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glAlphaFunc(GL_GREATER, 0.5f);
     g_model_light = 0.9f;
     unsigned drawn = 0, tris = 0;
+    /* Lighting as the original's draw mode 2 (RenderSceneBody 0x1001c270): no world (no light
+       grid), the scene's light scale and adds, and every light object in the list as a dynamic
+       light (type handler 0x10027410 -> AddDynLight 0x10027460: all but flag 0x20, at most 40;
+       range checked per model). The intermission's white, red, green and blue lights colour the
+       player this way. */
+    const uint8_t *save_world = g_cur_world, *save_desc = g_cur_desc;
+    g_cur_world = NULL; g_cur_desc = desc;
+    g_ndl = 0;
+    if (g_dlights_on)
+        for (uint32_t i = 0; i < n && g_ndl < 40; i++) {
+            const uint8_t *o = objs[i];
+            if (!o || !ok_ptr(o, 0x144) || o[118] != 4) continue;
+            uint32_t of = *(const uint32_t *)(o + 40);
+            float r = *(const float *)(o + 0x140);
+            if ((of & 0x20) || !(r > 0.0f) || r > 100000.0f) continue;
+            DLight *L = &g_dl[g_ndl++];
+            memcpy(L->p, o + 64, 12); L->r = r; L->fl = of;
+            for (int k = 0; k < 3; k++) L->c[k] = (2.0f * o[56 + k] - 255.0f) / 255.0f;
+        }
     /* with a level loaded, this list is the first-person weapon: no mirror keeps it right-handed */
     const uint8_t *ctx = *(const uint8_t *const *)(desc + 0x34);
     int view = ctx && ok_ptr(ctx, 4) && *(const uint8_t *const *)ctx;
@@ -2762,11 +2791,12 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
             if ((o[59] != 255) != pass) continue;
             if (draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
         }
+    g_cur_world = save_world; g_cur_desc = save_desc;
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
     static int logged;
-    if (logged < 3) { logged++; g_log("object list: %u objects, %u models drawn (%u triangles)", n, drawn, tris); }
+    if (logged < 3) { logged++; g_log("object list: %u objects, %u models drawn (%u triangles), %d lights", n, drawn, tris, g_ndl); }
     return 1;
 }
 
