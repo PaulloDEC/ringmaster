@@ -288,6 +288,30 @@ additive), drawn by Ringmaster with the original's geometry, blending and no alp
 that camera they are 47 to 543 px wide at the near end and 1 to 10 px at the far end at 2160 lines,
 the same proportions as the original at any resolution.
 
+## Decals (polygon sprites), 19 Dec
+
+- A flat sprite (flag 0x8) whose object +0x154 names a polygon (low 16 bits: node index in its BSP,
+  node +4 = the polygon; high 16: world-model index into world +0xa4, or 0xffff = the main BSP at
+  world +8) is clipped to that polygon before drawing (`ClipSpriteToPoly` 0x100301d0: one plane per
+  edge, normal = N x (vertex - previous vertex), kept where n . p - d > 0; nothing at all if the
+  camera is behind the polygon, camera . N - d <= 0.01).
+- With object flag 0x4 as well (splats: flags 0xd), the clipped polygon is copied into a pool record
+  (`DecalPool_Alloc` 0x10015ff0; 0x110 bytes: up to 8 vertices of x, y, z, colour, u, v; +0x100
+  count, +0x104 polygon id, +0x108 texture, +0x10c next) and appended to the polygon's list
+  (`Decal_LinkToPolygon` 0x10016130; the list head lives behind polygon +0x00, allocated through
+  RenderStruct +0x34). Pool size = `cv_SurfSprites` (default 1024, at most 1024); when full the
+  oldest record is unlinked and reused. Changing SurfSprites empties it (`SurfSprites_CheckReset`).
+- Each frame `QueuePolygonDecals` (0x1000d460) collects the records of visible polygons and
+  `Pass_PolygonDecals` (row 7) draws each as a fan with its stored colour, in the translucent state.
+- The engine deletes splat sprites after one frame; the records are what keep them on the walls.
+
+Ringmaster test 75 does the same with its own pool ([Display] Decals, default 1024), drawn every
+frame before the see-through models with depth test, no depth writes and a small polygon offset.
+Checks on the 19 Dec snapshots: Ringmaster's world pointer is the original's (renderer context +0
+here, +8 in d3d.ren's own context layout); world +0xa4 / +0xa8 hold the world-model BSPs (6 in
+R1M1's fortune teller room); node +4 polygons are sane; the edge-plane rule keeps every sampled
+polygon's own centre (199 of 199).
+
 ## Other open items this settles or touches
 
 - **Blood decals** (todo): the original draws flat sprites on world polygons from per-polygon lists

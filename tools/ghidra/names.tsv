@@ -162,3 +162,6 @@
 0x10008b40	ModelTris_Unclipped	f
 0x10014fb0	ModelLight_NodeDirections	f
 0x10013e60	ModelLight_Vertices	f
+0x10015ff0	DecalPool_Alloc	f
+0x10016130	Decal_LinkToPolygon	f
+0x101218c0	g_DecalPool	l

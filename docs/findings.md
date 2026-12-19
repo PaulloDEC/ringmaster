@@ -489,3 +489,7 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
 - Draw order: see-through models before see-through world models (original rows 8 and 13); in one
   mixed pass the intro's crystal ball covered the see-through pillars (world model at (88, 448, -93),
   first surface 0x1089). Test 73.
+- Decals (19 Dec): the one-frame splats are expected. The original clips each flat sprite to the
+  polygon at +0x154 and, with flag 0x4, keeps the clipped copy in its own pool of 1024
+  (cv_SurfSprites), drawn every frame from the polygons. Test 75 implements this.
+  render-state-map.md, "Decals".

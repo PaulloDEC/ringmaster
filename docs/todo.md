@@ -228,7 +228,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
     life, to revisit later.
 
 ## Next best tasks (assessed 19 Dec)
-1. Blood decals that vanish after one frame (todo "Decals"): the original draws flat sprites from
+1. (test 75: decal pool as the original) Blood decals that vanish after one frame (todo "Decals"): the original draws flat sprites from
    per-polygon lists (polygon +0x00, chain +0x10c; QueuePolygonDecals 0x1000d460, Pass_PolygonDecals
    0x1002ba70). The engine probably moves each splat into its polygon's list and frees the object,
    which would explain the one-frame lifetime Ringmaster sees. Check polygon +0x00 in a snapshot

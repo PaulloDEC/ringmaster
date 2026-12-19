@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 74 built and committed, NOT packaged (Paul away). 73 confirmed good. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 75 (19 Dec; untested; includes 74). 73 confirmed good. Confirmed: 69 (water), 70 (skybox, intermission backdrop), 71 (character select heads). Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -74,10 +74,13 @@ Open:
 - Test 74: removed the automatic snapshot at the first splat (the first-blood hitch with
   Snapshot=1); F10 monitor MOVE line for cutscene camera smoothness.
 
+- Test 75: decals as the original (splats clipped to their polygon, kept in a pool of 1024,
+  drawn every frame before see-through models); [Display] Decals.
+
 ## Next session
-1. Ask Paul before packaging test 74; then he reads the MOVE line during a cutscene pan.
-2. "Next best tasks" in docs/todo.md: blood decals from polygon lists, the ~115 fps ceiling
-   (MaxFPS whole-ms waits?), object-list lighting, detaching body parts, chrome fallback.
+1. Paul's verdict on test 75 (blood and other marks staying on walls/floors; any doubled or
+   too-dark splats; the first-blood hitch gone) and the MOVE line during a cutscene pan.
+2. Then: the ~115 fps ceiling, object-list lighting, detaching body parts, chrome fallback.
 
 ## Files the new session needs (the workspace does not carry over)
 The previous workspace held disassemblies and game files that a new session won't have. Paul

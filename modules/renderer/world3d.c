@@ -1968,6 +1968,147 @@ static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 so
 static int g_sky_window;       /* drawing the sky inside a portal surface */
 static const uint8_t *g_cur_desc; static float g_cur_aspect;
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect);
+/* ------------------------------------------------------------ decals (polygon sprites)
+   The original (d3d.ren, 19 Dec reading): a flat sprite whose object +0x154 names a level polygon
+   (low 16 bits = node index in its BSP, high 16 = world model index or 0xffff for the main level;
+   the game sets it for splats through client interface slot 0x36c) is clipped to that polygon
+   before drawing (ClipSpriteToPoly 0x100301d0: edge planes from each polygon edge x the polygon's
+   normal; nothing if the camera is behind the polygon, camera . N - d <= 0.01). If the object also
+   has flag 0x4, the clipped polygon is copied into a pool record and hung on the polygon
+   (DrawSprite_Oriented 0x1002f350 -> 0x10015ff0 / 0x10016130). The pool has cv_SurfSprites records
+   (default 1024, at most 1024; the oldest is recycled when full). Every frame the records on visible
+   polygons are drawn in the translucent section before the see-through models (Pass_PolygonDecals
+   0x1002ba70, row 7 of render-state-map.md): one fan each, lit colour and alpha as stored at
+   creation, with the sprite's texture. The engine deletes splat objects after one frame; the
+   records are what keeps them on the walls. Ringmaster keeps its own pool (it does not write into
+   the engine's polygons) and draws every record each frame against the depth buffer. */
+#define DECAL_MAXV 16
+typedef struct { float x, y, z, u, v; } DecalV;
+typedef struct {
+    void *shared;                   /* SharedTexture of the sprite frame */
+    uint8_t rgba[4];
+    int nv;
+    DecalV v[DECAL_MAXV];
+} Decal;
+static Decal g_decals[1024];
+static int g_ndecal, g_decal_next;              /* records in use; next slot (oldest when full) */
+int g_decal_max = 1024;                         /* [Display] Decals (the original's SurfSprites) */
+static const uint8_t *g_decal_world;            /* level the records belong to */
+
+static void decals_reset(void) { g_ndecal = 0; g_decal_next = 0; }
+
+/* the polygon a sprite's +0x154 names, as 0x100301d0 / 0x1002f350 find it */
+static const uint8_t *decal_polygon(uint32_t id)
+{
+    const uint8_t *w = g_cur_world;
+    if (!w || !ok_ptr(w, 0xac)) return NULL;
+    const uint8_t *bsp;
+    uint32_t hi = id >> 16, lo = id & 0xffff;
+    if (hi == 0xffff) bsp = *(const uint8_t *const *)(w + 8);
+    else {
+        uint32_t n = *(const uint32_t *)(w + 0xa8);
+        const uint8_t *const *list = *(const uint8_t *const *const *)(w + 0xa4);
+        if (hi >= n || !list || !ok_ptr(list, (hi + 1) * 4)) return NULL;
+        const uint8_t *const *pp = (const uint8_t *const *)list[hi];
+        if (!pp || !ok_ptr(pp, 4)) return NULL;
+        bsp = *pp;
+    }
+    if (!bsp || !ok_ptr(bsp, 0x18)) return NULL;
+    const uint8_t *nodes = *(const uint8_t *const *)(bsp + 0x10);
+    if (lo >= *(const uint32_t *)(bsp + 0x14) || !nodes || !ok_ptr(nodes + (size_t)lo * 0x34, 8)) return NULL;
+    const uint8_t *poly = *(const uint8_t *const *)(nodes + (size_t)lo * 0x34 + 4);
+    return poly && ok_ptr(poly, 0x4c) ? poly : NULL;
+}
+
+/* Clip `in` (n vertices) to the polygon; returns the vertex count (0 = nothing left or facing away). */
+static int decal_clip(const uint8_t *poly, const DecalV *in, int n, DecalV *out)
+{
+    const uint8_t *surf = *(const uint8_t *const *)(poly + 0x14);
+    if (!surf || !ok_ptr(surf, 0x4c)) return 0;
+    const float *pl = *(const float *const *)(surf + 0x48);
+    if (!pl || !ok_ptr(pl, 16)) return 0;
+    if (g_cam_pos[0] * pl[0] + g_cam_pos[1] * pl[1] + g_cam_pos[2] * pl[2] - pl[3] <= 0.01f) return 0;
+    unsigned pv = *(const uint16_t *)(poly + 0x44);
+    if (pv < 3 || pv > 64 || !ok_ptr(poly + 0x48, pv * 24)) return 0;
+    DecalV a[DECAL_MAXV * 2], b[DECAL_MAXV * 2];
+    int na = n < DECAL_MAXV ? n : DECAL_MAXV;
+    memcpy(a, in, sizeof(DecalV) * na);
+    for (unsigned e = 0; e < pv && na; e++) {
+        const float *p0 = *(const float *const *)(poly + 0x48 + ((e + pv - 1) % pv) * 24);
+        const float *p1 = *(const float *const *)(poly + 0x48 + e * 24);
+        if (!p0 || !p1 || !ok_ptr(p0, 12) || !ok_ptr(p1, 12)) return 0;
+        /* edge plane: (p1 - p0) x N, as 0x100301d0; keep the side where n . p - d > 0 */
+        float ed[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
+        float en[3] = { ed[2] * pl[1] - ed[1] * pl[2], ed[0] * pl[2] - ed[2] * pl[0], ed[1] * pl[0] - ed[0] * pl[1] };
+        float l = sqrtf(en[0] * en[0] + en[1] * en[1] + en[2] * en[2]);
+        if (l < 1e-6f) continue;
+        en[0] /= l; en[1] /= l; en[2] /= l;
+        float ed_ = en[0] * p1[0] + en[1] * p1[1] + en[2] * p1[2];
+        int nb = 0;
+        for (int i = 0; i < na; i++) {
+            const DecalV *A = &a[(i + na - 1) % na], *B = &a[i];
+            float da = en[0] * A->x + en[1] * A->y + en[2] * A->z - ed_;
+            float db = en[0] * B->x + en[1] * B->y + en[2] * B->z - ed_;
+            if ((da > 0) != (db > 0) && nb < DECAL_MAXV * 2) {
+                float t = da / (da - db);
+                DecalV *C = &b[nb++];
+                C->x = A->x + (B->x - A->x) * t; C->y = A->y + (B->y - A->y) * t; C->z = A->z + (B->z - A->z) * t;
+                C->u = A->u + (B->u - A->u) * t; C->v = A->v + (B->v - A->v) * t;
+            }
+            if (db > 0 && nb < DECAL_MAXV * 2) b[nb++] = *B;
+        }
+        if (nb > DECAL_MAXV) nb = DECAL_MAXV;
+        memcpy(a, b, sizeof(DecalV) * nb);
+        na = nb;
+    }
+    if (na < 3) return 0;
+    memcpy(out, a, sizeof(DecalV) * na);
+    return na;
+}
+
+static void decal_keep(void *shared, const uint8_t *rgba, const DecalV *v, int nv)
+{
+    int cap = g_decal_max < 0 ? 0 : g_decal_max > 1024 ? 1024 : g_decal_max;
+    if (!cap || nv < 3) return;
+    if (g_decal_next >= cap) g_decal_next = 0;
+    Decal *d = &g_decals[g_decal_next++];
+    if (g_ndecal < cap) g_ndecal++;
+    d->shared = shared; memcpy(d->rgba, rgba, 4); d->nv = nv;
+    memcpy(d->v, v, sizeof(DecalV) * nv);
+    static int logged;
+    if (logged < 8) { logged++; g_log("decal kept: %d vertices, %d in the pool", nv, g_ndecal); }
+}
+
+/* Pass_PolygonDecals: blended, no depth writes, pulled slightly towards the camera */
+static unsigned draw_decals(void)
+{
+    if (!g_ndecal) return 0;
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
+    glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -4.0f);
+    unsigned n = 0;
+    for (int i = 0; i < g_ndecal; i++) {
+        Decal *d = &g_decals[i];
+        if (!d->shared || !ok_ptr(d->shared, 0x14)) continue;
+        Tex *t = *(Tex **)((uint8_t *)d->shared + 0x10);
+        if (!t) { w3d_bind_texture(d->shared, 0); t = *(Tex **)((uint8_t *)d->shared + 0x10); }
+        if (!t || !t->id) continue;
+        glBindTexture(GL_TEXTURE_2D, t->id);
+        glColor4ub(d->rgba[0], d->rgba[1], d->rgba[2], d->rgba[3]);
+        glBegin(GL_TRIANGLE_FAN);
+        for (int k = 0; k < d->nv; k++) { glTexCoord2f(d->v[k].u, d->v[k].v); glVertex3f(d->v[k].x, d->v[k].y, d->v[k].z); }
+        glEnd();
+        n++;
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthMask(GL_TRUE);
+    return n;
+}
+
 static unsigned g_spr_first;   /* draw_sprites draws g_sprites[g_spr_first..] */
 static unsigned draw_sprites(void)
 {
@@ -2074,11 +2215,32 @@ static unsigned draw_sprites(void)
             }
             glColor4ub((uint8_t)cr8, (uint8_t)cg8, (uint8_t)cb8, (uint8_t)alpha);
         }
-        glBegin(GL_QUADS);
-        glTexCoord2f(0, 1); glVertex3f(p[0] - r[0] * hw - u[0] * hh, p[1] - r[1] * hw - u[1] * hh, p[2] - r[2] * hw - u[2] * hh);
-        glTexCoord2f(1, 1); glVertex3f(p[0] + r[0] * hw - u[0] * hh, p[1] + r[1] * hw - u[1] * hh, p[2] + r[2] * hw - u[2] * hh);
-        glTexCoord2f(1, 0); glVertex3f(p[0] + r[0] * hw + u[0] * hh, p[1] + r[1] * hw + u[1] * hh, p[2] + r[2] * hw + u[2] * hh);
-        glTexCoord2f(0, 0); glVertex3f(p[0] - r[0] * hw + u[0] * hh, p[1] - r[1] * hw + u[1] * hh, p[2] - r[2] * hw + u[2] * hh);
+        DecalV q4[4] = {
+            { p[0] - r[0] * hw - u[0] * hh, p[1] - r[1] * hw - u[1] * hh, p[2] - r[2] * hw - u[2] * hh, 0, 1 },
+            { p[0] + r[0] * hw - u[0] * hh, p[1] + r[1] * hw - u[1] * hh, p[2] + r[2] * hw - u[2] * hh, 1, 1 },
+            { p[0] + r[0] * hw + u[0] * hh, p[1] + r[1] * hw + u[1] * hh, p[2] + r[2] * hw + u[2] * hh, 1, 0 },
+            { p[0] - r[0] * hw + u[0] * hh, p[1] - r[1] * hw + u[1] * hh, p[2] - r[2] * hw + u[2] * hh, 0, 0 } };
+        const DecalV *dv = q4; int ndv = 4;
+        DecalV clipped[DECAL_MAXV];
+        uint32_t pid = *(const uint32_t *)(o + 0x154);
+        if ((ofl & 0x8) && pid != 0xffffffffu && !g_in_mirror && g_decal_max > 0) {
+            /* a flat sprite on a polygon: clipped to it (0x1002f350 -> 0x100301d0); with flag 0x4
+               the clipped shape is kept as a decal */
+            const uint8_t *poly = decal_polygon(pid);
+            if (poly) {
+                ndv = decal_clip(poly, q4, 4, clipped);
+                if (!ndv) { glDisable(GL_POLYGON_OFFSET_FILL); continue; }
+                dv = clipped;
+                if (ofl & 0x4) {
+                    GLfloat cc[4]; glGetFloatv(GL_CURRENT_COLOR, cc);
+                    uint8_t rgba[4] = { (uint8_t)(cc[0] * 255 + 0.5f), (uint8_t)(cc[1] * 255 + 0.5f),
+                                        (uint8_t)(cc[2] * 255 + 0.5f), (uint8_t)(cc[3] * 255 + 0.5f) };
+                    decal_keep(shared, rgba, dv, ndv);
+                }
+            }
+        }
+        glBegin(GL_TRIANGLE_FAN);
+        for (int k = 0; k < ndv; k++) { glTexCoord2f(dv[k].u, dv[k].v); glVertex3f(dv[k].x, dv[k].y, dv[k].z); }
         glEnd();
         glDisable(GL_POLYGON_OFFSET_FILL);
         n++;
@@ -2881,6 +3043,11 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     g_wm_phase = 2;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     draw_mirrors(world, bsp);
+    if (world != g_decal_world) { decals_reset(); g_decal_world = world; }
+    {   /* Pass_PolygonDecals: after the solid scene, before the see-through models */
+        unsigned nd = draw_decals();
+        static int dl; if (nd && dl < 2) { dl++; g_log("decals: %u drawn", nd); }
+    }
     g_wm_phase = 3;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 4;

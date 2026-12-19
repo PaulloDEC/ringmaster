@@ -34,7 +34,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 74 (no automatic snapshot at the first splat; monitor MOVE line)"
+#define REN_VERSION "Ringmaster renderer test 75 (decals: splats clipped to their polygon and kept, as the original)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -815,6 +815,7 @@ static int __cdecl r_Init(RenderInit *in)
         { extern int g_line_scale; g_line_scale = (int)GetPrivateProfileIntA("Display", "LineScale", 1, ini); }
         { extern int g_model_cull; g_model_cull = (int)GetPrivateProfileIntA("Display", "ModelCulling", 1, ini); }
         { extern int g_portrait_zoom; g_portrait_zoom = (int)GetPrivateProfileIntA("Display", "PortraitZoomOut", 110, ini); }
+        { extern int g_decal_max; g_decal_max = (int)GetPrivateProfileIntA("Display", "Decals", 1024, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
         { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }
