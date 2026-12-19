@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/decompile-plan.md`. Details live in
   guessing. Today's water work took five test builds because fixes came before understanding.
 
 ## Current versions (all committed)
-- Renderer `d3d.ren`: test 81 (19 Dec; confirmed: precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
+- Renderer `d3d.ren`: test 82 (19 Dec; confirmed: camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 7.
 
 ## Status
 Done and confirmed by Paul:
@@ -86,8 +86,7 @@ Open:
 ## Next session
 1. Launcher: cover the new settings (FrameCap + MaxFPS 0 in default.cfg, LineScale, ModelCulling,
    PortraitZoomOut, Decals, KeyFlatSprites) and apply binpatches (client_frame_time.md).
-2. Remaining items in todo.md: weapon FOV option, other liquids check, chrome fallback, streak
-   widening option, animated/panning textures, model shadows, darkening dynamic lights, HUD,
+2. Remaining items in todo.md: weapon FOV option, other liquids check, chrome fallback, animated/panning textures, model shadows, darkening dynamic lights, HUD,
    gamma, launcher graphics options.
 
 ## Files the new session needs (the workspace does not carry over)

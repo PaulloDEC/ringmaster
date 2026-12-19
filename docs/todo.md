@@ -224,8 +224,8 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
     during a cutscene pan. If updates arrive at a fixed rate below the frame rate (e.g. 30/s), the
     fix is interpolation between updates (todo: "animation smoothing between server updates");
     if every frame moves but unevenly, it's the game's timing (todo 7).
-13. Projectile streaks: not a bug (ribbons drawn as the original); a widening option is quality of
-    life, to revisit later.
+13. DONE (test 82, confirmed 19 Dec): Projectile streaks were thin because camera-facing ribbons (segment
+    flag 0x2) were drawn flat; fixed as the original.
 
 ## Next best tasks (assessed 19 Dec)
 1. (test 75: decal pool as the original) Blood decals that vanish after one frame (todo "Decals"): the original draws flat sprites from
@@ -322,7 +322,7 @@ fast above 60 fps, fortune teller animation pops, character select / intermissio
 cutscene camera motion, mirrors and portals. Also confirmed earlier today: player torso (test 78),
 fire dogs' legs (test 79), frame cap (test 81).
 
-## Camera-facing ribbons (19 Dec, snapshots: whip, whip trail, shotgun trails): test 82
+## Camera-facing ribbons (19 Dec, snapshots: whip, whip trail, shotgun trails): test 82, DONE (confirmed by Paul 19 Dec: trails much more visible, whip fixed; no widening option needed)
 - Line-system segment flags (DrawLineSystemObject 0x100279b0): 0x1 draw as a strip (else a line),
   0x2 camera-facing (each end edge -> midpoint +- half width along normalize(cross(far mid - near
   mid, camera - near mid))), 0x4 triangle, 0x8 object space, 0x10 joined (near edge = previous
