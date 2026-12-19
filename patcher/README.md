@@ -8,6 +8,19 @@ python patch_bundler.py build <patched game folder> before.json patch.zip
 python patch_bundler.py apply patch.zip <game folder> [--dry-run]
 ```
 
+## Player release (for now)
+
+`tools/make_release.py` builds the zip players extract over a US 1.0 (or 1.13) install: the
+official 1.13 files (each checked against `manifests/us_1.0_to_1.13.json`; the GameSpy Arcade
+installer left out), CLIENT.EXE with the frame-time fix, Ringmaster's files from a
+`tools/make_package.sh` zip, the original 1.13 renderer as `d3d_original.ren` with
+`start_original_renderer.bat`, and `Ringmaster README.txt` (back up, install, report, uninstall;
+the file lists come from the manifest) plus `Ringmaster files.txt` (SHA-256 of every file).
+
+```
+python tools/make_release.py --game <folder with the 1.13 files> --ringmaster ringmaster_testNN.zip --out "Ringmaster 0.1.zip" --version "0.1 (fan test 1)"
+```
+
 ## Manifests
 
 | File | Contents |
