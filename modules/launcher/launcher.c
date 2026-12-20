@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 10)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 11)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -691,6 +691,22 @@ static int confirm_close(void)
     return 1;
 }
 
+/* Title-bar and taskbar icons at the window's own DPI, picked from the sizes in
+   icon/ringmaster.ico (the class icon alone would be scaled down from one size). */
+static void set_window_icons(HWND h)
+{
+    static HICON big, small;
+    int bs = S(32), ss = S(16);
+    HICON nb = (HICON)LoadImageA(g_inst, MAKEINTRESOURCEA(1), IMAGE_ICON, bs, bs, LR_DEFAULTCOLOR);
+    HICON ns = (HICON)LoadImageA(g_inst, MAKEINTRESOURCEA(1), IMAGE_ICON, ss, ss, LR_DEFAULTCOLOR);
+    if (nb) SendMessageA(h, WM_SETICON, ICON_BIG, (LPARAM)nb);
+    if (ns) SendMessageA(h, WM_SETICON, ICON_SMALL, (LPARAM)ns);
+    if (nb && big) DestroyIcon(big);
+    if (ns && small) DestroyIcon(small);
+    if (nb) big = nb;
+    if (ns) small = ns;
+}
+
 static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -700,6 +716,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         make_fonts();
         create_controls();
         apply_fonts();
+        set_window_icons(h);
         show_values();
         update_status();
         return 0;
@@ -718,6 +735,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case 0x02E0: {   /* WM_DPICHANGED */
         g_dpi = HIWORD(wp);
         make_fonts(); apply_fonts();
+        set_window_icons(h);
         SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
         RECT *r = (RECT *)lp;
         SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);

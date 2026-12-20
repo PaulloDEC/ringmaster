@@ -12,7 +12,7 @@ OUT     := build
 
 all: $(OUT)/Ringmaster.exe
 
-$(OUT)/res.o: ringmaster.rc ringmaster.manifest | $(OUT)
+$(OUT)/res.o: ringmaster.rc ringmaster.manifest icon/ringmaster.ico | $(OUT)
 	$(WINDRES) ringmaster.rc -O coff -o $@
 
 $(OUT)/Ringmaster.exe: launcher.c settings.c settings.h $(OUT)/res.o | $(OUT)
