@@ -50,6 +50,9 @@ Setting g_settings[] = {
       "Display", "PortraitZoomOut", ST_NUMBER, "110", NULL, 100, 200, 0),
     R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
       "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
+    R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
+      "(the engine's MaxFPS waits in whole milliseconds and lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
+      "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
     R(TAB_DISPLAY, "Switching away", "Overscan by one pixel", "On: the fullscreen window is one pixel taller than the "
       "screen, so the graphics driver never treats it as exclusive fullscreen; without it the first alt-tab "
       "can leave the game's picture on screen. Off: exactly the screen.",
@@ -59,9 +62,6 @@ Setting g_settings[] = {
     R(TAB_DISPLAY, "Switching away", "Tell the game when switched away", "Windows' OpenGL layer can hold back the "
       "message that tells the game you switched away; Ringmaster then tells it itself.",
       "Display", "FocusFallback", ST_CHECK, "1", ONOFF, 0, 0, 0),
-    R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
-      "(the engine's MaxFPS waits in whole milliseconds and lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
-      "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
 
     /* ---- Graphics */
     LATER(TAB_GRAPHICS, "Picture", "Brightness", "The game's Gamma setting (Ringmaster doesn't apply it yet)."),

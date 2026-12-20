@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 8)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 9)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -20,9 +20,18 @@ static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct
 static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_check_note;
 static HFONT g_font, g_font_bold;
 static UINT g_dpi = 96;
-static int g_page_scroll[TAB_COUNT], g_page_height[TAB_COUNT];
+static int g_page_scroll[TAB_COUNT], g_page_height[TAB_COUNT], g_wheel_rest[TAB_COUNT];
 
-typedef struct { HWND label, ctl, group; } SCtl;
+/* Section headings are drawn by the page itself (WM_PAINT), not group-box controls: a group box
+   is a sibling window lying over the controls it frames, and with visual styles it doesn't paint
+   its inside, so the page could not clip its children (WS_CLIPCHILDREN) and every repaint
+   painted the page under all its controls first - the flicker. y is in content coordinates. */
+typedef struct { const char *text; int y; } Heading;
+#define MAX_HEADINGS 32
+static Heading g_head[TAB_COUNT][MAX_HEADINGS];
+static int g_nhead[TAB_COUNT];
+
+typedef struct { HWND label, ctl; int y, h; } SCtl;   /* y, h: the row in content coordinates */
 static SCtl *g_ctl;
 
 static CheckRow g_rows[256];
@@ -193,51 +202,110 @@ static void refresh_checks(void)
 }
 
 /* ------------------------------------------------------------ layout */
+/* Positions are worked out here only when the page's size or the DPI changes. Scrolling never
+   comes here: it moves the pixels and the controls together with ScrollWindowEx (page_scroll). */
 static void layout_page(int tab)
 {
     HWND page = g_pages[tab];
     RECT rc; GetClientRect(page, &rc);
-    int W = rc.right, m = S(10), rowh = S(27), labw = S(210), ctlw = S(300), gtitle = S(20);
+    int W = rc.right, m = S(10), rowh = S(27), labw = S(210), ctlw = S(300), headh = S(24);
     if (tab == TAB_CHECK) {
         int bh = S(26), y = rc.bottom - m - bh;
-        MoveWindow(g_check_note, m, m, W - 2 * m, S(36), TRUE);
-        MoveWindow(g_list, m, m + S(40), W - 2 * m, y - m - (m + S(40)), TRUE);
+        HDWP dw = BeginDeferWindowPos(8);
+        dw = DeferWindowPos(dw, g_check_note, NULL, m, m, W - 2 * m, S(36), SWP_NOZORDER | SWP_NOACTIVATE);
+        dw = DeferWindowPos(dw, g_list, NULL, m, m + S(40), W - 2 * m, y - m - (m + S(40)), SWP_NOZORDER | SWP_NOACTIVATE);
         int x = m;
         HWND bs[] = { g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups };
         int bw[] = { S(150), S(130), S(230), S(130), S(150) };
-        for (int k = 0; k < 5; k++) { MoveWindow(bs[k], x, y, bw[k], bh, TRUE); x += bw[k] + S(6); }
+        for (int k = 0; k < 5; k++) { dw = DeferWindowPos(dw, bs[k], NULL, x, y, bw[k], bh, SWP_NOZORDER | SWP_NOACTIVATE); x += bw[k] + S(6); }
+        EndDeferWindowPos(dw);
         int cw[] = { S(70), S(230), S(120), S(110), S(130), S(400) };
         for (int k = 0; k < 6; k++) ListView_SetColumnWidth(g_list, k, cw[k]);
         return;
     }
-    int y = m - g_page_scroll[tab];
-    const char *group = NULL; HWND gbox = NULL; int gy = 0;
-    HDWP dw = BeginDeferWindowPos(64);
+    /* content coordinates first */
+    int y = m, nh = 0;
+    const char *group = NULL;
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
         if (s->tab != tab) continue;
         if (!group || strcmp(group, s->group) != 0) {
-            if (gbox) { y += S(8); dw = DeferWindowPos(dw, gbox, NULL, m, gy, W - 2 * m, y - gy, SWP_NOZORDER); y += S(8); }
-            group = s->group; gbox = g_ctl[i].group; gy = y; y += gtitle + S(4);
+            if (group) y += S(10);
+            group = s->group;
+            if (nh < MAX_HEADINGS) { g_head[tab][nh].text = s->group; g_head[tab][nh].y = y; nh++; }
+            y += headh;
         }
-        int x = m + S(14);
-        if (s->type == ST_NOTE) {
-            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, y + S(4), W - 2 * m - S(28), rowh, SWP_NOZORDER);
-        } else {
-            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, y + S(4), labw, rowh - S(4), SWP_NOZORDER);
-            int ch = s->type == ST_COMBO || s->type == ST_RES ? S(300) : S(23);
-            int cw = s->type == ST_CHECK ? S(24) : s->type == ST_NUMBER ? S(90) : ctlw;
-            dw = DeferWindowPos(dw, g_ctl[i].ctl, NULL, x + labw + S(8), y + S(1), cw, ch, SWP_NOZORDER);
-        }
+        g_ctl[i].y = y; g_ctl[i].h = rowh;
         y += rowh;
     }
-    if (gbox) { y += S(8); dw = DeferWindowPos(dw, gbox, NULL, m, gy, W - 2 * m, y - gy, SWP_NOZORDER); }
+    g_nhead[tab] = nh;
+    g_page_height[tab] = y + m;
+    int max = g_page_height[tab] - rc.bottom;
+    if (max < 0) max = 0;
+    if (g_page_scroll[tab] > max) g_page_scroll[tab] = max;
+    int off = g_page_scroll[tab];
+    /* then place the controls, all in one go, without redrawing them one by one (SWP_NOREDRAW;
+       not WM_SETREDRAW, which works by clearing and setting WS_VISIBLE and so would show every
+       hidden page) */
+    HDWP dw = BeginDeferWindowPos(2 * g_nsettings + 1);
+    for (int i = 0; i < g_nsettings; i++) {
+        Setting *s = &g_settings[i];
+        if (s->tab != tab) continue;
+        int x = m + S(14), ry = g_ctl[i].y - off;
+        if (s->type == ST_NOTE) {
+            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, ry + S(4), W - 2 * m - S(28), rowh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        } else {
+            dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, ry + S(4), labw, rowh - S(4), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            int ch = s->type == ST_COMBO || s->type == ST_RES ? S(300) : S(23);
+            int cw = s->type == ST_CHECK ? S(24) : s->type == ST_NUMBER ? S(90) : ctlw;
+            dw = DeferWindowPos(dw, g_ctl[i].ctl, NULL, x + labw + S(8), ry + S(1), cw, ch, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        }
+    }
     EndDeferWindowPos(dw);
-    g_page_height[tab] = y + g_page_scroll[tab] + m;
-    SCROLLINFO si = { sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, g_page_height[tab], (UINT)rc.bottom, g_page_scroll[tab], 0 };
+    SCROLLINFO si = { sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, g_page_height[tab] - 1, (UINT)rc.bottom, off, 0 };
     SetScrollInfo(page, SB_VERT, &si, TRUE);
-    /* repaint the page and every control on it: moved controls otherwise leave old text behind */
-    RedrawWindow(page, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    /* one repaint of the page and its controls, after everything has moved */
+    RedrawWindow(page, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+}
+
+/* Scroll a page: the pixels already on screen and the child controls move together in one
+   block (ScrollWindowEx with SW_SCROLLCHILDREN), and only the strip that comes into view is
+   painted - as Windows' own scrolling windows do. */
+static void page_scroll_to(int tab, int pos)
+{
+    HWND page = g_pages[tab];
+    RECT rc; GetClientRect(page, &rc);
+    int max = g_page_height[tab] - rc.bottom;
+    if (max < 0) max = 0;
+    if (pos > max) pos = max;
+    if (pos < 0) pos = 0;
+    int dy = g_page_scroll[tab] - pos;
+    if (!dy) return;
+    g_page_scroll[tab] = pos;
+    SCROLLINFO si = { sizeof si, SIF_POS, 0, 0, 0, pos, 0 };
+    SetScrollInfo(page, SB_VERT, &si, TRUE);
+    ScrollWindowEx(page, 0, dy, NULL, NULL, NULL, NULL, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
+    UpdateWindow(page);
+}
+
+/* Keep a newly focused control (Tab key) fully in view. */
+static void page_show_control(HWND c)
+{
+    if (!c) return;
+    HWND page = GetParent(c);
+    int tab = -1;
+    for (int t = 0; t < TAB_COUNT; t++) if (g_pages[t] == page) tab = t;
+    if (tab < 0 || tab == TAB_CHECK) return;
+    for (int i = 0; i < g_nsettings; i++) {
+        if (g_ctl[i].ctl != c && g_ctl[i].label != c) continue;
+        RECT rc; GetClientRect(page, &rc);
+        int top = g_ctl[i].y, bottom = g_ctl[i].y + g_ctl[i].h, pos = g_page_scroll[tab];
+        /* the section heading too, when this is the first row under it */
+        for (int k = 0; k < g_nhead[tab]; k++) if (g_head[tab][k].y < top && top - g_head[tab][k].y <= S(24)) top = g_head[tab][k].y;
+        if (top - S(6) < pos) page_scroll_to(tab, top - S(6));
+        else if (bottom + S(6) > pos + rc.bottom) page_scroll_to(tab, bottom + S(6) - rc.bottom);
+        return;
+    }
 }
 
 static void layout(void)
@@ -249,8 +317,12 @@ static void layout(void)
     RECT tr = { 0, 0, rc.right - 2 * m, by - 2 * m };
     TabCtrl_AdjustRect(g_tab, FALSE, &tr);
     for (int t = 0; t < TAB_COUNT; t++) {
-        MoveWindow(g_pages[t], m + tr.left, m + tr.top, tr.right - tr.left, tr.bottom - tr.top, TRUE);
-        layout_page(t);
+        RECT pr; GetWindowRect(g_pages[t], &pr);
+        int pw = tr.right - tr.left, ph = tr.bottom - tr.top;
+        if (pr.right - pr.left == pw && pr.bottom - pr.top == ph)
+            SetWindowPos(g_pages[t], NULL, m + tr.left, m + tr.top, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
+        else   /* WM_SIZE lays the page out */
+            SetWindowPos(g_pages[t], NULL, m + tr.left, m + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
     }
     MoveWindow(g_close, rc.right - m - bw, by, bw, bh, TRUE);
     MoveWindow(g_save, rc.right - m - 2 * bw - S(6), by, bw, bh, TRUE);
@@ -260,6 +332,8 @@ static void layout(void)
 }
 
 /* ------------------------------------------------------------ actions */
+static void select_tab(int t);
+static void page_show_control(HWND c);
 static int validate(void)
 {
     for (int i = 0; i < g_nsettings; i++) {
@@ -270,7 +344,7 @@ static int validate(void)
         if (!s->cur[0] || *e || v < s->minv || v > s->maxv) {
             char msg[256];
             snprintf(msg, sizeof msg, "%s: please enter a number from %g to %g.", s->label, s->minv, s->maxv);
-            if (s->tab >= 0) { TabCtrl_SetCurSel(g_tab, s->tab); for (int t = 0; t < TAB_COUNT; t++) ShowWindow(g_pages[t], t == s->tab ? SW_SHOW : SW_HIDE); }
+            if (s->tab >= 0) select_tab(s->tab);
             MessageBoxA(g_main, msg, "Ringmaster", MB_ICONWARNING);
             if (g_ctl[i].ctl) SetFocus(g_ctl[i].ctl);
             return 0;
@@ -359,50 +433,93 @@ static void on_setting(int i, int code)
 }
 
 /* ------------------------------------------------------------ pages */
+static void page_paint(HWND h, int tab)
+{
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(h, &ps);
+    if (tab != TAB_CHECK) {
+        RECT rc; GetClientRect(h, &rc);
+        int m = S(10), off = g_page_scroll[tab];
+        HFONT old = (HFONT)SelectObject(dc, g_font_bold);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+        HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
+        HPEN oldpen = (HPEN)SelectObject(dc, pen);
+        for (int k = 0; k < g_nhead[tab]; k++) {
+            int y = g_head[tab][k].y - off;
+            if (y > ps.rcPaint.bottom || y + S(24) < ps.rcPaint.top) continue;
+            RECT tr = { m, y, rc.right - m, y + S(20) };
+            DrawTextA(dc, g_head[tab][k].text, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_CALCRECT);
+            int th = tr.bottom - tr.top, ty = y + (S(20) - th) / 2;
+            OffsetRect(&tr, 0, ty - tr.top);
+            DrawTextA(dc, g_head[tab][k].text, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            int ly = ty + th / 2 + 1;
+            MoveToEx(dc, tr.right + S(8), ly, NULL);
+            LineTo(dc, rc.right - m, ly);
+        }
+        SelectObject(dc, oldpen); DeleteObject(pen);
+        SelectObject(dc, old);
+    }
+    EndPaint(h, &ps);
+}
+
 static LRESULT CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     int tab = (int)GetWindowLongPtrA(h, GWLP_USERDATA);
     switch (msg) {
     case WM_COMMAND: case WM_NOTIFY:
         return SendMessageA(g_main, msg, wp, lp);
-    case WM_CTLCOLORSTATIC: {
-        HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT);
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: {
+        /* opaque, in the page's own colour: a label that moves or changes never leaves old
+           text behind, and needs no repaint of the page under it */
+        HDC dc = (HDC)wp;
+        SetBkMode(dc, OPAQUE);
+        SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+        SetTextColor(dc, GetSysColor(IsWindowEnabled((HWND)lp) ? COLOR_WINDOWTEXT : COLOR_GRAYTEXT));
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
     }
     case WM_MOUSEWHEEL: {
-        int d = GET_WHEEL_DELTA_WPARAM(wp);
-        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
-        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
-        SendMessageA(h, WM_VSCROLL, d > 0 ? SB_LINEUP : SB_LINEDOWN, 0);
+        if (tab == TAB_CHECK) break;
+        /* in proportion to the wheel's movement (fine-grained wheels and touchpads send small
+           steps): the Windows "lines per notch" setting, 20 pixels a line at 96 dpi */
+        UINT lines = 3;
+        SystemParametersInfoA(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+        RECT rc; GetClientRect(h, &rc);
+        int per_notch = lines == WHEEL_PAGESCROLL ? rc.bottom : (int)lines * S(20);
+        int acc = g_wheel_rest[tab] + GET_WHEEL_DELTA_WPARAM(wp) * per_notch;
+        int px = acc / WHEEL_DELTA;
+        g_wheel_rest[tab] = acc - px * WHEEL_DELTA;
+        if (px) page_scroll_to(tab, g_page_scroll[tab] - px);
         return 0;
     }
     case WM_VSCROLL: {
         RECT rc; GetClientRect(h, &rc);
-        int pos = g_page_scroll[tab], max = g_page_height[tab] - rc.bottom;
-        if (max < 0) max = 0;
+        int pos = g_page_scroll[tab];
         switch (LOWORD(wp)) {
         case SB_LINEUP: pos -= S(20); break;
         case SB_LINEDOWN: pos += S(20); break;
-        case SB_PAGEUP: pos -= rc.bottom; break;
-        case SB_PAGEDOWN: pos += rc.bottom; break;
-        case SB_THUMBTRACK: case SB_THUMBPOSITION: { SCROLLINFO si = { sizeof si, SIF_TRACKPOS, 0, 0, 0, 0, 0 }; GetScrollInfo(h, SB_VERT, &si); pos = si.nTrackPos; break; }
-        default: break;
+        case SB_PAGEUP: pos -= rc.bottom - S(20); break;
+        case SB_PAGEDOWN: pos += rc.bottom - S(20); break;
+        case SB_TOP: pos = 0; break;
+        case SB_BOTTOM: pos = g_page_height[tab]; break;
+        case SB_THUMBTRACK: case SB_THUMBPOSITION: {
+            SCROLLINFO si = { sizeof si, SIF_TRACKPOS, 0, 0, 0, 0, 0 };
+            GetScrollInfo(h, SB_VERT, &si); pos = si.nTrackPos; break;
         }
-        if (pos > max) pos = max;
-        if (pos < 0) pos = 0;
-        if (pos != g_page_scroll[tab]) { g_page_scroll[tab] = pos; layout_page(tab); }
+        default: return 0;
+        }
+        page_scroll_to(tab, pos);
         return 0;
     }
     case WM_SIZE:
-        if (tab != TAB_CHECK) {
-            RECT rc; GetClientRect(h, &rc);
-            int max = g_page_height[tab] - rc.bottom;
-            if (g_page_scroll[tab] > max) g_page_scroll[tab] = max > 0 ? max : 0;
-        }
+        layout_page(tab);
         return 0;
     case WM_ERASEBKGND: {
         RECT rc; GetClientRect(h, &rc); FillRect((HDC)wp, &rc, GetSysColorBrush(COLOR_WINDOW)); return 1;
     }
+    case WM_PAINT:
+        page_paint(h, tab);
+        return 0;
     }
     return DefWindowProcA(h, msg, wp, lp);
 }
@@ -423,29 +540,24 @@ static void create_controls(void)
     for (int t = 0; t < TAB_COUNT; t++) {
         TCITEMA ti; memset(&ti, 0, sizeof ti); ti.mask = TCIF_TEXT; ti.pszText = (char *)k_tab_names[t];
         TabCtrl_InsertItem(g_tab, t, &ti);
-        /* No WS_CLIPCHILDREN: the group boxes are children too, and with visual styles they do
-           not paint their inside, so clipping them out of the page's background left whatever
-           was on screen before (the previous tab) showing through them. */
-        g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "", WS_CHILD | (t == 0 ? WS_VISIBLE : 0) | WS_VSCROLL,
+        /* Pages sit over the tab control's display area as siblings, above it in the stacking
+           order (set once here); both clip their siblings, so neither paints over the other.
+           WS_CLIPCHILDREN: the page never paints under its controls. */
+        g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "",
+                                     WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | (t == TAB_CHECK ? 0 : WS_VSCROLL),
                                      0, 0, 10, 10, g_main, NULL, g_inst, NULL);
         SetWindowLongPtrA(g_pages[t], GWLP_USERDATA, t);
-        if (t == TAB_CHECK) ShowScrollBar(g_pages[t], SB_VERT, FALSE);
+        SetWindowPos(g_pages[t], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     g_tip = CreateWindowExA(WS_EX_TOPMOST, TOOLTIPS_CLASSA, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
                             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, g_main, NULL, g_inst, NULL);
     SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
     SendMessageA(g_tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 20000);
 
-    const char *group = NULL; int gtab = -1; HWND gbox = NULL;
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
         if (s->tab < 0 || s->tab == TAB_CHECK) continue;
         HWND page = g_pages[s->tab];
-        if (!group || gtab != s->tab || strcmp(group, s->group) != 0) {
-            gbox = CreateWindowExA(0, "BUTTON", s->group, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 0, 0, 10, 10, page, NULL, g_inst, NULL);
-            group = s->group; gtab = s->tab;
-        }
-        g_ctl[i].group = gbox;
         HMENU id = (HMENU)(INT_PTR)(ID_SETTING0 + i);
         DWORD dis = (s->flags & F_LATER) ? WS_DISABLED : 0;
         if (s->type == ST_NOTE) {
@@ -506,13 +618,16 @@ static void apply_fonts(void)
     SendMessageA(g_play, WM_SETFONT, (WPARAM)g_font_bold, TRUE);
 }
 
+static int g_cur_tab = -1;
 static void select_tab(int t)
 {
-    for (int k = 0; k < TAB_COUNT; k++) if (k != t) ShowWindow(g_pages[k], SW_HIDE);
-    /* above the tab control, which otherwise paints its body over the page on first show */
-    SetWindowPos(g_pages[t], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    /* repaint the whole window now: the previous page's controls otherwise linger */
-    if (g_main) RedrawWindow(g_main, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    if (t < 0 || t >= TAB_COUNT) t = 0;
+    if (TabCtrl_GetCurSel(g_tab) != t) TabCtrl_SetCurSel(g_tab, t);
+    if (t == g_cur_tab) return;
+    /* show the new page before hiding the old, so the tab control's body never shows between */
+    ShowWindow(g_pages[t], SW_SHOW);
+    if (g_cur_tab >= 0) ShowWindow(g_pages[g_cur_tab], SW_HIDE);
+    g_cur_tab = t;
     if (t == TAB_CHECK) refresh_checks();
     self_set_int("LastTab", t);
 }
@@ -553,6 +668,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         RECT *r = (RECT *)lp;
         SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         layout();
+        for (int t = 0; t < TAB_COUNT; t++) layout_page(t);
         return 0;
     }
     case WM_NOTIFY: {
@@ -561,8 +677,10 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (n->idFrom == ID_LIST && n->code == NM_DBLCLK) SendMessageA(h, WM_COMMAND, ID_FIX_SEL, 0);
         return 0;
     }
-    case WM_CTLCOLORSTATIC: {
-        HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT);
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: {
+        HDC dc = (HDC)wp;
+        SetBkMode(dc, OPAQUE); SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
+        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
         return (LRESULT)GetSysColorBrush(COLOR_BTNFACE);
     }
     case WM_COMMAND: {
@@ -661,21 +779,21 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     HWND h = CreateWindowExA(WS_EX_CONTROLPARENT, "RmLauncher", title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                              CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(900, (int)d, 96), MulDiv(700, (int)d, 96), NULL, NULL, inst, NULL);
     if (!h) return 1;
-    int last = self_get_int("LastTab", 0);
-    if (last < 0 || last >= TAB_COUNT) last = 0;
-    TabCtrl_SetCurSel(g_tab, last);
-    select_tab(last);
     layout();
+    select_tab(self_get_int("LastTab", 0));
     ShowWindow(h, show);
     UpdateWindow(h);
-    select_tab(last);   /* again, now that the window is visible (the first tab came up blank) */
-    RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 
     MSG m;
+    HWND focus = NULL;
     while (GetMessageA(&m, NULL, 0, 0) > 0) {
-        if (IsDialogMessageA(h, &m)) continue;
-        TranslateMessage(&m);
-        DispatchMessageA(&m);
+        if (!IsDialogMessageA(h, &m)) {
+            TranslateMessage(&m);
+            DispatchMessageA(&m);
+        }
+        /* a control that just got the keyboard focus scrolls into view */
+        HWND f = GetFocus();
+        if (f != focus) { focus = f; page_show_control(f); }
     }
     return 0;
 }
