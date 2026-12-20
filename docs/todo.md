@@ -366,3 +366,11 @@ fire dogs' legs (test 79), frame cap (test 81).
   non-zero MaxFPS line in default.cfg is a fixable problem (MaxFPS defaults to 0, so the line is
   commented out), and the client.exe frame-time patch is checked (original / applied / unknown)
   and applied from the Check tab with a backup. 59 unit checks.
+
+## Regular mirrors black (20 Dec, R1M1 mirror snapshot): test 86
+- The mirror (textures\R1M1\ct_rdhsemirror.dtx) is on a world model (WorldData 2653ad68, BSP
+  25537500) whose first polygon's surface is 0x00400108 (flag 0x8), so the model is see-through and
+  drawn in phase 4 since test 69. World-model mirrors were collected only when their model was
+  drawn, i.e. after draw_mirrors: the glass (left out of the normal pass) showed black, the frame
+  z-fought at the rim. Portals on solid geometry were unaffected, which is why they looked fine.
+- Test 86 collects see-through world models' mirrors in phase 1; drawing order unchanged.

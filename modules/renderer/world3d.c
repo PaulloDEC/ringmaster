@@ -2832,6 +2832,19 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 /* world models are never part of the close pass (it redraws the see-through phase
                    over a cleared depth buffer for the weapon: the water showed through walls) */
                 if (is_wm && g_close_pass) continue;
+                /* Mirrors on see-through world models are collected here in phase 1 (before
+                   draw_mirrors), though the model is drawn in phase 4: collected only when drawn,
+                   they came after the mirror pass and the glass, left out of the normal pass,
+                   showed black (R1M1's mirror, whose world model's first surface is 0x00400108;
+                   broken since test 69 moved see-through world models to phase 4). */
+                if (g_wm_phase == 1 && is_wm && wm_trans && !g_in_mirror) {
+                    const uint8_t *wd = *(const uint8_t **)(o + 320);
+                    const uint8_t *wbsp = (wd && ok_ptr(wd, 8)) ? *(const uint8_t **)(wd + 4) : NULL;
+                    if (wbsp && wbsp != bsp && ok_ptr(wbsp, 0x70)) {
+                        const float *ma = (const float *)(o + 324);
+                        mirror_collect(wbsp, (g_door_xform && ok_ptr(ma, 64) && ma[15] == 1.0f) ? ma : NULL);
+                    }
+                }
                 if (g_wm_phase == 1 && !(is_wm && !wm_trans)) continue;
                 if (g_wm_phase == 2 && is_wm) continue;
                 /* 3 = see-through models (and the effects collected for later), 4 = see-through
@@ -2867,7 +2880,8 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             if (!wbsp || wbsp == bsp || !ok_ptr(wbsp, 0x70)) continue;
             {
                 const float *ma = (const float *)(o + 324);
-                mirror_collect(wbsp, (g_door_xform && ok_ptr(ma, 64) && ma[15] == 1.0f) ? ma : NULL);
+                if (!wm_trans)   /* see-through ones were collected in phase 1 */
+                    mirror_collect(wbsp, (g_door_xform && ok_ptr(ma, 64) && ma[15] == 1.0f) ? ma : NULL);
             }
             /* +324: 4x4 row-major transform from the stored geometry to where the object is now
                (+388 holds its inverse). The engine does not move the geometry itself. */

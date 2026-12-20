@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 85 (WeaponFOV option, chrome fallback for levels missing their chrome texture)"
+#define REN_VERSION "Ringmaster renderer test 86 (mirrors on see-through world models drawn again)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
