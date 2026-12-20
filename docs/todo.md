@@ -385,8 +385,9 @@ fire dogs' legs (test 79), frame cap (test 81).
 
 ## Parked by Paul (20 Dec 2026): do later, not now
 
-- Graphics options in the launcher: 3D render scale / resolution, anti-aliasing, texture
-  filtering (settings-audit.md section 10, launcher-spec.md). Parked so nothing breaks before
+- Graphics options in the launcher: 3D render scale / resolution, anti-aliasing
+  (settings-audit.md section 10, launcher-spec.md). Texture filtering was taken off this list on
+  21 Dec: renderer test 87 / launcher test 12. Parked so nothing breaks before
   the first fan release.
 - Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
   findings.md, "Bindings, the mouse wheel and the controls menu"). Planned order:

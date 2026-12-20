@@ -66,7 +66,13 @@ Setting g_settings[] = {
     /* ---- Graphics */
     LATER(TAB_GRAPHICS, "Picture", "Brightness", "The game's Gamma setting (Ringmaster doesn't apply it yet)."),
     LATER(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges."),
-    LATER(TAB_GRAPHICS, "Picture", "Texture filtering", "Original look / smooth / sharp at angles (anisotropic)."),
+    R(TAB_GRAPHICS, "Picture", "Texture filtering", "How the game's textures are smoothed. Nearest: blocky "
+      "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
+      "Trilinear: smooth with no steps. Anisotropic: trilinear, and floors and walls also stay sharp at shallow "
+      "angles; higher is sharper and costs a little more. Takes effect the next time the game starts.",
+      "Display", "TextureFilter", ST_COMBO, "2",
+      "0=Nearest|1=Bilinear (original)|2=Trilinear|3=Anisotropic 2x|4=Anisotropic 4x|5=Anisotropic 8x|6=Anisotropic 16x",
+      0, 0, 0),
     LATER(TAB_GRAPHICS, "Picture", "3D render scale", "Draw the 3D view below or above the monitor's resolution."),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The game's overall detail level.",
       "c_GlobalDetail", ST_COMBO, "2.0", "0.0=Low|1.0=Medium|2.0=High", 0, 0, 0),

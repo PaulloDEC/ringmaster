@@ -542,3 +542,18 @@ Menu side (`cshell.dll`):
   device type (1 keyboard, 2 mouse, 4/8 joystick), so it also clears wheel and side-button
   bindings it cannot show. `bind "Mouse" "<trigger>" ""` on the wheel would likely drop both
   wheel directions. Still unchecked: how the menu's list shows a binding it cannot name.
+
+## Texture filtering in the original (21 Dec 2026)
+
+- `0x1001f230` (per frame, when the value changes): stage 0 MINFILTER and MAGFILTER = POINT (1)
+  or LINEAR (2) from the console variable `Bilinear`; MIPFILTER = 2 (D3DTFP_POINT) always, so the
+  original never blends between mipmap levels. MIPMAPLODBIAS from `MipmapBias`.
+- `Bilinear` defaults to 1 (variable table entry `0x10044484`: name, storage `0x10166770`,
+  default 1.0). So the original look is bilinear with nearest-mipmap selection
+  (GL_LINEAR_MIPMAP_NEAREST); `Bilinear 0` gives GL_NEAREST_MIPMAP_NEAREST.
+- `r_StartOptimized2D` / `r_EndOptimized2D` switch to POINT for 2D blits when `FilterOptimized`
+  is 0 and back to LINEAR afterwards; `MipmapOffset` (Tex_Build `0x10025010`) skips top mipmap
+  levels per texture group. Neither applies to Ringmaster's 2D layer or texture upload.
+- Ringmaster before renderer test 87 always used trilinear (GL_LINEAR_MIPMAP_LINEAR). Test 87
+  adds `[Display] TextureFilter` (0 nearest, 1 bilinear as the original, 2 trilinear, 3-6
+  anisotropic 2x-16x), applied to game textures only; lightmaps and the 2D layers stay LINEAR.

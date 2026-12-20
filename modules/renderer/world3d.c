@@ -46,6 +46,29 @@ typedef uint8_t *(__cdecl *PFN_PalColours)(void *pal);
 
 typedef struct { GLuint id; int w, h, alpha; GLuint kid; } Tex;   /* kid: black-keyed copy for effects */
 
+/* [Display] TextureFilter, for game textures only (world, models, sprites, decals, chrome):
+   0 nearest, 1 bilinear, 2 trilinear, 3-6 anisotropic 2x / 4x / 8x / 16x (trilinear underneath).
+   The original (d3d.ren 0x1001f230) sets MINFILTER = MAGFILTER = POINT or LINEAR from the
+   console variable Bilinear (default 1, table entry at 0x10044484) and MIPFILTER = POINT always:
+   so 1 is the original look with Bilinear 1, and 0 the look with Bilinear 0. Lightmaps and the 2D
+   layers keep LINEAR in every mode, as their originals do not follow Bilinear either. */
+int g_tex_filter = 2;
+static float g_aniso_max;              /* 0 = GL_EXT/ARB_texture_filter_anisotropic missing */
+#define GL_TEXTURE_MAX_ANISOTROPY_    0x84FE
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_ 0x84FF
+
+static void tex_filter_apply(void)
+{
+    int f = g_tex_filter < 0 ? 0 : g_tex_filter > 6 ? 6 : g_tex_filter;
+    GLint mn = f == 0 ? GL_NEAREST_MIPMAP_NEAREST : f == 1 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mn);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f == 0 ? GL_NEAREST : GL_LINEAR);
+    if (f >= 3 && g_aniso_max > 1.0f) {
+        float a = (float)(1 << (f - 2));               /* 3 -> 2x ... 6 -> 16x */
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_, a < g_aniso_max ? a : g_aniso_max);
+    }
+}
+
 void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, int hor_plus)
 {
     g_rs = rs; g_log = log; g_invertRot = invert_rotation; g_horPlus = hor_plus;
@@ -58,6 +81,15 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, 
     glBufferData_ = (PFN_BufferData)(void *)wglGetProcAddress("glBufferData");
     if (!glGenBuffers_ || !glDeleteBuffers_ || !glBindBuffer_ || !glBufferData_) glGenBuffers_ = NULL;
     g_log("GL vertex arrays: %s, buffers: %s", glClientActiveTex ? "yes" : "no", glGenBuffers_ ? "yes" : "no");
+    {
+        const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+        if (ext && (strstr(ext, "GL_EXT_texture_filter_anisotropic") || strstr(ext, "GL_ARB_texture_filter_anisotropic")))
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_, &g_aniso_max);
+        static const char *names[] = { "nearest", "bilinear", "trilinear", "anisotropic 2x", "anisotropic 4x",
+                                       "anisotropic 8x", "anisotropic 16x" };
+        int f = g_tex_filter < 0 ? 0 : g_tex_filter > 6 ? 6 : g_tex_filter;
+        g_log("Texture filter: %s (anisotropy up to %.0fx available)", names[f], g_aniso_max);
+    }
     g_log("GL multitexture: %s", glActiveTex && glMultiTC2f ? "yes" : "NO (lightmaps off)");
 }
 
@@ -130,8 +162,7 @@ void w3d_bind_texture(void *shared, int force)
         glGenTextures(1, &t->id);
         glBindTexture(GL_TEXTURE_2D, t->id);
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        tex_filter_apply();
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         *slot = t;
     }
@@ -174,8 +205,7 @@ static GLuint tex_keyed(void *shared, Tex *t)
             glGenTextures(1, &t->kid);
             glBindTexture(GL_TEXTURE_2D, t->kid);
             glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            tex_filter_apply();
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
             free(rgba);
         }
@@ -691,7 +721,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
             if (id) {
                 glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
                 /* sky textures: no mipmap blending, which dimmed the one-pixel stars */
-                if (g_cull_eye && g_sky_sharp) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                if (g_cull_eye && g_sky_sharp) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, g_tex_filter == 0 ? GL_NEAREST : GL_LINEAR);
             }
             else glDisable(GL_TEXTURE_2D);
             bound = id;

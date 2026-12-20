@@ -50,7 +50,7 @@ and this setting sizes menus and HUD (until the HUD work changes that).
 |---|---|---|---|
 | Brightness *(later)* | slider | autoexec `Gamma` | 1.0 |
 | Anti-aliasing *(later)* | Off / 2x / 4x / 8x | ringmaster_ren.ini | Off |
-| Texture filtering *(later)* | Original look / Smooth / Smooth + sharp at angles (anisotropic 2-16x) | ringmaster_ren.ini | Smooth |
+| Texture filtering | Nearest / Bilinear (original) / Trilinear / Anisotropic 2x, 4x, 8x, 16x | ringmaster_ren.ini `[Display] TextureFilter` 0-6 | Trilinear (2) |
 | 3D render scale *(later)* | 50-200 % | ringmaster_ren.ini | 100 % |
 | Detail level | Low / Medium / High (the game's Global Detail) | autoexec `c_GlobalDetail` | High (2) |
 | Particles, special effects, weapon effects, head bob, screen flashes | on / off each | autoexec `c_Detail...` | on |

@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 86 (mirrors on see-through world models drawn again)"
+#define REN_VERSION "Ringmaster renderer test 87 (texture filtering setting)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -843,6 +843,7 @@ static int __cdecl r_Init(RenderInit *in)
         { extern int g_portrait_zoom; g_portrait_zoom = (int)GetPrivateProfileIntA("Display", "PortraitZoomOut", 110, ini); }
         { extern int g_decal_max; g_decal_max = (int)GetPrivateProfileIntA("Display", "Decals", 1024, ini); }
         { extern int g_key_flat; g_key_flat = (int)GetPrivateProfileIntA("Display", "KeyFlatSprites", 1, ini); }
+        { extern int g_tex_filter; g_tex_filter = (int)GetPrivateProfileIntA("Display", "TextureFilter", 2, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
         { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }
