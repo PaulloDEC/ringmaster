@@ -499,3 +499,46 @@ are in `docs/render-state-map.md`. Corrections and additions to the notes above:
   and no texture-dependent blending in its sprite or decal drawers, so these would be cards there
   too. Ringmaster's older note calling the canvas keying "like the original's colour key" was wrong.
   Test 76 keys black on flat sprites and decals with no alpha mask ([Display] KeyFlatSprites=1).
+
+## Bindings, the mouse wheel and the controls menu (20 Dec 2026, research only, no code changed)
+
+Engine side (`client.exe`):
+
+- Console commands: `AddAction`, `EnableDevice`, `RangeBind`, `RangeScale`, `Scale`, `Bind`,
+  `ListInputDevices`. Trigger aliases `##x-axis`, `##y-axis`, `##z-axis` exist alongside the
+  DirectInput object names (`X axis`, `Z axis`, ...).
+- Writer `0x1cd5f40` (saves the binding table to autoexec.cfg): `AddAction <name> <n>` for each
+  action, then per enabled device `enabledevice`, one `rangebind "<dev>" "<trigger>" [low high
+  "<action>"]...` per trigger, then `scale` or `rangescale`. Each trigger record keeps a list of
+  `{float low, float high, ?, action*, next, convar*}` at `+0x138`. Keys are written with
+  `0.000000 0.000000` (no range).
+- Per-frame evaluation `0x1cd4220`. Trigger object type at `+0xe4`: 0 button, 2 absolute axis,
+  3 relative axis (mouse), 4 POV. Relative axes go through the same `InputRate` filter as mouse
+  look (findings above), are scaled by `+0x108`, and reset to 0 at the end of the frame. For an
+  action with a non-zero range the action bit is set when `low <= value <= high` that frame
+  (`0x1cd4b46`); with a zero range the action is on whenever the value is non-zero. Action
+  index -1/-2/-3 feeds the three look axes directly; other negative indices set a console
+  variable ("abs/rel Trigger ... set console var").
+- So the wheel should bind with no engine change, e.g.
+  `rangebind "##mouse" "##z-axis" 0.1 1000 "NextWeapon" -1000 -0.1 "PrevWeapon"`
+  (untested in game). Catch: the input proxy merges axis events per frame (coalesce.c), so
+  wheel notches in neighbouring frames read as one held press and the weapon changes once.
+  The proxy would need to hand the wheel over one notch per press, with an empty frame between.
+- The input proxy already delivers buttons 0-4 (left, right, middle, side 1, side 2) and the
+  vertical wheel from Raw Input (`rawdecode.c`; SysMouse instances X=0, Y=1, wheel=2,
+  buttons=3..7). Raw Input reports no more than five buttons; extra buttons on gaming mice
+  usually arrive as keys from vendor software. The horizontal wheel (`RI_MOUSE_HWHEEL`) has no
+  DirectInput SysMouse object, so it would need proxy-made objects.
+- Keys bind by DirectInput's object name, which is in the Windows display language
+  ("Leertaste" on German Windows). A launcher writing English names needs the proxy's planned
+  fixed English key names first.
+
+Menu side (`cshell.dll`):
+
+- Knows the mouse only as `Left/Right/Middle Mouse Button` (+ double-click); no side buttons, no
+  wheel. Writes `rangebind "Keyboard" "%s" 0.0 0.0 "%s"`, `bind "Mouse" "%s" "%s"` and
+  `rangebind "##joystick" ...` (joystick axes with two ranges).
+- Clearing an action (`0x2001c080`) walks every binding the action has and clears it by
+  device type (1 keyboard, 2 mouse, 4/8 joystick), so it also clears wheel and side-button
+  bindings it cannot show. `bind "Mouse" "<trigger>" ""` on the wheel would likely drop both
+  wheel directions. Still unchecked: how the menu's list shows a binding it cannot name.

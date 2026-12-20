@@ -374,3 +374,30 @@ fire dogs' legs (test 79), frame cap (test 81).
   drawn, i.e. after draw_mirrors: the glass (left out of the normal pass) showed black, the frame
   z-fought at the rim. Portals on solid geometry were unaffected, which is why they looked fine.
 - Test 86 collects see-through world models' mirrors in phase 1; drawing order unchanged.
+
+## Launcher window rebuild (20 Dec): launcher tests 9-11, DONE (confirmed by Paul 20 Dec)
+
+- Test 9: window layer rebuilt (no group boxes, clipped pages, ScrollWindowEx scrolling,
+  keyboard focus scrolls into view); single Timing group.
+- Test 10: opens centred on the monitor under the pointer, sized to its content; bottom bar
+  moved in one step (no resize glitch); Check tab buttons wrap.
+- Test 11: red top hat program icon (modules/launcher/icon/), DPI-matched title-bar icons.
+
+## Parked by Paul (20 Dec 2026): do later, not now
+
+- Graphics options in the launcher: 3D render scale / resolution, anti-aliasing, texture
+  filtering (settings-audit.md section 10, launcher-spec.md). Parked so nothing breaks before
+  the first fan release.
+- Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
+  findings.md, "Bindings, the mouse wheel and the controls menu"). Planned order:
+  1. Wheel and side buttons: config lines via the engine's ranged `rangebind`; the proxy hands
+     the wheel over one notch per press. First test: wheel bound to next / previous weapon.
+  2. Fixed English key names in the input proxy, so launcher-written configs work on every
+     Windows language.
+  3. Launcher Controls tab editor: actions and current bindings read from autoexec.cfg; two
+     bindings per action; press-to-capture (keys, five mouse buttons, wheel up / down);
+     conflict warnings; reset to defaults; unit tests. Check first how the in-game menu
+     shows bindings it cannot name.
+  4. Optional: horizontal wheel (needs proxy-made objects).
+  Controller support (XInput / SDL3 as the engine's one joystick) stays on the input
+  module's plan (modules/dinput/README.md).
