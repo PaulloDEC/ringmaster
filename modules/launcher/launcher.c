@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 9)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 10)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -210,14 +210,21 @@ static void layout_page(int tab)
     RECT rc; GetClientRect(page, &rc);
     int W = rc.right, m = S(10), rowh = S(27), labw = S(210), ctlw = S(300), headh = S(24);
     if (tab == TAB_CHECK) {
-        int bh = S(26), y = rc.bottom - m - bh;
-        HDWP dw = BeginDeferWindowPos(8);
-        dw = DeferWindowPos(dw, g_check_note, NULL, m, m, W - 2 * m, S(36), SWP_NOZORDER | SWP_NOACTIVATE);
-        dw = DeferWindowPos(dw, g_list, NULL, m, m + S(40), W - 2 * m, y - m - (m + S(40)), SWP_NOZORDER | SWP_NOACTIVATE);
-        int x = m;
+        /* the buttons flow left to right and wrap onto a second row when the page is narrow */
+        int bh = S(26), gap = S(6);
         HWND bs[] = { g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups };
         int bw[] = { S(150), S(130), S(230), S(130), S(150) };
-        for (int k = 0; k < 5; k++) { dw = DeferWindowPos(dw, bs[k], NULL, x, y, bw[k], bh, SWP_NOZORDER | SWP_NOACTIVATE); x += bw[k] + S(6); }
+        int bx[5], brow[5], rows = 1, x = m;
+        for (int k = 0; k < 5; k++) {
+            if (x > m && x + bw[k] > W - m) { rows++; x = m; }
+            bx[k] = x; brow[k] = rows - 1; x += bw[k] + gap;
+        }
+        int y0 = rc.bottom - m - rows * bh - (rows - 1) * gap;
+        HDWP dw = BeginDeferWindowPos(8);
+        dw = DeferWindowPos(dw, g_check_note, NULL, m, m, W - 2 * m, S(36), SWP_NOZORDER | SWP_NOACTIVATE);
+        dw = DeferWindowPos(dw, g_list, NULL, m, m + S(40), W - 2 * m, y0 - m - (m + S(40)), SWP_NOZORDER | SWP_NOACTIVATE);
+        for (int k = 0; k < 5; k++)
+            dw = DeferWindowPos(dw, bs[k], NULL, bx[k], y0 + brow[k] * (bh + gap), bw[k], bh, SWP_NOZORDER | SWP_NOACTIVATE);
         EndDeferWindowPos(dw);
         int cw[] = { S(70), S(230), S(120), S(110), S(130), S(400) };
         for (int k = 0; k < 6; k++) ListView_SetColumnWidth(g_list, k, cw[k]);
@@ -308,27 +315,70 @@ static void page_show_control(HWND c)
     }
 }
 
+/* Bottom bar sizes. The checkbox is as wide as its text, measured in the current font. */
+static int bar_button_w(void) { return S(88); }
+static int direct_w(void)
+{
+    char t[160]; GetWindowTextA(g_direct, t, sizeof t);
+    HDC dc = GetDC(g_direct); HGDIOBJ old = SelectObject(dc, g_font);
+    SIZE sz; GetTextExtentPoint32A(dc, t, (int)strlen(t), &sz);
+    SelectObject(dc, old); ReleaseDC(g_direct, dc);
+    return sz.cx + GetSystemMetrics(SM_CXMENUCHECK) * (int)g_dpi / 96 + S(12);
+}
+/* Narrowest client area that fits the bottom bar (checkbox + three buttons). */
+static int min_client_w(void) { return S(10) + direct_w() + S(20) + 3 * bar_button_w() + S(12) + S(10); }
+
+/* All main-window children move in one DeferWindowPos block, so a resize never shows a
+   half-moved bottom bar; the class has CS_HREDRAW | CS_VREDRAW, so the main window's own
+   background is repainted in full after each size change. */
 static void layout(void)
 {
     RECT rc; GetClientRect(g_main, &rc);
-    int m = S(10), bh = S(28), bw = S(100);
+    int m = S(10), bh = S(28), bw = bar_button_w();
     int by = rc.bottom - m - bh;
-    MoveWindow(g_tab, m, m, rc.right - 2 * m, by - 2 * m, TRUE);
     RECT tr = { 0, 0, rc.right - 2 * m, by - 2 * m };
     TabCtrl_AdjustRect(g_tab, FALSE, &tr);
+    int pw = tr.right - tr.left, ph = tr.bottom - tr.top;
+    HDWP dw = BeginDeferWindowPos(6 + TAB_COUNT);
+    dw = DeferWindowPos(dw, g_tab, NULL, m, m, rc.right - 2 * m, by - 2 * m, SWP_NOZORDER | SWP_NOACTIVATE);
+    for (int t = 0; t < TAB_COUNT; t++)   /* a size change sends WM_SIZE, which lays the page out */
+        dw = DeferWindowPos(dw, g_pages[t], NULL, m + tr.left, m + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
+    int bx = rc.right - m - 3 * bw - S(12);
+    dw = DeferWindowPos(dw, g_play, NULL, bx, by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_save, NULL, bx + bw + S(6), by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_close, NULL, bx + 2 * (bw + S(6)), by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    int lw = bx - S(16) - m;
+    int dwid = direct_w(); if (dwid > lw) dwid = lw;
+    dw = DeferWindowPos(dw, g_direct, NULL, m, by - S(4), dwid, S(20), SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_status, NULL, m, by + S(16), lw, S(18), SWP_NOZORDER | SWP_NOACTIVATE);
+    EndDeferWindowPos(dw);
+}
+
+/* Size the window to its content and centre it on its monitor's work area: wide enough for the
+   bottom bar, tall enough that every settings tab except Graphics and Testing fits unscrolled. */
+static void fit_window(void)
+{
+    int need = 0;
     for (int t = 0; t < TAB_COUNT; t++) {
-        RECT pr; GetWindowRect(g_pages[t], &pr);
-        int pw = tr.right - tr.left, ph = tr.bottom - tr.top;
-        if (pr.right - pr.left == pw && pr.bottom - pr.top == ph)
-            SetWindowPos(g_pages[t], NULL, m + tr.left, m + tr.top, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
-        else   /* WM_SIZE lays the page out */
-            SetWindowPos(g_pages[t], NULL, m + tr.left, m + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (t == TAB_CHECK || t == TAB_GRAPHICS || t == TAB_TESTING) continue;
+        if (g_page_height[t] > need) need = g_page_height[t];
     }
-    MoveWindow(g_close, rc.right - m - bw, by, bw, bh, TRUE);
-    MoveWindow(g_save, rc.right - m - 2 * bw - S(6), by, bw, bh, TRUE);
-    MoveWindow(g_play, rc.right - m - 3 * bw - S(12), by, bw, bh, TRUE);
-    MoveWindow(g_direct, m, by - S(2), S(420), S(18), TRUE);
-    MoveWindow(g_status, m, by + S(16), rc.right - 3 * bw - S(40), S(16), TRUE);
+    int m = S(10), bh = S(28);
+    int cw = min_client_w();
+    /* tab control size for a page of the wanted height: the inverse of TabCtrl_AdjustRect */
+    RECT tr = { 0, 0, cw - 2 * m, need };
+    TabCtrl_AdjustRect(g_tab, TRUE, &tr);
+    int ch = m + (tr.bottom - tr.top) + m + bh + m;
+    RECT wr, cr; GetWindowRect(g_main, &wr); GetClientRect(g_main, &cr);
+    int fw = (wr.right - wr.left) - cr.right, fh = (wr.bottom - wr.top) - cr.bottom;
+    MONITORINFO mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    GetMonitorInfoA(MonitorFromWindow(g_main, MONITOR_DEFAULTTOPRIMARY), &mi);
+    RECT a = mi.rcWork;
+    int w = cw + fw, h = ch + fh;
+    if (w > a.right - a.left) w = a.right - a.left;
+    if (h > a.bottom - a.top) h = a.bottom - a.top;
+    SetWindowPos(g_main, NULL, a.left + (a.right - a.left - w) / 2, a.top + (a.bottom - a.top - h) / 2, w, h,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 /* ------------------------------------------------------------ actions */
@@ -658,7 +708,11 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mm = (MINMAXINFO *)lp;
-        mm->ptMinTrackSize.x = S(820); mm->ptMinTrackSize.y = S(480);
+        if (g_direct) {
+            RECT wr, cr; GetWindowRect(h, &wr); GetClientRect(h, &cr);
+            mm->ptMinTrackSize.x = min_client_w() + (wr.right - wr.left) - cr.right;
+            mm->ptMinTrackSize.y = S(380) + (wr.bottom - wr.top) - cr.bottom;
+        }
         return 0;
     }
     case 0x02E0: {   /* WM_DPICHANGED */
@@ -769,17 +823,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClassA(&wc);
     wc.lpfnWndProc = main_proc; wc.lpszClassName = "RmLauncher";
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
     wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));
     RegisterClassA(&wc);
 
     char title[128]; snprintf(title, sizeof title, "%s", RM_LAUNCHER_VERSION);
-    /* size for the monitor's DPI before the window exists */
-    UINT d = dpi_for(NULL);
+    /* Created hidden on the monitor under the mouse pointer (where Ringmaster.exe was just
+       opened from), then sized to its content and centred there by fit_window. */
+    POINT cur; GetCursorPos(&cur);
+    MONITORINFO mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    GetMonitorInfoA(MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY), &mi);
     HWND h = CreateWindowExA(WS_EX_CONTROLPARENT, "RmLauncher", title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                             CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(900, (int)d, 96), MulDiv(700, (int)d, 96), NULL, NULL, inst, NULL);
+                             mi.rcWork.left + 50, mi.rcWork.top + 50, 800, 600, NULL, NULL, inst, NULL);
     if (!h) return 1;
     layout();
+    fit_window();
     select_tab(self_get_int("LastTab", 0));
     ShowWindow(h, show);
     UpdateWindow(h);
