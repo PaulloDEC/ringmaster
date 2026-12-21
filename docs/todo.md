@@ -121,7 +121,9 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Graphics options for the launcher (settings-audit.md section 10): anti-aliasing, texture filtering
   (trilinear / anisotropic / original), frame rate cap, 3D render scale, aspect choice, monitor
   choice, resizable window.
-- Frame-rate cap: examine the engine's MaxFPS (Felizpe: high frame rates break gates and drowning).
+- Frame-rate cap: examine the engine's MaxFPS (Felizpe: high frame rates break gates and drowning)). Checked 21 Dec by Paul: the whole Starbearer chapter (about a quarter of the game, much water
+  and many doors/gates) at high frame rate with the client.exe frame-time patch: drowning time normal, gates and doors
+  behave normally. Marked sorted; reopen if a later chapter shows otherwise.
 - New launcher: write autoexec.cfg directly with a backup, enforce the required values (
   CanvasParticles 1, c_AllowBlood 1, RenderDLL d3d.ren), reset the dead renderer switches, show
   what differs from the defaults, "Reset to Ringmaster defaults".
