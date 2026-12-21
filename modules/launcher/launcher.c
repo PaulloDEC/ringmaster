@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 12)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 13)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -325,8 +325,32 @@ static int direct_w(void)
     SelectObject(dc, old); ReleaseDC(g_direct, dc);
     return sz.cx + GetSystemMetrics(SM_CXMENUCHECK) * (int)g_dpi / 96 + S(12);
 }
-/* Narrowest client area that fits the bottom bar (checkbox + three buttons). */
-static int min_client_w(void) { return S(10) + direct_w() + S(20) + 3 * bar_button_w() + S(12) + S(10); }
+/* Banner (resource 2, art/banner.bmp) between the title bar and the tabs. Its drawn size is
+   fixed in logical pixels (the artwork's 665 x 100 at 100% scaling), whatever the bitmap's own
+   size, so a larger copy of the artwork can replace it for sharper high-DPI drawing. */
+#define BANNER_W 665
+#define BANNER_H 100
+static HBITMAP g_banner;
+static int banner_pad(void) { return S(8); }
+static void banner_rect(RECT *out)
+{
+    RECT rc; GetClientRect(g_main, &rc);
+    int w = S(BANNER_W), avail = rc.right - 2 * S(10);
+    if (w > avail) w = avail;                       /* only while the window is being created */
+    if (w < 0) w = 0;
+    int h = w * BANNER_H / BANNER_W;
+    out->left = (rc.right - w) / 2; out->top = banner_pad();
+    out->right = out->left + w; out->bottom = out->top + h;
+}
+static int content_top(void) { return g_banner ? banner_pad() + S(BANNER_H) + banner_pad() : S(10); }
+
+/* Narrowest client area that fits the bottom bar (checkbox + three buttons) and the banner. */
+static int min_client_w(void)
+{
+    int bar = S(10) + direct_w() + S(20) + 3 * bar_button_w() + S(12) + S(10);
+    int ban = g_banner ? S(BANNER_W) + 2 * S(10) : 0;
+    return bar > ban ? bar : ban;
+}
 
 /* All main-window children move in one DeferWindowPos block, so a resize never shows a
    half-moved bottom bar; the class has CS_HREDRAW | CS_VREDRAW, so the main window's own
@@ -335,14 +359,14 @@ static void layout(void)
 {
     RECT rc; GetClientRect(g_main, &rc);
     int m = S(10), bh = S(28), bw = bar_button_w();
-    int by = rc.bottom - m - bh;
-    RECT tr = { 0, 0, rc.right - 2 * m, by - 2 * m };
+    int by = rc.bottom - m - bh, top = content_top();
+    RECT tr = { 0, 0, rc.right - 2 * m, by - m - top };
     TabCtrl_AdjustRect(g_tab, FALSE, &tr);
     int pw = tr.right - tr.left, ph = tr.bottom - tr.top;
     HDWP dw = BeginDeferWindowPos(6 + TAB_COUNT);
-    dw = DeferWindowPos(dw, g_tab, NULL, m, m, rc.right - 2 * m, by - 2 * m, SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_tab, NULL, m, top, rc.right - 2 * m, by - m - top, SWP_NOZORDER | SWP_NOACTIVATE);
     for (int t = 0; t < TAB_COUNT; t++)   /* a size change sends WM_SIZE, which lays the page out */
-        dw = DeferWindowPos(dw, g_pages[t], NULL, m + tr.left, m + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
+        dw = DeferWindowPos(dw, g_pages[t], NULL, m + tr.left, top + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
     int bx = rc.right - m - 3 * bw - S(12);
     dw = DeferWindowPos(dw, g_play, NULL, bx, by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
     dw = DeferWindowPos(dw, g_save, NULL, bx + bw + S(6), by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -368,7 +392,7 @@ static void fit_window(void)
     /* tab control size for a page of the wanted height: the inverse of TabCtrl_AdjustRect */
     RECT tr = { 0, 0, cw - 2 * m, need };
     TabCtrl_AdjustRect(g_tab, TRUE, &tr);
-    int ch = m + (tr.bottom - tr.top) + m + bh + m;
+    int ch = content_top() + (tr.bottom - tr.top) + m + bh + m;
     RECT wr, cr; GetWindowRect(g_main, &wr); GetClientRect(g_main, &cr);
     int fw = (wr.right - wr.left) - cr.right, fh = (wr.bottom - wr.top) - cr.bottom;
     MONITORINFO mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
@@ -714,6 +738,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         g_main = h;
         g_dpi = dpi_for(h);
         make_fonts();
+        g_banner = (HBITMAP)LoadImageA(g_inst, MAKEINTRESOURCEA(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
         create_controls();
         apply_fonts();
         set_window_icons(h);
@@ -790,6 +815,19 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case ID_OPEN_GAME: open_folder(NULL); return 0;
         case ID_OPEN_BACKUPS: open_folder("Ringmaster backups"); return 0;
         }
+        return 0;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
+        if (g_banner) {
+            RECT br; banner_rect(&br);
+            BITMAP bm; GetObjectA(g_banner, sizeof bm, &bm);
+            HDC mdc = CreateCompatibleDC(dc); HGDIOBJ old = SelectObject(mdc, g_banner);
+            SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, NULL);
+            StretchBlt(dc, br.left, br.top, br.right - br.left, br.bottom - br.top, mdc, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+            SelectObject(mdc, old); DeleteDC(mdc);
+        }
+        EndPaint(h, &ps);
         return 0;
     }
     case WM_CLOSE:
