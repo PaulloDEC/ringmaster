@@ -13,6 +13,7 @@ typedef enum {
     ST_COMBO,   /* choices "value=Label|value=Label..." */
     ST_NUMBER,  /* edit box; minv..maxv */
     ST_RES,     /* resolution: key = width variable, key2 = height variable */
+    ST_MONITOR, /* monitor: Windows device name ("\\\\.\\DISPLAY2"), "" = the primary monitor */
     ST_NOTE     /* text only */
 } SType;
 

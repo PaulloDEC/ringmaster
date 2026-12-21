@@ -557,3 +557,19 @@ Menu side (`cshell.dll`):
 - Ringmaster before renderer test 87 always used trilinear (GL_LINEAR_MIPMAP_LINEAR). Test 87
   adds `[Display] TextureFilter` (0 nearest, 1 bilinear as the original, 2 trilinear, 3-6
   anisotropic 2x-16x), applied to game textures only; lightmaps and the 2D layers stay LINEAR.
+
+## Gamma and monitor choice (21 Dec 2026)
+
+- Original gamma (d3d.ren `0x1001f0e0`, every frame): reads console variable `Gamma`; when it
+  changed, and only in fullscreen (`DAT_10167098 == 1`), builds the DirectDraw gamma ramp
+  `ramp[i] = pow(i * (1/255), Gamma) * 255`, the same for red, green and blue (constants
+  `0x10042278` = 1/255, `0x10042270` = 255; pow at `0x10038fe0` with x = i/255, y = Gamma).
+- Game menu (cshell `0x20032250`): Gamma clamped 0.05..2.0; slider = 100 - Gamma * 50 (50 = 1.0;
+  higher slider = lower Gamma = brighter).
+- Ringmaster (renderer test 88): same curve as a GLSL pass over the finished frame (3D + 2D),
+  before the F12 screenshot and the frame monitor; windowed too; skipped at Gamma 1.0; the
+  desktop's gamma ramp is never touched. Launcher: Brightness dropdown on the menu's 0-100 steps.
+- Monitor: the original used the primary display only. Ringmaster `[Display] Monitor` = Windows
+  device name (`\\.\DISPLAYn`), empty or not connected = primary; borderless window covers that
+  monitor, windowed mode is centred on its work area, GetSupportedModes lists its own modes.
+  On a portrait monitor the game's picture keeps its aspect (letterboxed).

@@ -35,7 +35,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 87 (texture filtering setting)"
+#define REN_VERSION "Ringmaster renderer test 88 (brightness, monitor choice)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -264,6 +264,7 @@ static int gl_setup(HWND hwnd)
     return 1;
 }
 
+static void gamma_gl_lost(void);
 static void gl_teardown(void)
 {
     if (g_glrc) {
@@ -271,7 +272,7 @@ static void gl_teardown(void)
         g_tex = 0;
         if (g_bgtex) glDeleteTextures(1, &g_bgtex);
         g_bgtex = 0;
-        w3d_gl_lost(); pm_gl_lost();
+        w3d_gl_lost(); pm_gl_lost(); gamma_gl_lost();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(g_glrc);
         g_glrc = NULL;
@@ -280,20 +281,54 @@ static void gl_teardown(void)
     g_texW = g_texH = 0;
 }
 
+/* [Display] Monitor: Windows device name of the monitor to use ("\\\\.\\DISPLAY2"); empty, or a
+   monitor that isn't connected, = the primary. (The original always used the primary display.) */
+typedef struct { const char *want; HMONITOR found; } MonFind;
+static BOOL CALLBACK mon_find_cb(HMONITOR m, HDC dc, LPRECT rc, LPARAM lp)
+{
+    (void)dc; (void)rc;
+    MonFind *f = (MonFind *)lp;
+    MONITORINFOEXA mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    if (GetMonitorInfoA(m, (MONITORINFO *)&mi) && !_stricmp(mi.szDevice, f->want)) { f->found = m; return FALSE; }
+    return TRUE;
+}
+static HMONITOR chosen_monitor(MONITORINFOEXA *mi)
+{
+    char ini[MAX_PATH], want[64];
+    exe_dir_file(ini, "ringmaster_ren.ini");
+    GetPrivateProfileStringA("Display", "Monitor", "", want, sizeof want, ini);
+    HMONITOR m = NULL;
+    if (*want) {
+        MonFind f = { want, NULL };
+        EnumDisplayMonitors(NULL, NULL, mon_find_cb, (LPARAM)&f);
+        m = f.found;
+        static int warned;
+        if (!m && !warned) { warned = 1; logf_("monitor: %s is not connected; using the primary monitor", want); }
+    }
+    if (!m) { POINT o = { 0, 0 }; m = MonitorFromPoint(o, MONITOR_DEFAULTTOPRIMARY); }
+    memset(mi, 0, sizeof *mi); mi->cbSize = sizeof *mi;
+    GetMonitorInfoA(m, (MONITORINFO *)mi);
+    return m;
+}
+
 /* Borderless window covering the monitor (or a normal window if "windowed"). */
 static void place_window(void)
 {
+    MONITORINFOEXA mi;
+    chosen_monitor(&mi);
     if (g_windowed) {
         RECT r = { 0, 0, g_w, g_h };
         DWORD st = (DWORD)GetWindowLongA(g_hwnd, GWL_STYLE);
         AdjustWindowRect(&r, st, FALSE);
-        SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, r.right - r.left, r.bottom - r.top,
-                     SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        int w = r.right - r.left, h = r.bottom - r.top;
+        RECT a = mi.rcWork;          /* centred on the chosen monitor's work area */
+        int x = a.left + ((a.right - a.left) - w) / 2, y = a.top + ((a.bottom - a.top) - h) / 2;
+        if (x < a.left) x = a.left;
+        if (y < a.top) y = a.top;
+        SetWindowPos(g_hwnd, HWND_NOTOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        logf_("window: windowed %dx%d on %s", g_w, g_h, mi.szDevice);
         return;
     }
-    HMONITOR mon = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO mi; mi.cbSize = sizeof mi;
-    GetMonitorInfoA(mon, &mi);
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     int front = GetForegroundWindow() == g_hwnd;
     /* [Display] Overscan=1 (default since 18 Dec, confirmed by Paul): one pixel taller than the
@@ -304,8 +339,8 @@ static void place_window(void)
     SetWindowPos(g_hwnd, front ? HWND_TOP : NULL, mi.rcMonitor.left, mi.rcMonitor.top,
                  mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top + over,
                  SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE | (front ? 0 : SWP_NOZORDER));
-    logf_("window: borderless %ldx%ld%s", mi.rcMonitor.right - mi.rcMonitor.left,
-          mi.rcMonitor.bottom - mi.rcMonitor.top, over ? " (+1 pixel overscan)" : "");
+    logf_("window: borderless %ldx%ld on %s%s", mi.rcMonitor.right - mi.rcMonitor.left,
+          mi.rcMonitor.bottom - mi.rcMonitor.top, mi.szDevice, over ? " (+1 pixel overscan)" : "");
 }
 
 /* F12: save what is on screen as ringmaster_shotNNN.bmp next to the exe. */
@@ -677,6 +712,107 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+/* ---- Gamma (brightness). The original (d3d.ren 0x1001f0e0) reads the console variable Gamma every
+   frame and, in fullscreen only, sets the screen's gamma ramp to ramp[i] = pow(i / 255, Gamma) * 255
+   for red, green and blue alike (pow at 0x10038fe0, x = i * (1/255), y = Gamma). The game's menu
+   keeps Gamma in 0.05..2.0 (cshell 0x20032250; slider = 100 - Gamma * 50, so lower is brighter).
+   Ringmaster applies the same curve to the finished frame (3D and 2D) instead of the screen's ramp,
+   so the desktop is never touched and a crash can't leave it changed; and in a window too. */
+typedef GLuint (APIENTRY *PFN_CreateShader)(GLenum);
+typedef void (APIENTRY *PFN_ShaderSource)(GLuint, GLsizei, const char *const *, const GLint *);
+typedef void (APIENTRY *PFN_Uint)(GLuint);
+typedef GLuint (APIENTRY *PFN_CreateProgram)(void);
+typedef void (APIENTRY *PFN_Attach)(GLuint, GLuint);
+typedef void (APIENTRY *PFN_GetIv)(GLuint, GLenum, GLint *);
+typedef GLint (APIENTRY *PFN_GetUniLoc)(GLuint, const char *);
+typedef void (APIENTRY *PFN_Uni1f)(GLint, GLfloat);
+typedef void (APIENTRY *PFN_Uni1i)(GLint, GLint);
+static PFN_Uint glUseProgram_;
+static PFN_Uni1f glUniform1f_;
+static GLuint g_gamma_prog, g_gamma_tex;
+static GLint g_gamma_loc_g;
+static int g_gamma_state;              /* 0 untried, 1 ready, -1 unavailable */
+static int g_gamma_tw, g_gamma_th;
+
+static int gamma_init(void)
+{
+    if (g_gamma_state) return g_gamma_state > 0;
+    g_gamma_state = -1;
+    PFN_CreateShader cs = (PFN_CreateShader)(void *)wglGetProcAddress("glCreateShader");
+    PFN_ShaderSource ss = (PFN_ShaderSource)(void *)wglGetProcAddress("glShaderSource");
+    PFN_Uint comp = (PFN_Uint)(void *)wglGetProcAddress("glCompileShader");
+    PFN_CreateProgram cp = (PFN_CreateProgram)(void *)wglGetProcAddress("glCreateProgram");
+    PFN_Attach at = (PFN_Attach)(void *)wglGetProcAddress("glAttachShader");
+    PFN_Uint link = (PFN_Uint)(void *)wglGetProcAddress("glLinkProgram");
+    PFN_GetIv giv = (PFN_GetIv)(void *)wglGetProcAddress("glGetProgramiv");
+    PFN_GetUniLoc gul = (PFN_GetUniLoc)(void *)wglGetProcAddress("glGetUniformLocation");
+    PFN_Uni1i u1i = (PFN_Uni1i)(void *)wglGetProcAddress("glUniform1i");
+    glUseProgram_ = (PFN_Uint)(void *)wglGetProcAddress("glUseProgram");
+    glUniform1f_ = (PFN_Uni1f)(void *)wglGetProcAddress("glUniform1f");
+    if (!cs || !ss || !comp || !cp || !at || !link || !giv || !gul || !u1i || !glUseProgram_ || !glUniform1f_) {
+        logf_("gamma: no GLSL in this OpenGL driver; Gamma is ignored");
+        return 0;
+    }
+    static const char *fs =
+        "uniform sampler2D t; uniform float g;\n"
+        "void main() { vec3 c = texture2D(t, gl_TexCoord[0].st).rgb;\n"
+        "  gl_FragColor = vec4(pow(c, vec3(g)), 1.0); }\n";
+    GLuint sh = cs(0x8B30 /* GL_FRAGMENT_SHADER */);
+    ss(sh, 1, &fs, NULL); comp(sh);
+    GLuint pr = cp(); at(pr, sh); link(pr);
+    GLint ok = 0; giv(pr, 0x8B82 /* GL_LINK_STATUS */, &ok);
+    if (!ok) { logf_("gamma: shader didn't link; Gamma is ignored"); return 0; }
+    g_gamma_prog = pr;
+    g_gamma_loc_g = gul(pr, "g");
+    glUseProgram_(pr); u1i(gul(pr, "t"), 0); glUseProgram_(0);
+    glGenTextures(1, &g_gamma_tex);
+    g_gamma_state = 1;
+    logf_("gamma: ready");
+    return 1;
+}
+
+/* The context is about to go: its program and texture go with it (resolution change, restart). */
+static void gamma_gl_lost(void)
+{
+    if (g_gamma_tex) glDeleteTextures(1, &g_gamma_tex);
+    g_gamma_tex = 0; g_gamma_prog = 0; g_gamma_state = 0; g_gamma_tw = g_gamma_th = 0;
+}
+
+/* Runs after the 2D layer, before the screenshot key and the frame monitor. */
+static void gamma_pass(int ww, int wh)
+{
+    const char *v = cvar_string("Gamma");
+    float g = v ? (float)atof(v) : 1.0f;
+    if (g <= 0.0f || (g > 0.999f && g < 1.001f)) return;   /* 1.0 = unchanged; 0 or unset = as 1.0 */
+    if (!gamma_init()) return;
+    glBindTexture(GL_TEXTURE_2D, g_gamma_tex);
+    if (g_gamma_tw != ww || g_gamma_th != wh) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, ww, wh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        g_gamma_tw = ww; g_gamma_th = wh;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, ww, wh);
+    glViewport(0, 0, ww, wh);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST);
+    glEnable(GL_TEXTURE_2D);
+    glUseProgram_(g_gamma_prog);
+    glUniform1f_(g_gamma_loc_g, g);
+    glColor4f(1, 1, 1, 1);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0); glVertex2f(-1, -1);
+    glTexCoord2f(1, 0); glVertex2f(1, -1);
+    glTexCoord2f(1, 1); glVertex2f(1, 1);
+    glTexCoord2f(0, 1); glVertex2f(-1, 1);
+    glEnd();
+    glUseProgram_(0);
+    glDisable(GL_TEXTURE_2D);
+}
+
 static void present(void)
 {
     if (!g_glrc || !g_screen) return;
@@ -744,6 +880,7 @@ static void present(void)
     glEnd();
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
+    gamma_pass(ww, wh);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
     {   /* once: which input proxy is loaded (the monitor's mouse line needs v13 or later) */
         static int checked;
@@ -1163,7 +1300,8 @@ __declspec(dllexport) RMode *__cdecl GetSupportedModes(void)
         add_mode(&head, std[i][0], std[i][1], 32);
     }
     DEVMODEA dm; dm.dmSize = sizeof dm;
-    for (DWORD i = 0; EnumDisplaySettingsA(NULL, i, &dm); i++) {
+    MONITORINFOEXA mi; chosen_monitor(&mi);          /* the chosen monitor's own modes */
+    for (DWORD i = 0; EnumDisplaySettingsA(mi.szDevice, i, &dm); i++) {
         if (dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480 || dm.dmPelsWidth > 4999 || dm.dmPelsHeight > 4999) continue;
         add_mode(&head, (int)dm.dmPelsWidth, (int)dm.dmPelsHeight, 16);
         add_mode(&head, (int)dm.dmPelsWidth, (int)dm.dmPelsHeight, 32);

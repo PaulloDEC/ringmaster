@@ -31,7 +31,10 @@ Setting g_settings[] = {
     /* ---- Display */
     A(TAB_DISPLAY, "Screen", "Mode", "Fullscreen covers the whole monitor (a borderless window). Windowed uses the size below.",
       "Windowed", ST_COMBO, "0", "0=Fullscreen (borderless)|1=Windowed", 0, 0, 0),
-    LATER(TAB_DISPLAY, "Screen", "Monitor", "Which monitor to use (the primary monitor for now)."),
+    R(TAB_DISPLAY, "Screen", "Monitor", "Which monitor the game uses. Primary follows whichever monitor Windows "
+      "has as the main one. If a chosen monitor isn't connected, the game uses the primary monitor. On a "
+      "portrait monitor the game's widescreen picture fills the width, with black above and below.",
+      "Display", "Monitor", ST_MONITOR, "", NULL, 0, 0, 0),
     { TAB_DISPLAY, "Screen", "Menu and HUD resolution",
       "The 3D view always draws at the monitor's full resolution; this sets the size of the menus, HUD and text "
       "(and the window size when windowed).", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
@@ -64,7 +67,12 @@ Setting g_settings[] = {
       "Display", "FocusFallback", ST_CHECK, "1", ONOFF, 0, 0, 0),
 
     /* ---- Graphics */
-    LATER(TAB_GRAPHICS, "Picture", "Brightness", "The game's Gamma setting (Ringmaster doesn't apply it yet)."),
+    A(TAB_GRAPHICS, "Picture", "Brightness", "The game's own brightness (its Gamma setting), on the same 0-100 "
+      "scale as the slider in the game's options; 50 is the normal picture. Also changes live from the game's "
+      "menu. Ringmaster brightens only the game's picture, never the rest of the screen.",
+      "Gamma", ST_COMBO, "1.0",
+      "2.0=0 (darkest)|1.8=10|1.6=20|1.4=30|1.2=40|1.0=50 (normal)|0.8=60|0.6=70|0.4=80|0.2=90|0.05=100 (brightest)",
+      0, 0, 0),
     LATER(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges."),
     R(TAB_GRAPHICS, "Picture", "Texture filtering", "How the game's textures are smoothed. Nearest: blocky "
       "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
@@ -649,6 +657,7 @@ static int add_row(CheckRow *rows, int *n, int max, int kind, const char *what, 
 static void value_label(const Setting *s, const char *v, char *out, int len)
 {
     if (s->type == ST_RES) { snprintf(out, len, "%s x %s", v, s->cur2); return; }
+    if (s->type == ST_MONITOR) { snprintf(out, len, "%s", *v ? v : "the primary monitor"); return; }
     if (s->type == ST_CHECK && s->choices) {
         char on[RM_VAL]; const char *bar = strchr(s->choices, '|');
         snprintf(on, sizeof on, "%.*s", bar ? (int)(bar - s->choices) : (int)strlen(s->choices), s->choices);

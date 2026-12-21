@@ -8,7 +8,7 @@
 #include <string.h>
 #include "settings.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 13)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 14)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
@@ -84,6 +84,67 @@ static int split(const char *s, char items[][160], int max)
     return n;
 }
 
+/* ---- monitors. A monitor is saved by its Windows device name, which stays the same when the
+   monitors are rearranged; "" means the primary monitor. */
+typedef struct { char dev[32]; RECT r; int primary; } MonInfo;
+static MonInfo g_mons[16];
+static int g_nmons;
+static BOOL CALLBACK mon_enum_cb(HMONITOR m, HDC dc, LPRECT rc, LPARAM lp)
+{
+    (void)dc; (void)rc; (void)lp;
+    if (g_nmons >= 16) return FALSE;
+    MONITORINFOEXA mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    if (!GetMonitorInfoA(m, (MONITORINFO *)&mi)) return TRUE;
+    MonInfo *o = &g_mons[g_nmons++];
+    snprintf(o->dev, sizeof o->dev, "%s", mi.szDevice);
+    o->r = mi.rcMonitor; o->primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    return TRUE;
+}
+static void mon_list(void) { g_nmons = 0; EnumDisplayMonitors(NULL, NULL, mon_enum_cb, 0); }
+/* the monitor a setting value names (NULL if "" or not connected: the primary is used) */
+static const MonInfo *mon_find(const char *dev)
+{
+    if (!dev || !*dev) return NULL;
+    for (int k = 0; k < g_nmons; k++) if (!_stricmp(g_mons[k].dev, dev)) return &g_mons[k];
+    return NULL;
+}
+static const MonInfo *mon_primary(void)
+{
+    for (int k = 0; k < g_nmons; k++) if (g_mons[k].primary) return &g_mons[k];
+    return g_nmons ? &g_mons[0] : NULL;
+}
+/* "Monitor 2: 1080 x 1920, portrait, left of the primary" */
+static void mon_label(const MonInfo *m, char *out, size_t n)
+{
+    const char *d = m->dev; const char *num = d + strlen(d);
+    while (num > d && num[-1] >= '0' && num[-1] <= '9') num--;
+    int w = m->r.right - m->r.left, h = m->r.bottom - m->r.top;
+    const MonInfo *p = mon_primary();
+    const char *where = "";
+    if (m->primary) where = ", primary";
+    else if (p) {
+        if (m->r.right <= p->r.left) where = ", left of the primary";
+        else if (m->r.left >= p->r.right) where = ", right of the primary";
+        else if (m->r.bottom <= p->r.top) where = ", above the primary";
+        else if (m->r.top >= p->r.bottom) where = ", below the primary";
+    }
+    snprintf(out, n, "Monitor %s: %d x %d%s%s", *num ? num : d, w, h, h > w ? ", portrait" : "", where);
+}
+/* the device whose display modes the resolution list shows (NULL = primary) */
+static const char *mon_current_dev(void)
+{
+    for (int k = 0; k < g_nsettings; k++)
+        if (g_settings[k].type == ST_MONITOR) { const MonInfo *m = mon_find(g_settings[k].cur); return m ? m->dev : NULL; }
+    return NULL;
+}
+static void mon_set_res_default(void)
+{
+    mon_list();
+    const MonInfo *m = mon_find(mon_current_dev());
+    if (!m) m = mon_primary();
+    if (m) settings_set_monitor_default(m->r.right - m->r.left, m->r.bottom - m->r.top);
+}
+
 static void fill_combo(int i)
 {
     Setting *s = &g_settings[i];
@@ -94,7 +155,8 @@ static void fill_combo(int i)
         char seen[128][24]; int ns = 0;
         DEVMODEA dm; dm.dmSize = sizeof dm;
         int w[128], h[128];
-        for (DWORD k = 0; EnumDisplaySettingsA(NULL, k, &dm) && ns < 120; k++) {
+        const char *dev = mon_current_dev();
+        for (DWORD k = 0; EnumDisplaySettingsA(dev, k, &dm) && ns < 120; k++) {
             if (dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480) continue;
             char b[24]; snprintf(b, sizeof b, "%lux%lu", dm.dmPelsWidth, dm.dmPelsHeight);
             int dup = 0; for (int q = 0; q < ns; q++) if (!strcmp(seen[q], b)) dup = 1;
@@ -118,6 +180,28 @@ static void fill_combo(int i)
             int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)b);
             SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)(w[q] * 10000 + h[q]));
             if (w[q] == cw && h[q] == chh) sel = idx;
+        }
+    } else if (s->type == ST_MONITOR) {
+        mon_list();
+        const MonInfo *p = mon_primary();
+        char l[160], pl[120] = "";
+        if (p) {
+            mon_label(p, pl, sizeof pl);
+            char *cut = strstr(pl, ", primary"); if (cut) *cut = 0;
+        }
+        snprintf(l, sizeof l, "Primary monitor%s%s%s", *pl ? " (currently " : "", pl, *pl ? ")" : "");
+        sel = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+        SendMessageA(c, CB_SETITEMDATA, sel, (LPARAM)100);
+        for (int k = 0; k < g_nmons; k++) {
+            mon_label(&g_mons[k], l, sizeof l);
+            int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+            SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)k);
+            if (*s->cur && !_stricmp(g_mons[k].dev, s->cur)) sel = idx;
+        }
+        if (*s->cur && !mon_find(s->cur)) {   /* saved, but not connected now */
+            snprintf(l, sizeof l, "%s (not connected: the primary is used)", s->cur);
+            sel = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+            SendMessageA(c, CB_SETITEMDATA, sel, (LPARAM)-1);
         }
     } else {
         char items[16][160]; int n = split(s->choices, items, 16), any = 0;
@@ -159,7 +243,7 @@ static void show_values(void)
             SendMessageA(g_ctl[i].ctl, BM_SETCHECK, val_equal(s->cur, items[0]) ? BST_CHECKED : BST_UNCHECKED, 0);
             break;
         }
-        case ST_COMBO: case ST_RES: fill_combo(i); break;
+        case ST_COMBO: case ST_RES: case ST_MONITOR: fill_combo(i); break;
         case ST_NUMBER: SetWindowTextA(g_ctl[i].ctl, s->cur); break;
         default: break;
         }
@@ -263,7 +347,7 @@ static void layout_page(int tab)
             dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, ry + S(4), W - 2 * m - S(28), rowh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
         } else {
             dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, ry + S(4), labw, rowh - S(4), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
-            int ch = s->type == ST_COMBO || s->type == ST_RES ? S(300) : S(23);
+            int ch = s->type == ST_COMBO || s->type == ST_RES || s->type == ST_MONITOR ? S(300) : S(23);
             int cw = s->type == ST_CHECK ? S(24) : s->type == ST_NUMBER ? S(90) : ctlw;
             dw = DeferWindowPos(dw, g_ctl[i].ctl, NULL, x + labw + S(8), ry + S(1), cw, ch, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
         }
@@ -496,6 +580,18 @@ static void on_setting(int i, int code)
         snprintf(s->cur, RM_VAL, "%d", d / 10000); snprintf(s->cur2, RM_VAL, "%d", d % 10000);
         break;
     }
+    case ST_MONITOR: {
+        if (code != CBN_SELCHANGE) return;
+        int sel = (int)SendMessageA(c, CB_GETCURSEL, 0, 0);
+        int k = (int)SendMessageA(c, CB_GETITEMDATA, sel, 0);
+        if (k < 0) return;                                  /* the not-connected entry: keep it */
+        snprintf(s->cur, RM_VAL, "%s", k == 100 || k >= g_nmons ? "" : g_mons[k].dev);
+        /* the resolution list shows the chosen monitor's modes, and its default is that monitor's size */
+        mon_set_res_default();
+        for (int r = 0; r < g_nsettings; r++)
+            if (g_settings[r].type == ST_RES) { fill_combo(r); update_label(r); }
+        break;
+    }
     case ST_NUMBER:
         if (code != EN_CHANGE) return;
         GetWindowTextA(c, s->cur, RM_VAL);
@@ -643,7 +739,7 @@ static void create_controls(void)
         case ST_CHECK:
             g_ctl[i].ctl = CreateWindowExA(0, "BUTTON", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
             break;
-        case ST_COMBO: case ST_RES:
+        case ST_COMBO: case ST_RES: case ST_MONITOR:
             g_ctl[i].ctl = CreateWindowExA(0, "COMBOBOX", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
             break;
         case ST_NUMBER:
@@ -862,6 +958,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
     settings_set_monitor_default(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     settings_load();
+    mon_set_res_default();          /* the chosen monitor's size, once its setting is read */
 
     int direct = has_arg(cmd, "-play") || self_get_int("StartDirect", 0);
     if (has_arg(cmd, "-settings") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) direct = 0;
