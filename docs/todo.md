@@ -414,8 +414,7 @@ buttons, Bindings tab, controller settings on the Controls tab. Details in findi
 To confirm in the game:
 - look stick: right way up, speed the same at different frame rates
 - menus, cutscene skip and movies by controller
-- wheel on next / previous weapon: one weapon per notch
-- bindings survive the game's own save, a new profile, and a visit to its own controls menu
+- bindings survive a new profile and a visit to the game's own controls menu
 
 Later, if wanted:
 - other non-XInput controllers (PS4 / PS5 done in test 90; Paul: those two are enough)
@@ -426,3 +425,13 @@ Later, if wanted:
 - Native PS4 / PS5 controllers: built (proxy v15, launcher test 16, package test 90), TO BE CONFIRMED on
   USB and Bluetooth. Paul: PS4 and PS5 are enough, no PS1-PS3.
 - His cfg files read correctly; profiles do hold bindings.
+
+## Paul, 22 Dec (after test 89)
+- Wheel on next / previous weapon: DONE, "worked perfectly". His files after that session keep every binding
+  in both autoexec.cfg and the profile.
+
+## Sound (22 Dec, research in findings.md; Paul has no complaints, nothing started)
+1. Smoother panning: refresh playing sounds every frame or every 10-20 ms instead of 100 ms.
+2. Music synth at 44.1 kHz instead of the default; read back what Windows gives; needs an A/B by ear.
+3. Test only: music on the Steam Deck; `3DSoundProvider` DirectSound3D software with surround speakers.
+Not recommended: replacing Miles, EAX, headphone 3D, recorded music.

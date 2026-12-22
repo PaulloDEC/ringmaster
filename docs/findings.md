@@ -661,3 +661,30 @@ running 32-bit game, which way is up on the look stick, and real controllers.
   second; they are never mixed, since tools such as DS4Windows show one pad twice.
 - Checked with a pipe standing in for the controller, in 32-bit Wine. Not checked: a real one, and how
   fast Windows reports a Bluetooth controller switched off mid-press (until then its last state holds).
+
+## Sound and music (22 Dec 2026, research only, no code changed)
+
+From client.exe and cshell.dll 1.13. Not looked at: the sound and music files themselves, mss32.dll.
+
+**Effects** (Miles 5.0f through DirectSound):
+- `cshell 0x200dc510` opens 44.1 kHz, 16-bit, stereo (0xac44, 0x10); `client 0x1d124e0`. Voices from
+  autoexec.cfg: `MaxSWVoices` 32, `Max3DVoices` 16. The engine caps the total at 128. When voices run out,
+  the lowest-ranked sound (priority plus volume / distance) gives way (`0x1d13bb0`).
+- Default provider "None" = the engine's own stereo (`0x1d11b40`): volume linear between the inner and
+  outer radius; pan clamped to 75% either side; sounds behind up to 25% quieter. That is the only rear cue.
+- **Playing sounds are refreshed every 100 ms only.** `0x1d13c2b add edi, 0x64` (file 0x73c2b, bytes
+  83 C7 64) sets the next time; the flag +0x648 gates volume, pan, 3D position and listener
+  orientation. So pan and volume move in ten steps a second, whatever the frame rate.
+- Reverb: set once at start-up, volume only (`ReverbLevel`), environment 0. No level or event changes the
+  environment, so EAX has nothing level-specific to bring back.
+- 3D providers are Miles plug-ins (.m3d) from 1999, matched by name (`0x1d13050`).
+
+**Music** (DirectMusic, driven by cshell itself, `0x200ce646` / `0x200ce869`):
+- Interactive: groove / intensity / transitions from game events; not a recording.
+- The synth port is opened with only the channel groups set (`dwValidParams` 2, one group), so sample rate
+  and voice count are Windows' defaults. The documented DirectMusic default is 22050 Hz (stated for
+  DMUS_AUDIOPARAMS; for this port it is inferred, to be read back at run time).
+- Asking for 44100: `dwValidParams` 0x12 and `dwSampleRate` at +0x14, before CreatePort (`0x200ce920`).
+- Risk: DirectMusic is a legacy component. Others report missing tracks in Drakan on Windows 11 23H2 and
+  one user on Windows 10; not seen here. Under Wine / Proton its support has long been partial: test on
+  the Steam Deck.
