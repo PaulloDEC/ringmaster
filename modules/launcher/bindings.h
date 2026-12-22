@@ -31,7 +31,7 @@ int  bindings_get(int action, int col);              /* the input in a cell, or 
 int  bindings_extra(int action, int *out, int max);  /* further keys beyond the two shown */
 int  bindings_owner(int input, int except);          /* the action using this input, or -1 */
 void bindings_set(int action, int col, int input);   /* moves the input here; IN_NONE clears */
-void bindings_reset_keys(void);                      /* keyboard and mouse as default.cfg has them */
+void bindings_reset_keys(int original);              /* keyboard and mouse: Ringmaster's layout, or as default.cfg has them */
 void bindings_reset_pad(void);                       /* Ringmaster's controller layout */
 int  bindings_have_defaults(void);                   /* default.cfg has bindings to go back to */
 int  bindings_dirty(void);                           /* the player changed something */

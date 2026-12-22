@@ -39,7 +39,7 @@ shows a small marker.
 | Window size (windowed only) | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
 | HUD size | 50-150 % (100 = as at 1280 x 720) | ringmaster_ren.ini `HudSize` | 100 |
 | HUD on ultrawide screens | Near the middle / At the edges | ringmaster_ren.ini `HudMiddle` 1 / 0 | Near the middle |
-| Menu and HUD scaling | Smooth / Crisp pixels | ringmaster_ren.ini `UiFilter` 1 / 2 | Smooth |
+| Menu and HUD scaling | Smooth / Crisp pixels | ringmaster_ren.ini `UiFilter` 1 / 2 | Crisp pixels |
 | Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
 | Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
 | VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |
@@ -53,7 +53,7 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 |---|---|---|---|
 | Brightness *(later)* | slider | autoexec `Gamma` | 1.0 |
 | Anti-aliasing | Off / 2x / 4x / 8x | ringmaster_ren.ini `Antialiasing` 0 / 2 / 4 / 8 | 2x |
-| Texture filtering | Nearest / Bilinear (original) / Trilinear / Anisotropic 2x, 4x, 8x, 16x | ringmaster_ren.ini `[Display] TextureFilter` 0-6 | Trilinear (2) |
+| Texture filtering | Nearest / Bilinear (original) / Trilinear / Anisotropic 2x, 4x, 8x, 16x | ringmaster_ren.ini `[Display] TextureFilter` 0-6 | Anisotropic 8x (5) |
 | 3D resolution | 50-400 % or 240-720 lines, each with its size in pixels | ringmaster_ren.ini `Resolution3D` | 100 |
 | Low-resolution scaling | Smooth / Crisp pixels | ringmaster_ren.ini `Filter3D` 1 / 2 | Smooth |
 | Detail level | Low / Medium / High (the game's Global Detail) | autoexec `c_GlobalDetail` | High (2) |
@@ -85,6 +85,10 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 | Controller | on/off, menus, look speed (two), response, invert, swap sticks, dead zones (two), trigger point, gentle tilt | dinput_proxy.ini `[Controller]` |
 
 ### Tab: Bindings (22 Dec)
+
+Default keys for a game that never ran (and "Reset keys..."): the original's, with WASD to move, E swim up, Q Hawk Eyes, R Rage Orb (the
+original has no key for it), G Jack-in-the-box, wheel down / up next / previous weapon. F and Look up have nothing. Existing bindings are
+never changed.
 A table: action, keyboard / mouse, second key, controller. Double-click (or Space) and press the
 key, button, wheel direction or controller button; Delete clears. A key already in use is moved
 only after asking. The look stick, Start (menu) and the console key can't be bound. Buttons put

@@ -1070,7 +1070,7 @@ static void create_controls(void)
     }
     g_bchange = CreateWindowExA(0, "BUTTON", "Change...", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BCHANGE, g_inst, NULL);
     g_bclear = CreateWindowExA(0, "BUTTON", "Clear", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BCLEAR, g_inst, NULL);
-    g_bkeys = CreateWindowExA(0, "BUTTON", "Keys: back to the game's own", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BKEYS, g_inst, NULL);
+    g_bkeys = CreateWindowExA(0, "BUTTON", "Reset keys...", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BKEYS, g_inst, NULL);
     g_bpad = CreateWindowExA(0, "BUTTON", "Controller: back to the default", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BPAD, g_inst, NULL);
 
     HWND cp = g_pages[TAB_CHECK];
@@ -1234,9 +1234,13 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case ID_BCHANGE: bind_change(); return 0;
         case ID_BCLEAR: bind_clear(); return 0;
         case ID_BKEYS:
-            if (MessageBoxA(h, "Put every keyboard and mouse binding back to the game's own (from default.cfg)?\n\nThe controller stays as it is. Nothing is written until you Save or Play.",
-                            "Ringmaster", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0;
-            bindings_reset_keys(); show_bindings(); update_status(); return 0;
+        {
+            int a = MessageBoxA(h, "Replace every keyboard and mouse binding with Ringmaster's layout (WASD)?\n\nYes: Ringmaster's layout\nNo: the original game's layout (ESDF)\nCancel: leave them as they are\n\n"
+                                "The controller stays as it is. Nothing is written until you Save or Play.", "Ringmaster", MB_YESNOCANCEL | MB_ICONQUESTION);
+            if (a != IDYES && a != IDNO) return 0;
+            bindings_reset_keys(a == IDNO);
+        }
+            show_bindings(); update_status(); return 0;
         case ID_BPAD:
             if (MessageBoxA(h, "Put the controller's buttons back to Ringmaster's layout?\n\nKeyboard and mouse stay as they are. Nothing is written until you Save or Play.",
                             "Ringmaster", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0;

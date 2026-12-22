@@ -98,7 +98,7 @@ int main(int argc, char **argv)
     CHECK(strstr(get("autoexec.cfg"), "\"##200\" 0.000000 0.000000 \"\""), "the up arrow it replaced is cleared");
 
     /* 5. back to the game's keys */
-    bindings_reset_keys(); save();
+    bindings_reset_keys(1); save();
     CHECK(bindings_get(fwd, 0) == 0x11 && bindings_get(use, 0) == 0x21 && bindings_get(jump, 0) == 0x39 && bindings_get(prev, 0) == IN_NONE && bindings_get(fire, 0) == IN_MOUSE, "keys as in default.cfg");
     CHECK(strstr(get("autoexec.cfg"), "\"##x-axis\" 0.000000 0.000000 \"Axis1\""), "mouse look still there");
 
@@ -188,6 +188,15 @@ int main(int argc, char **argv)
     x = strstr(s, "rangebind \"##mouse\" \"##x-axis\""); xs = strstr(s, "scale \"##mouse\" \"##x-axis\" 0.046250"); y = strstr(s, "rangebind \"##mouse\" \"##y-axis\"");
     CHECK(x && xs > x && y && strstr(y, "scale \"##mouse\" \"##y-axis\" 0.046250"), "repaired:\n%s", s);
     CHECK(!settings_upkeep(), "once"); }
+    /* Ringmaster's keys on a new game, with the official default.cfg if it is here */
+    { static char b[16384]; const char *p = getenv("KPC_DEFAULT_CFG"); FILE *f = p ? fopen(p, "rb") : NULL; if (f) { b[fread(b, 1, sizeof b - 1, f)] = 0; fclose(f);
+    fresh("\"c_FOV\" \"90\"\r\n", b, NULL, 1); bindings_reset_keys(0); save(); settings_load();
+    static const struct { const char *c; int in; } w[] = { {"Forward",0x11},{"Backward",0x1F},{"StrafeLeft",0x1E},{"StrafeRight",0x20},{"MoveUp",0x12},{"UseHawkEyes",0x10},{"UseRageOrb",0x13},{"UseJackInTheBox",0x22},{"NextWeapon",IN_WHEEL_DOWN},{"PrevWeapon",IN_WHEEL_UP} };
+    for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) CHECK(bindings_get(act(w[i].c), 0) == w[i].in || bindings_get(act(w[i].c), 1) == w[i].in, "%s is on %s", w[i].c, nm(bindings_get(act(w[i].c), 0)));
+    CHECK(!settings_upkeep(), "stable");
+    for (int a = 0; a < k_nactions; a++) printf("  %-28s %-14s %-14s %s\n", k_actions[a].label, nm(bindings_get(a, 0)), nm(bindings_get(a, 1)), nm(bindings_get(a, 2)));
+    for (int a = 0; a < k_nactions; a++) for (int c = 0; c < 2; c++) for (int a2 = a + 1; a2 < k_nactions; a2++) for (int c2 = 0; c2 < 2; c2++) CHECK(bindings_get(a, c) == IN_NONE || bindings_get(a, c) != bindings_get(a2, c2), "%s does both %s and %s", nm(bindings_get(a, c)), k_actions[a].label, k_actions[a2].label);
+    } }
     printf("bindings: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

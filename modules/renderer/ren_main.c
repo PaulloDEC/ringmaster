@@ -228,7 +228,7 @@ static int g_w, g_h;                /* the 2D screen the game draws on (ui.h), n
 static int g_winw, g_winh;          /* the window's size in windowed mode: the game's own mode */
 static int g_ui_on;                 /* the 2D screen has the monitor's shape and the input proxy handles menus */
 static int g_hud_middle = 1;        /* [Display] HudMiddle */
-static int g_ui_filter = 1;         /* [Display] UiFilter */
+static int g_ui_filter = 2;         /* [Display] UiFilter */
 static int g_hor_plus = 1;
 static uint16_t *g_screen;          /* RGB565, g_w x g_h */
 static int g_texW, g_texH;
@@ -1142,7 +1142,7 @@ static int __cdecl r_Init(RenderInit *in)
         int want = (int)GetPrivateProfileIntA("Display", "WideUi", 1, ini);
         int size = (int)GetPrivateProfileIntA("Display", "HudSize", 100, ini);
         g_hud_middle = (int)GetPrivateProfileIntA("Display", "HudMiddle", 1, ini);
-        g_ui_filter = (int)GetPrivateProfileIntA("Display", "UiFilter", 1, ini);
+        g_ui_filter = (int)GetPrivateProfileIntA("Display", "UiFilter", 2, ini);
         g_ui_on = want && h && GetProcAddress(h, "RingmasterUiMode");
         g_movie_on = 0;
         if (g_ui_on) {
@@ -1215,7 +1215,7 @@ static int __cdecl r_Init(RenderInit *in)
         { extern int g_portrait_zoom; g_portrait_zoom = (int)GetPrivateProfileIntA("Display", "PortraitZoomOut", 110, ini); }
         { extern int g_decal_max; g_decal_max = (int)GetPrivateProfileIntA("Display", "Decals", 1024, ini); }
         { extern int g_key_flat; g_key_flat = (int)GetPrivateProfileIntA("Display", "KeyFlatSprites", 1, ini); }
-        { extern int g_tex_filter; g_tex_filter = (int)GetPrivateProfileIntA("Display", "TextureFilter", 2, ini); }
+        { extern int g_tex_filter; g_tex_filter = (int)GetPrivateProfileIntA("Display", "TextureFilter", 5, ini); }
         { extern int g_chrome_on; g_chrome_on = (int)GetPrivateProfileIntA("Display", "Chrome", 1, ini); }
         { extern int g_dlights_on; g_dlights_on = (int)GetPrivateProfileIntA("Display", "DynamicLights", 1, ini); }
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }

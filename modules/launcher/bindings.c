@@ -44,6 +44,14 @@ static const struct { int pb; const char *cmd; } k_pad_default[] = {
     { PB_LT, "UseRageOrb" }, { PB_BACK, "Toggle_Clue_Display" },
 };
 
+/* Ringmaster's keys, on top of default.cfg's (Paul, 22 Dec): WASD instead of the original's ESDF, and what that moves.
+   NULL = the key does nothing (F stepped right). Look up loses its key, A. */
+static const struct { int in; const char *cmd; } k_key_default[] = {
+    { 0x11, "Forward" }, { 0x1F, "Backward" }, { 0x1E, "StrafeLeft" }, { 0x20, "StrafeRight" },           /* W S A D */
+    { 0x12, "MoveUp" }, { 0x10, "UseHawkEyes" }, { 0x13, "UseRageOrb" }, { 0x22, "UseJackInTheBox" },     /* E Q R G */
+    { 0x21, NULL }, { IN_WHEEL_DOWN, "NextWeapon" }, { IN_WHEEL_UP, "PrevWeapon" },
+};
+
 /* ------------------------------------------------------------ the table */
 enum { D_KEY, D_MOUSE, D_PAD, D_NDEV };
 static const char *const k_dev[D_NDEV] = { "##keyboard", "##mouse", "##joystick" };
@@ -318,7 +326,7 @@ void bindings_set(int a, int col, int in)
 /* ------------------------------------------------------------ whole layouts */
 int bindings_have_defaults(void) { for (int i = 0; i < g_ndef; i++) if (g_def[i].dev != D_PAD && g_def[i].n) return 1; return 0; }
 
-void bindings_reset_keys(void)
+void bindings_reset_keys(int original)
 {
     if (!bindings_have_defaults()) return;
     for (int i = 0; i < g_nt; i++) {
@@ -331,6 +339,9 @@ void bindings_reset_keys(void)
         Trig *t = get_trig(d->dev, d->id);
         t->n = d->n; memcpy(t->e, d->e, sizeof t->e); t->dirty = 1;
     }
+    const int nk = sizeof k_key_default / sizeof k_key_default[0];
+    for (int i = 0; !original && i < nk; i++) { int dev, id; if (input_trig(k_key_default[i].in, &dev, &id)) { Trig *t = get_trig(dev, id); t->n = 0; t->dirty = 1; } }
+    for (int i = 0; !original && i < nk; i++) if (k_key_default[i].cmd) bind_input(k_key_default[i].in, k_key_default[i].cmd);
     fill_cells();
     g_dirty = 1;
 }

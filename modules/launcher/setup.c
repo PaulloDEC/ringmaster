@@ -5,6 +5,7 @@
 #include "setup.h"
 #include "install.h"
 #include "settings.h"
+#include "bindings.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -118,7 +119,8 @@ static void first_settings(const char *dir)
     char err[256], keep[260]; static CheckRow rows[256];
     snprintf(keep, sizeof keep, "%s", g_game); snprintf(g_game, sizeof g_game, "%s", dir);
     settings_set_monitor_default(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    settings_new_autoexec(); settings_load();
+    int first = settings_new_autoexec(); settings_load();
+    if (first) bindings_reset_keys(0);                 /* never played: Ringmaster's keys. A player's own are left alone */
     int n = checks_run(rows, 256);
     for (int i = 0; i < n; i++) if (rows[i].kind == 1) checks_fix(&rows[i]);
     settings_save(err, sizeof err);

@@ -56,7 +56,7 @@ Setting g_settings[] = {
       "Display", "HudMiddle", ST_COMBO, "1", "1=Near the middle|0=At the screen's edges", 0, 0, 0),
     R(TAB_DISPLAY, "Menus and HUD", "Menu and HUD scaling", "How the game's low-resolution 2D artwork is enlarged. Smooth: rounded edges, no visible "
       "pixels. Crisp pixels: every pixel of the artwork becomes a clean, hard-edged block.",
-      "Display", "UiFilter", ST_COMBO, "1", "1=Smooth|2=Crisp pixels", 0, 0, 0),
+      "Display", "UiFilter", ST_COMBO, "2", "1=Smooth|2=Crisp pixels", 0, 0, 0),
     R(TAB_DISPLAY, "View", "Widescreen view", "Fill: keep the 4:3 vertical view and show more at the sides. "
       "Original: the game's own field of view (crops the top and bottom on wide screens).",
       "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),
@@ -109,7 +109,7 @@ Setting g_settings[] = {
       "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
       "Trilinear: smooth with no steps. Anisotropic: trilinear, and floors and walls also stay sharp at shallow "
       "angles; higher is sharper and costs a little more. Takes effect the next time the game starts.",
-      "Display", "TextureFilter", ST_COMBO, "2",
+      "Display", "TextureFilter", ST_COMBO, "5",
       "0=Nearest|1=Bilinear (original)|2=Trilinear|3=Anisotropic 2x|4=Anisotropic 4x|5=Anisotropic 8x|6=Anisotropic 16x",
       0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The game's overall detail level.",
