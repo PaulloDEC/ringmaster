@@ -901,3 +901,18 @@ Paul: blood from before the load stays. On such a load the server keeps the leve
 calls 0x1ca2ec0: it frees every polygon's decal list and calls render table +0xe8, where the original empties its pool (0x1001a6b0 ->
 0x10016170). Ringmaster ignored that call (logged as "UnknownE8") and emptied its pool only when the level's address changed, which it
 doesn't here. Now `w3d_level_reset()`; it also makes the chrome fallback look again, since the game sets its environment map anew.
+
+## Lightning to the middle of the level (22 Dec 2026, a bug in cshell 1.13)
+
+Paul saw a bolt in R2M1 that vanished when he came near. His snapshot: a line system from (-45, 317, 896), the enemy spawner `Ronkeklut`, to exactly
+(0, 0, 0), and a glow sprite at each end. The effect (vtable 0x200fe280) was type 0x19, object to object, `#Base3` to `#Top4`, second object 0.
+
+- An enemy spawner is two models, a base and a top, with arcs between them sent by the server as effect messages: 0x19 object to object,
+  0x1a place to place, 0x1b object to place. One handler, cshell 0x20060c50.
+- The server sends each PC only the objects near it. From far away the base was there and the top wasn't, so the message's second object read as 0.
+- The handler leaves if the first object is missing (0x20060c72) but doesn't check the second. The update (0x20061490) then asks a missing object
+  for its position, and the far end stays at the zeros it was made with. Nearer, the top exists and the arcs are right.
+
+`gamefix_lightning` (proxy v23) leaves the handler when a 0x19 message has no second object, after the whole message is read. Tested by calling the
+real handler before and after, for all three kinds (`gamefix_test.c`).
+

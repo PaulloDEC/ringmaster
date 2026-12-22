@@ -141,6 +141,25 @@ int gamefix_charselect(BYTE *cs)
     return put_code(cs + 0x8BCE, old, fix, N);
 }
 
+/* ---- lightning to nowhere. The server's "lightning from this object to that one" (type 0x19; cshell 0x20060c50) makes
+ * the effect even when the second object isn't on this PC, as with an enemy spawner whose top is out of sight: the server
+ * hasn't sent it. The far end is then never filled in and the bolt runs to 0, 0, 0, the middle of the level (R2M1, Paul,
+ * 22 Dec). The function checks the first object that way itself; here the same for the second, once the message is read. */
+int gamefix_lightning(BYTE *cs)
+{
+    static const BYTE old[] = { 0x8B, 0xE8, 0x8B, 0x11, 0xFF, 0x52, 0x44, 0x88, 0x44, 0x24, 0x10 };   /* 0x20060daa: mov ebp, eax (the second object); read the last byte */
+    static BYTE *code;
+    BYTE *at = cs + 0x60DAA, fix[sizeof old]; LONG rel;
+    if (!code && !(code = VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE))) return 0;
+    BYTE *c = code + (code[0] ? 32 : 0);               /* a second copy of the game code gets its own */
+    memcpy(c, old, sizeof old); c += sizeof old;
+    *c++ = 0x85; *c++ = 0xED; *c++ = 0x0F; *c++ = 0x84; rel = (LONG)(cs + 0x61116 - (c + 4)); memcpy(c, &rel, 4); c += 4;      /* none: to the function's end */
+    *c++ = 0xE9; rel = (LONG)(cs + 0x60DB5 - (c + 4)); memcpy(c, &rel, 4); c += 4;                                       /* else on as before */
+    c -= sizeof old + 8 + 5;
+    memset(fix, 0x90, sizeof fix); fix[0] = 0xE9; rel = (LONG)(c - (at + 5)); memcpy(fix + 1, &rel, 4);
+    return put_code(at, old, fix, sizeof old);
+}
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
@@ -149,6 +168,8 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     DWORD err = GetLastError();
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
+    if (m && is_cshell((const BYTE *)m))
+        logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_ui)
         logf_("[ui] menu and HUD hooks: %s", uiscale_cshell((BYTE *)m) ? "in place" : "left out (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_rate)

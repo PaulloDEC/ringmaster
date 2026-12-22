@@ -40,6 +40,28 @@ static void turns(BYTE *cl, int type, float step, int flags, float *most, int *s
     *uneven = (float)(100 * sqrt(s2 / n) / fabs(step * 0.3)); *end = fabsf(remainderf(last - now, 360));
 }
 
+/* the game's own handler for a lightning message, with a pretend engine: how many effects does it make? */
+static int g_words[4], g_nword, g_bytes, g_obj2;
+#define TC __attribute__((thiscall))
+static int TC m_byte(void *c, void *m) { (void)c; (void)m; g_bytes++; return 0; }
+static int TC m_word(void *c, void *m) { (void)c; (void)m; return g_words[g_nword++ & 3]; }
+static int TC m_obj(void *c, void *m) { (void)c; (void)m; return g_obj2; }
+static void TC m_pos(void *c, void *m, float *p) { (void)c; (void)m; p[0] = 1; p[1] = 2; p[2] = 3; }
+static int __cdecl any(void) { return 0; }
+static int __attribute__((noinline)) lightning(BYTE *cs, int type, int obj1, int obj2, float end[3], void **who)
+{
+    static void *vt[0x100], *cl[0x200]; static char *names[2] = { "#Base3", "#Top4" }; static void *nl[3] = { names, 0, 0 }; static void *none[3];
+    struct { DWORD a; int cap, n; BYTE **e; } mgr = { 0, 4, 0, NULL }; BYTE *made[4] = { 0 }; mgr.e = made;
+    for (int i = 0; i < 0x200; i++) cl[i] = (void *)any;
+    vt[0x44 / 4] = (void *)m_byte; vt[0x48 / 4] = (void *)m_word; vt[0x64 / 4] = (void *)m_obj; vt[0x5C / 4] = (void *)m_pos; cl[0] = vt;
+    *(void **)(cs + 0x1C8DFC) = cl; *(void **)(cs + 0x1D1734) = nl; *(void **)(cs + 0x1D1714) = none;
+    g_words[0] = g_words[1] = 0x244; g_nword = g_bytes = 0; g_obj2 = obj2;
+    int objs[8] = { obj1 };
+    ((void (TC *)(void *, int *, int, void *))(void *)(cs + 0x60C50))(&mgr, objs, type, &mgr);
+    if (mgr.n) { memcpy(end, made[0] + 0x9C, 12); *who = *(void **)(made[0] + 0xC); }
+    return mgr.n;
+}
+
 int main(int argc, char **argv)
 {
     static BYTE me[0x1000]; if (argc < 3) return 2; setvbuf(stdout, NULL, _IONBF, 0);
@@ -78,6 +100,15 @@ int main(int argc, char **argv)
             CHECK(si == page && l.on == 0 && l.len == 1.5f && l.at == (on ? 0.75f : 0.0f), "fade set up (%d): %g of %g", on, l.at, l.len);
         }
         CHECK(cs[0x8C24] == 0x80 && cs[0x8C25] == 0xBE, "normal drawing follows");
+    }
+    if (cs) {
+        float e[3] = { 9, 9, 9 }; void *w = NULL; static BYTE a[0x200], b[0x200]; int A = (int)(INT_PTR)a, B = (int)(INT_PTR)b;
+        int n = lightning(cs, 0x19, A, 0, e, &w), by = g_bytes; CHECK(n == 1 && !w && !e[0] && !e[1] && !e[2], "lightning to a missing object, unpatched: %d bolt, to %g %g %g: that is the fault", n, e[0], e[1], e[2]);
+        CHECK(gamefix_lightning(cs) == 1, "lightning changed"); CHECK(gamefix_lightning(cs) == 0, "not twice");
+        CHECK(lightning(cs, 0x19, A, 0, e, &w) == 0 && g_bytes == by, "now none, and the message is still read to its end (%d bytes)", g_bytes);
+        CHECK(lightning(cs, 0x19, A, B, e, &w) == 1 && w == b, "between two objects as before");
+        CHECK(lightning(cs, 0x19, 0, B, e, &w) == 0, "no first object: none, as before");
+        CHECK(lightning(cs, 0x1A, 0, 0, e, &w) == 1, "from place to place as before"); CHECK(lightning(cs, 0x1B, A, 0, e, &w) == 1, "from an object to a place as before");
     }
     CHECK(cs != NULL, "cshell.dll loaded for real at %p (error %lu)", cs, cs ? 0 : GetLastError());
     if (cs) {
