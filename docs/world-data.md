@@ -307,7 +307,8 @@ surface flags 0x169 = +0x8, textures with alpha) at y -584 and -512, and a 271-p
 (surfaces 0x1081, texture-flag high words 0-7). The 271-poly piece was drawn last and covered
 the clouds; test 33 draws objects with flag 0x2000 after the rest. The cloud objects don't move
 between snapshots (+324 transform and position unchanged) and the SetGlobalPan structs are
-all zero, so what animates the clouds is still unknown. cshell.dll has PanSky, PanSkyTexture,
+all zero. (Solved 22 Dec: the objects stay put, but their surfaces have the Pan effect, and the engine
+rewrites the polygons' texture coordinates every frame; see findings.md, "Level survey".) cshell.dll has PanSky, PanSkyTexture,
 PanSkyScaleX/Z, PanSkyOffsetX console variables; d3d.ren has SkyScale and EnvPanSpeed.
 
 Sky, from the original d3d.ren (18 Dec, test 35):
@@ -514,4 +515,4 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
   - Ringmaster (test 54): lights collected from the BSP node object lists each frame (flag 0x1);
     sprites as the original; models get the sum at their centre (no per-vertex shading yet); world
     polygons in reach drawn again with their texture x a radial falloff texture x colour, added
-    (darkening lights not yet drawn on the world; world models not lit).
+    (darkening lights on the world since test 97; world models not lit).

@@ -34,6 +34,11 @@ typedef void (APIENTRY *PFN_BufferData)(GLenum, ptrdiff_t, const void *, GLenum)
 static PFN_GenBuffers glGenBuffers_, glDeleteBuffers_;
 static PFN_BindBuffer glBindBuffer_;
 static PFN_BufferData glBufferData_;
+typedef void (APIENTRY *PFN_BufferSubData)(GLenum, ptrdiff_t, ptrdiff_t, const void *);
+static PFN_BufferSubData glBufferSubData_;
+static PFN_ActiveTex glBlendEquation_;
+#define GL_FUNC_ADD_ 0x8006
+#define GL_FUNC_REVERSE_SUBTRACT_ 0x800B
 #define GL_ARRAY_BUFFER_ 0x8892
 #define GL_STATIC_DRAW_ 0x88E4
 static int g_horPlus;
@@ -80,7 +85,9 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, 
     glDeleteBuffers_ = (PFN_GenBuffers)(void *)wglGetProcAddress("glDeleteBuffers");
     glBindBuffer_ = (PFN_BindBuffer)(void *)wglGetProcAddress("glBindBuffer");
     glBufferData_ = (PFN_BufferData)(void *)wglGetProcAddress("glBufferData");
-    if (!glGenBuffers_ || !glDeleteBuffers_ || !glBindBuffer_ || !glBufferData_) glGenBuffers_ = NULL;
+    glBufferSubData_ = (PFN_BufferSubData)(void *)wglGetProcAddress("glBufferSubData");
+    glBlendEquation_ = (PFN_ActiveTex)(void *)wglGetProcAddress("glBlendEquation");
+    if (!glGenBuffers_ || !glDeleteBuffers_ || !glBindBuffer_ || !glBufferData_ || !glBufferSubData_) glGenBuffers_ = NULL;
     g_log("GL vertex arrays: %s, buffers: %s", glClientActiveTex ? "yes" : "no", glGenBuffers_ ? "yes" : "no");
     {
         const char *ext = (const char *)glGetString(GL_EXTENSIONS);
@@ -238,7 +245,11 @@ void w3d_unbind_texture(void *shared)
 typedef struct { uint16_t page, x, y, w, h; } LmSlot;
 typedef struct { float x, y, z, u, v, lu, lv; uint8_t c[4]; } Vtx;          /* 32 bytes */
 typedef struct { void *shared; int lm; int first, count, polys; } Batch;
-typedef struct { int built; GLuint vbo; Vtx *mem; Batch *b; int nb; } Mesh;
+/* One polygon of a cached mesh, as it was when the mesh was made (see mesh_animate). */
+typedef struct { const uint8_t *poly, *surf; void *shared; float uv[6]; int lm; uint32_t first; uint16_t nv; uint8_t moving; } PolyRec;
+typedef struct { int built; GLuint vbo; Vtx *mem; Batch *b; int nb;
+                 Vtx *all; PolyRec *rec; uint32_t nrec, cursor; unsigned stamp;      /* every polygon */
+                 uint32_t *mv; uint32_t nmv; Vtx *mvtx; Batch *mb; int nmb; } Mesh;  /* the moving ones */
 typedef struct { const uint8_t *bsp; uint32_t npoly; LmSlot *slots; Mesh mesh; } BspLm;
 
 static struct {
@@ -257,6 +268,7 @@ static void lm_free(void)
         Mesh *m = &g_lm.bsps[i].mesh;
         if (m->vbo && glDeleteBuffers_) glDeleteBuffers_(1, &m->vbo);
         free(m->mem); free(m->b);
+        free(m->all); free(m->rec); free(m->mv); free(m->mvtx); free(m->mb);
         free(g_lm.bsps[i].slots);
     }
     memset(&g_lm, 0, sizeof g_lm);
@@ -554,7 +566,8 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
     qsort(keys, nk, sizeof *keys, cmp_key);
     Vtx *vb = malloc(sizeof(Vtx) * ntri * 3 + 1);
     Batch *bt = malloc(sizeof(Batch) * (nk + 1));
-    if (!vb || !bt) { free(vb); free(bt); free(keys); return; }
+    PolyRec *rec = calloc(nk + 1, sizeof(PolyRec));
+    if (!vb || !bt || !rec) { free(vb); free(bt); free(rec); free(keys); return; }
     int nb = 0; size_t nvtx = 0;
     float ig = 1.0f / g_lm.grid, ip = 1.0f / LM_PAGE;
     for (uint32_t k = 0; k < nk; k++) {
@@ -590,6 +603,9 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
             }
             o->c[3] = 255;
         }
+        rec[k].poly = p; rec[k].surf = surf; rec[k].shared = (void *)keys[k].shared; rec[k].lm = keys[k].lm;
+        rec[k].first = (uint32_t)nvtx; rec[k].nv = (uint16_t)nv;
+        for (int j = 0; j < 3; j++) memcpy(&rec[k].uv[j * 2], p + 0x48 + 24 * j + 4, 8);
         for (unsigned j = 1; j + 1 < nv; j++) {
             vb[nvtx++] = pv[0]; vb[nvtx++] = pv[j]; vb[nvtx++] = pv[j + 1];
         }
@@ -598,14 +614,99 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
     }
     free(keys);
     m->b = bt; m->nb = nb;
+    m->all = vb; m->rec = rec; m->nrec = nk;
     if (glGenBuffers_ && nvtx) {
         glGenBuffers_(1, &m->vbo);
         glBindBuffer_(GL_ARRAY_BUFFER_, m->vbo);
         glBufferData_(GL_ARRAY_BUFFER_, (ptrdiff_t)(sizeof(Vtx) * nvtx), vb, GL_STATIC_DRAW_);
         glBindBuffer_(GL_ARRAY_BUFFER_, 0);
-        free(vb);
-    } else {
-        m->mem = vb;
+    } else if (nvtx) {
+        m->mem = malloc(sizeof(Vtx) * nvtx);
+        if (m->mem) memcpy(m->mem, vb, sizeof(Vtx) * nvtx);
+        else m->nb = 0;
+    }
+}
+
+/* Surfaces that change while the level runs. The engine moves the texture of surfaces with the
+   Pan, Rotate or Warble effect by rewriting their polygons' texture coordinates (client.exe
+   0x1cc9630, 0x1cc9780, 0x1cc9970; seen in the 21 Dec snapshots), and plays sprite textures on
+   surfaces with flag 0x4000 by rewriting the surface's texture (0x1ca4680): sliding clouds, water
+   and lava, the walls of flesh, the electric steps of R3M4A. The mesh above holds what they were
+   when it was made, so until test 96 they all stood still, except in the sky, which is drawn from
+   the live data. Here a sixteenth of the polygons is compared with the live data each frame, and
+   any that changed is taken out of the fixed mesh for good and rebuilt every frame instead. */
+static unsigned g_frame_stamp;
+static int rec_changed(const PolyRec *r)
+{
+    if (r->surf && *(void *const *)(r->surf + 0x44) != r->shared) return 1;
+    for (int j = 0; j < 3; j++) if (memcmp(&r->uv[j * 2], r->poly + 0x48 + 24 * j + 4, 8)) return 1;
+    return 0;
+}
+static void mesh_animate(Mesh *m)
+{
+    if (m->stamp == g_frame_stamp || !m->nrec) return;       /* once a frame (mirrors draw again) */
+    m->stamp = g_frame_stamp;
+    for (uint32_t n = m->nrec / 16 + 1; n; n--) {
+        uint32_t i = m->cursor; m->cursor = (i + 1) % m->nrec;
+        PolyRec *r = &m->rec[i];
+        if (r->moving || !rec_changed(r)) continue;
+        uint32_t nt = (r->nv - 2u) * 3u;
+        if ((m->nmv & 63) == 0) {
+            uint32_t *q = realloc(m->mv, sizeof(uint32_t) * (m->nmv + 64));
+            if (!q) return;
+            m->mv = q;
+        }
+        /* keep the list in mesh order, so neighbours still share a batch */
+        uint32_t k = m->nmv++;
+        while (k && m->mv[k - 1] > i) { m->mv[k] = m->mv[k - 1]; k--; }
+        m->mv[k] = i;
+        r->moving = 1;
+        /* its triangles in the fixed mesh shrink to nothing */
+        static const Vtx zero[(256 - 2) * 3];
+        if (!m->vbo) { if (m->mem) memset(m->mem + r->first, 0, sizeof(Vtx) * nt); }
+        else {
+            glBindBuffer_(GL_ARRAY_BUFFER_, m->vbo);
+            glBufferSubData_(GL_ARRAY_BUFFER_, (ptrdiff_t)(sizeof(Vtx) * r->first), (ptrdiff_t)(sizeof(Vtx) * nt), zero);
+            glBindBuffer_(GL_ARRAY_BUFFER_, 0);
+        }
+        free(m->mvtx); free(m->mb); m->mvtx = NULL; m->mb = NULL;       /* made again below */
+    }
+    if (!m->nmv) return;
+    if (!m->mvtx) {
+        size_t nt = 0;
+        for (uint32_t k = 0; k < m->nmv; k++) nt += (m->rec[m->mv[k]].nv - 2u) * 3u;
+        m->mvtx = malloc(sizeof(Vtx) * nt); m->mb = malloc(sizeof(Batch) * m->nmv);
+        if (!m->mvtx || !m->mb) { free(m->mvtx); free(m->mb); m->mvtx = NULL; m->mb = NULL; m->nmb = 0; return; }
+    }
+    int nb = 0, nvtx = 0;
+    for (uint32_t k = 0; k < m->nmv; k++) {
+        const PolyRec *r = &m->rec[m->mv[k]];
+        void *shared = r->surf ? *(void *const *)(r->surf + 0x44) : NULL;
+        if (shared && !ok_ptr(shared, 0x14)) shared = NULL;
+        if (shared && !*(Tex **)((uint8_t *)shared + 0x10)) w3d_bind_texture(shared, 0);     /* a frame not shown before */
+        if (!nb || m->mb[nb - 1].shared != shared || m->mb[nb - 1].lm != r->lm) {
+            m->mb[nb].shared = shared; m->mb[nb].lm = r->lm;
+            m->mb[nb].first = nvtx; m->mb[nb].count = 0; m->mb[nb].polys = 0;
+            nb++;
+        }
+        const Vtx *src = m->all + r->first;
+        for (unsigned j = 1; j + 1 < r->nv; j++) {
+            const unsigned c[3] = { 0, j, j + 1 };
+            for (int e = 0; e < 3; e++) {
+                Vtx *o = &m->mvtx[nvtx++];
+                *o = *src++;
+                memcpy(&o->u, r->poly + 0x48 + 24 * c[e] + 4, 8);
+            }
+        }
+        m->mb[nb - 1].count = nvtx - m->mb[nb - 1].first;
+        m->mb[nb - 1].polys++;
+    }
+    m->nmb = nb;
+    static int logged;
+    static uint32_t most;
+    if (m->nmv > most && logged < 12) {
+        logged++; most = m->nmv;
+        g_log("moving surfaces: %u polygons of %u in one mesh (%d batches)", m->nmv, m->nrec, nb);
     }
 }
 
@@ -682,7 +783,14 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         if (!bl->mesh.built) build_mesh(bl, polys, npoly, use_lm);
         if (bl->mesh.b) {
             set_lightmap_env();
+            mesh_animate(&bl->mesh);
             draw_mesh(&bl->mesh, drawn, lit);
+            if (bl->mesh.nmv && bl->mesh.mvtx) {
+                Mesh mv; memset(&mv, 0, sizeof mv);
+                mv.mem = bl->mesh.mvtx; mv.b = bl->mesh.mb; mv.nb = bl->mesh.nmb;
+                draw_mesh(&mv, drawn, lit);
+                *drawn -= bl->mesh.nmv;             /* counted in the fixed mesh too */
+            }
             return;
         }
     }
@@ -1051,7 +1159,12 @@ static unsigned dlights_world(const uint8_t *bsp)
     float sat = g_saturate ? 2.0f : 1.0f;
     for (int li = 0; li < g_ndl; li++) {
         const DLight *L = &g_dl[li];
-        if (L->c[0] <= 0 && L->c[1] <= 0 && L->c[2] <= 0) continue;    /* darkening lights: not yet */
+        /* colour bytes under 128 take light away (2b - 255): that part is subtracted in a second
+           round, which gives the original's texture x (lightmap + light) for those channels */
+        for (int neg = 0; neg < 2; neg++) {
+        float sg = neg ? -1.0f : 1.0f;
+        if (L->c[0] * sg <= 0 && L->c[1] * sg <= 0 && L->c[2] * sg <= 0) continue;
+        if (neg) { if (!glBlendEquation_) continue; glBlendEquation_(GL_FUNC_REVERSE_SUBTRACT_); }
         GLuint bound = (GLuint)-1;
         for (uint32_t i = 0; i < g_pinfo.n; i++) {
             const PolyInfo *pi = &g_pinfo.p[i];
@@ -1076,7 +1189,7 @@ static unsigned dlights_world(const uint8_t *bsp)
             Tex *t = shared ? *(Tex **)((uint8_t *)shared + 0x10) : NULL;
             if (!t) continue;
             if (t->id != bound) { glBindTexture(GL_TEXTURE_2D, t->id); bound = t->id; }
-            float I = (1.0f - ah / L->r) * 0.7f * sat;
+            float I = (1.0f - ah / L->r) * 0.7f * sat * sg;
             float cr = L->c[0] * I, cg = L->c[1] * I, cb = L->c[2] * I;
             glColor4f(cr > 0 ? cr : 0, cg > 0 ? cg : 0, cb > 0 ? cb : 0, 1);
             float rp = sqrtf(L->r * L->r - h * h);
@@ -1104,6 +1217,8 @@ static unsigned dlights_world(const uint8_t *bsp)
             }
             glEnd();
             drawn++;
+        }
+        if (neg) glBlendEquation_(GL_FUNC_ADD_);
         }
     }
     glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
@@ -2412,6 +2527,94 @@ static unsigned draw_sprites(void)
 }
 
 
+/* ------------------------------------------------------------ particle systems
+ * Object type 6: the falling confetti of the circus levels (object.lto's CParticleSystem, in
+ * R1M4A, R1M4B, R4M4B, R5M1A, R5M1B). The game and the engine make, move and remove the particles
+ * (client.exe 0x1cefc60, 0x1ceff40); the renderer only draws the list, as Pass_Particles does
+ * (d3d.ren 0x1002c150 -> 0x1000ab00 -> 0x1000b260). Object: +0x140 the list's end marker, whose
+ * next (+0x158) is the first particle; +0x174 SharedTexture, +0x1b4 count, +0x1d8 size, +0x1dc
+ * flags (2 = also a flat black copy on the floor: no level asks for it). Particle: +0x0c colour
+ * (0..255 each), +0x18 next, +0x1c position in the object's own space. Each is a square facing
+ * the camera, colour x the object's colour x the scene's light scale, normal transparency. Its
+ * half side on screen is view width x cot(fov x / 2) x size / depth pixels, twice what a square
+ * reaching "size" from its centre gives, hence the 2 below.
+ */
+#define MAX_PSYS 64
+static const uint8_t *g_psys[MAX_PSYS];
+static unsigned g_npsys;
+static unsigned draw_particle_systems(void)
+{
+    unsigned total = 0, ns = g_npsys;
+    g_npsys = 0;
+    if (!ns) return 0;
+    float mv[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    float cr[3] = { mv[0], mv[4], mv[8] }, cu[3] = { mv[1], mv[5], mv[9] };
+    GLboolean at = glIsEnabled(GL_ALPHA_TEST);
+    glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    float ls[3] = { 1, 1, 1 };
+    if (g_cur_desc && ok_ptr(g_cur_desc, 0x5c)) memcpy(ls, g_cur_desc + 0x50, 12);
+    for (unsigned i = 0; i < ns; i++) {
+        const uint8_t *o = g_psys[i];
+        if (!ok_ptr(o, 0x1e0)) continue;
+        void *shared = *(void *const *)(o + 0x174);
+        Tex *t = NULL;
+        if (shared && ok_ptr(shared, 0x14)) {
+            if (!*(Tex **)((uint8_t *)shared + 0x10)) w3d_bind_texture(shared, 0);
+            t = *(Tex **)((uint8_t *)shared + 0x10);
+        }
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        if (t) {            /* two texels in from each edge, as the original */
+            glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id);
+            u0 = 2.0f / t->w; u1 = (t->w - 2.0f) / t->w; v0 = 2.0f / t->h; v1 = (t->h - 2.0f) / t->h;
+        } else glDisable(GL_TEXTURE_2D);
+        const float *sc = (const float *)(o + 92);
+        Mat34 W; m34_from(&W, (const float *)(o + 64), (const float *)(o + 76));
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) W.m[r * 4 + k] *= sc[k];
+        float h = 2.0f * *(const float *)(o + 0x1d8);
+        if (!(h > 0.0f) || h > 10000.0f) continue;
+        float cs[3];
+        for (int k = 0; k < 3; k++) cs[k] = o[56 + k] / 255.0f * ls[k] / 255.0f;
+        float a = o[59] / 255.0f;
+        int left = *(const int *)(o + 0x1b4);
+        if (left > 20000) left = 20000;
+        const uint8_t *p = *(const uint8_t *const *)(o + 0x158);
+        unsigned n = 0;
+        glBegin(GL_QUADS);
+        for (; left > 0 && p != o + 0x140 && ok_ptr(p, 0x30); left--, p = *(const uint8_t *const *)(p + 0x18)) {
+            const float *c = (const float *)(p + 0x0c);
+            float w[3]; m34_apply(&W, (const float *)(p + 0x1c), w);
+            glColor4f(c[0] * cs[0], c[1] * cs[1], c[2] * cs[2], a);
+            static const float q[4][2] = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
+            for (int k = 0; k < 4; k++) {
+                glTexCoord2f(q[k][0] < 0 ? u0 : u1, q[k][1] > 0 ? v0 : v1);
+                glVertex3f(w[0] + (cr[0] * q[k][0] + cu[0] * q[k][1]) * h,
+                           w[1] + (cr[1] * q[k][0] + cu[1] * q[k][1]) * h,
+                           w[2] + (cr[2] * q[k][0] + cu[2] * q[k][1]) * h);
+            }
+            n++;
+        }
+        glEnd();
+        total += n;
+        static int logged;
+        if (n && logged < 6) {
+            logged++;
+            const float *c = (const float *)(*(const uint8_t *const *)(o + 0x158) + 0x0c);
+            g_log("particle system: %u drawn at %.0f %.0f %.0f, half side %.1f, texture %dx%d, first colour %.0f %.0f %.0f, flags %x",
+                  n, ((const float *)(o + 64))[0], ((const float *)(o + 64))[1], ((const float *)(o + 64))[2], h,
+                  t ? t->w : 0, t ? t->h : 0, c[0], c[1], c[2], *(const uint32_t *)(o + 0x1dc));
+        }
+    }
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    if (at) glEnable(GL_ALPHA_TEST);
+    return total;
+}
+
 /* ------------------------------------------------------------ mirrors
  * A mirror is a level surface whose +0x58 word (low 15 bits) is 0x7ffe, set by the engine's
  * "Mirror" surface effect (client.exe 0x1cc92b0, surfaces with flag 0x80000); the original
@@ -2825,7 +3028,17 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
             if (o && node_list_end(o)) break;     /* the rest of the list is the server's copies */
-            if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10 && o[118] != 7)) continue;
+            if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10 && o[118] != 7 && o[118] != 6)) continue;
+            if (o[118] == 6) {
+                /* with the see-through models (Pass_Particles follows Pass_TranslucentModels), which is
+                   phase 3; a mirror's one pass has them too */
+                uint32_t of = *(const uint32_t *)(o + 40);
+                if (!(of & 1) || (of & 0x1000) || g_close_pass || (g_wm_phase && g_wm_phase != 3)) continue;
+                unsigned k = 0;
+                while (k < g_npsys && g_psys[k] != o) k++;
+                if (k == g_npsys && k < MAX_PSYS) g_psys[g_npsys++] = o;
+                continue;
+            }
             if (o[118] == 7) {
                 /* polygrids: solid ones with the solid models (Pass_PolyGrids_a), see-through ones
                    with the see-through world models (translucent list); never in the close pass;
@@ -2947,6 +3160,7 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             count++;
         }
     }
+    draw_particle_systems();
     return count;
 }
 
@@ -3284,6 +3498,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         static unsigned fr;
         if ((++fr & 255) == 0) ok_ptr_flush();
     }
+    g_frame_stamp++;
     if (*(const uint32_t *)desc == 2) return draw_object_list(desc, gw, gh, ww, wh);
     if (!world || !ok_ptr(world, 0xd0)) return 0;
     uint8_t *bsp = *(uint8_t **)(world + 0x08);

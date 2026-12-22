@@ -787,3 +787,46 @@ sideways); not yet seen in the game.
 - Known limit: multiplayer's score table (kind 4) still stretches sideways over the game.
 - Checked with the real cshell.dll in Wine (`modules/dinput/test/wine/wideui_test.c`) for seven screen shapes. The
   whole game has not been run here.
+
+## Level survey (22 Dec 2026)
+
+All 59 levels read from Paul's collection (`tools/collect_levels.py`; the patch's version where both exist): objects,
+brush models, 206,606 surfaces, texture headers. Not read: the main geometry of R2M1A (its brush models are).
+
+**Level file (version 127).** Header u32 version, object position, render position. Objects: u32 count, each u16 length,
+class name, properties {name, u8 type, u32 flags, u16 length, data}. Render part: main model, then u32 count and the
+brush models; each model starts with a u32 pointer to the next. After the 12 counts ([1] points, [2] planes, [3] surfaces,
+[5] polygons, [7] vertices) and the texture names: two bytes per polygon (vertices, extra), ..., planes (16 bytes),
+surfaces (nine vectors less three floats: O P Q, two lightmap vectors, colour; u16 texture, u32 plane, u32 flags, u32,
+u8 has effect, effect name, arguments, 4 bytes), polygons (u16 u16, u32, u32, u32 surface, then u16 point + 3 colour
+bytes per vertex), and further on the points (12 bytes).
+
+**Used, and drawn since renderer test 97**
+- Pan: 1,701 surfaces in 49 levels, most in the sky (drawn from live data, so they did move). Not in the sky, and frozen until
+  test 96: R1M3A/B/C water, R2M3C and R4M4A tent cloth, R3M1A soul soup and glass, R3M1B water, R4M3A/B and R4M4A/B lava,
+  R5M1B membranes, R2M4C. Warble: R1M4A (four curtains), R5M1B. Rotate: R5M1B only. The engine rewrites the polygons' texture
+  coordinates each frame (snapshots s_few 2 to 4).
+- Sprite textures on level surfaces (surface flag 0x4000, `0x1cb6060`; the engine swaps surface +0x44, `0x1ca4680`):
+  R3M4A (617 surfaces: steps, poles, eyes), R3M2B, R3M4B.
+- Particle systems (object type 6): 25, all falling confetti (frost2.dtx in two bright colours), in R1M4A, R1M4B, R4M4B, R5M1A,
+  R5M1B. Original: `0x1002c150` -> `0x1000ab00` -> `0x1000b260`. Not used: flag 2, a black copy on the floor.
+- Darkening lights (colour byte b counts as 2b - 255): CDynamicLight with colour 0 0 0 and a flicker in R1M0, R1M4C,
+  R2M0, R4M0. Lights with weak channels subtract those too.
+
+**Used, open**
+- Mirror surfaces: 27 levels, three kinds: no argument (portals), Overlay (7 levels), rotate (R2M2C, R3M3C, R4M2C). The original's
+  code (`0x10011b10`) reflects the scene for all three; only Overlay adds the glass texture, and rotate turns the reflected
+  view about the mirror's normal by 0.3927 rad/s. Its mirror view reuses the main view's list of visible polygons
+  (`0x10176924` bit 0 cleared): all polygons in reach where the level has visibility data, else only those the main camera sees.
+  Ringmaster shows the sky in the no-argument ones, from Paul's screenshot of the intro (R1M0), where a
+  plain reflection of the level's geometry would show the tent instead. Why is not explained. Needs a comparison in another level.
+- Surface flag 0x400000 = left out of mirror views (`0x10036df0`): 88 surfaces in 7 levels. Ringmaster draws them.
+- CastShadows is set on every dynamic light: model shadows from them are not looked into.
+
+**Not used by any level**
+- Mirror scroll, spin, warble, rainbow, pulsate, env map, translucent, upside down, FOV warble; the Portal effect.
+- Detail textures (no texture names one; DetailLevel is 0 throughout) and bump maps (console variable BumpMap is 0).
+- Cloud shadows (PanSky, texture SkyPan) are switched on in R2M1B, R2M1C, R2M2A, R3M2A, R3M2B, R4M1C, but the surface flag they
+  need (0x8000) is only on invisible sky surfaces (R2M1B, R4M1B) and on six in R4M4A, where PanSky is off. So nothing
+  shows, on the level or on models (`0x10011110`). SetSoftSky does nothing in d3d.ren.
+- SkyPanning is 0 everywhere.

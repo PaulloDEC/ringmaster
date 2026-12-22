@@ -96,14 +96,13 @@ Still missing or unconfirmed (need a snapshot where each appears):
   world-space, own-rotation path) or oriented sprites (flag 0x8); unknown until seen.
 - Water and other polygrids (object type 7). Original: polygrids drawn in two passes (0x1002d8e0 opaque,
   0x1002d990 translucent); in the sky, alpha byte +0x3b < 255 means blended (render-state-map.md).
-- Animated / panning world textures (surface flags for sprite-animated and panning surfaces,
-  SetGlobalPan); e.g. screens, lava, conveyor-style surfaces.
+- Animated / panning world textures: done in test 97.
 - Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
 - Blob shadow under flag-0x2 models: done in test 54 (confirmed 18 Dec; size approximate).
 - Mirrors and portals: DONE (confirmed by Paul 19 Dec).
 - Model shadows (if KPC uses them).
 - Sprite lighting: done in test 52 (light grid).
-- Dynamic lights: done in test 54 (no issues seen 18 Dec; more play needed). Not yet: darkening lights on the world, world
+- Dynamic lights: done in test 54 (no issues seen 18 Dec; more play needed). Darkening lights: test 97. Not yet: world
   models (doors, platforms), per-vertex model shading.
 - Animation smoothing for objects between server updates.
 
@@ -439,11 +438,10 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
   the first-person weapon, character select and intermission (their effects are drawn now too).
 - Later, if wanted: multiplayer score table without sideways stretch; cutscenes filling ultrawide.
 
-## Level survey (started 22 Dec 2026)
-Which original renderer features that Ringmaster lacks does a KPC level use? `tools/collect_levels.py` (Paul runs it in the
-game folder) zips the levels, texture headers and file lists; no game files in the repo. To look for:
-- surface effects (client table `0x1d419d0`): Pan, Rotate, Warble; Mirror modifiers other than OVERLAY (scroll, spin, warble,
-  rainbow, pulsate, env map, translucent, upside down); which arguments Portal and Mirror surfaces carry;
-- particle systems (object.lto CParticleSystem, CParticleEmitter; object type 6), polygrids and particles in object-list scenes;
-- sky panning (SkyPanning), cloud shadows on models (`0x10011110`), detail and bump-map textures (texture header, DetailTex);
-- darkening lights on the level, lights on doors and platforms, model shadows (CastShadows).
+## Level survey: DONE 22 Dec 2026 (findings.md, "Level survey")
+Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening lights. Tested on a made-up level
+(`modules/renderer/test/wine/world_test.c`), not yet in the game. Left:
+- Paul to look at test 97: R1M3A water, R3M4A steps, R1M4A / R1M4B confetti, R4M3A lava.
+- portals: compare one level-end portal (e.g. R1M1B) and one rotating one (R2M2C, R3M3C, R4M2C) with the original;
+- surface flag 0x400000 (not in mirrors);
+- lights on doors and platforms, shadows from dynamic lights (CastShadows).
