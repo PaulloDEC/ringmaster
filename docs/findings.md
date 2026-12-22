@@ -684,7 +684,39 @@ From client.exe and cshell.dll 1.13. Not looked at: the sound and music files th
 - The synth port is opened with only the channel groups set (`dwValidParams` 2, one group), so sample rate
   and voice count are Windows' defaults. The documented DirectMusic default is 22050 Hz (stated for
   DMUS_AUDIOPARAMS; for this port it is inferred, to be read back at run time).
-- Asking for 44100: `dwValidParams` 0x12 and `dwSampleRate` at +0x14, before CreatePort (`0x200ce920`).
+- Asking for 44100: `dwValidParams` 0x0A and `dwSampleRate` at +0x14, before CreatePort (`0x200ce920`).
 - Risk: DirectMusic is a legacy component. Others report missing tracks in Drakan on Windows 11 23H2 and
   one user on Windows 10; not seen here. Under Wine / Proton its support has long been partial: test on
   the Steam Deck.
+
+Built 22 Dec (proxy v16, launcher test 17), in memory only (`modules/dinput/gamefix.c`): refresh every
+10 ms, and the synth asked for 44100 Hz (`DMUS_PORTPARAMS_SAMPLERATE` is 8), falling back to the game's
+own request unless Windows answers exactly S_OK. Checked by running the real cshell.dll's music start-up
+in 32-bit Wine: before, 22050 Hz; after, 44100 Hz.
+
+## HUD and menus (22 Dec 2026, research only, no code changed)
+
+**HUD panels** (cshell `0x2009ff00` base class; eleven kinds: health, ammo, armor, weapons, inventory,
+clue, state, score, time, stats x2, info):
+- Laid out on a 640 x 480 sheet but **anchored to the real screen**: `0x200a0090` sets the anchor,
+  `0x200a0110` turns it into pixels every frame from the live screen size (+0x210 width, +0x20c height).
+  8 = right edge, 2 = bottom, 0x40 = centred as a 640-wide group, 0x10 / 0x20 = in proportion.
+- Bottom group (state, health, weapons, armor, clue): 0x40, so together in the middle. Inventory, score, time,
+  stats: 0x10, so they spread with the width. Info (messages): right / proportional.
+- Art and fonts are drawn 1:1, never scaled. So the 2D screen's height alone decides the HUD's size:
+  480 = original size, 720 = two thirds, 1440 = one third.
+- So a 2D screen with the monitor's shape and a chosen height gives a correctly placed HUD of any size,
+  with no change to the HUD code. Ringmaster's 2D layer is already separate from the 3D resolution, and
+  the renderer supplies the mode list (`GetSupportedModes`), so any size can be offered.
+- `Increase` / `DecreaseHudDisplayLevel`: six presets of visible panels (table `0x20113530`).
+- Monster health bars (`0x200b8dc0`): right edge, 1:1. Crosshair (`0x200e2d80`): centre, 1:1.
+
+**Menus** (`0x2002a5f0` on): background drawn from its own size to the whole screen (stretched); positions
+x * width / 640, y * height / 480 (`0x2002ae50`, 29 callers); fonts 1:1. Right at 4:3 only; on wider
+screens stretched, with text that doesn't grow with the art. Size is re-read when the menu opens
+(`0x2002bea0`). They need a 4:3 2D screen while the HUD needs the monitor's shape: change the 2D screen
+size when the game goes between menu and play, or map the menus' drawing into a centred 4:3 area.
+
+**Target marker** (`0x200e3da0`): projects the target with the game's own field of view, which doesn't know
+about Ringmaster's widened view. By the numbers it lands too far from the centre at 16:9 (about a third,
+sideways); not yet seen in the game.

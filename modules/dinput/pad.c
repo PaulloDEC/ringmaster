@@ -55,7 +55,7 @@ static BOOL rd(const void *p, void *out, SIZE_T n)
     return ReadProcessMemory(GetCurrentProcess(), p, out, n, &got) && got == n;
 }
 
-static BOOL is_cshell(const BYTE *m)
+BOOL is_cshell(const BYTE *m)
 {
     IMAGE_DOS_HEADER dh; IMAGE_NT_HEADERS32 nh;
     return rd(m, &dh, sizeof dh) && dh.e_magic == IMAGE_DOS_SIGNATURE && rd(m + dh.e_lfanew, &nh, sizeof nh) &&

@@ -33,38 +33,42 @@ DWORD WINAPI pt_tick(void)
     return s_tick0 + (DWORD)((t.QuadPart - s_qpc0.QuadPart) * 1000 / s_freq.QuadPart);
 }
 
-int pt_install(void)
+/* Point one of the EXE's own imports at another function; returns the old one, or NULL. */
+void *iat_replace(const char *dll, const char *func, void *to)
 {
-    pt_init();
     BYTE *base = (BYTE *)GetModuleHandleA(NULL);
-    if (!base) return 0;
+    if (!base) return NULL;
     IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
     IMAGE_DATA_DIRECTORY *dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (!dir->VirtualAddress) return 0;
-    void *real = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetTickCount");
-    int done = 0;
+    if (!dir->VirtualAddress) return NULL;
+    void *real = (void *)GetProcAddress(GetModuleHandleA(dll), func), *was = NULL;
     for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir->VirtualAddress); d->Name; d++) {
-        const char *dll = (const char *)(base + d->Name);
-        if (_stricmp(dll, "kernel32.dll") != 0) continue;
+        if (_stricmp((const char *)(base + d->Name), dll) != 0) continue;
         IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
         IMAGE_THUNK_DATA *iat = (IMAGE_THUNK_DATA *)(base + d->FirstThunk);
         for (; names->u1.AddressOfData; names++, iat++) {
             int match = 0;
             if (!(names->u1.Ordinal & IMAGE_ORDINAL_FLAG) && d->OriginalFirstThunk) {
                 IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
-                match = strcmp((const char *)ibn->Name, "GetTickCount") == 0;
+                match = strcmp((const char *)ibn->Name, func) == 0;
             } else if (real) {
                 match = (void *)iat->u1.Function == real;
             }
             if (!match) continue;
             DWORD old;
             if (VirtualProtect(&iat->u1.Function, sizeof(void *), PAGE_READWRITE, &old)) {
-                iat->u1.Function = (ULONG_PTR)pt_tick;
+                was = (void *)iat->u1.Function;
+                iat->u1.Function = (ULONG_PTR)to;
                 VirtualProtect(&iat->u1.Function, sizeof(void *), old, &old);
-                done = 1;
             }
         }
     }
-    return done;
+    return was;
+}
+
+int pt_install(void)
+{
+    pt_init();
+    return iat_replace("kernel32.dll", "GetTickCount", (void *)pt_tick) != NULL;
 }

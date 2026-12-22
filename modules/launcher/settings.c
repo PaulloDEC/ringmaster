@@ -22,6 +22,8 @@ char g_game[260];
     { tab, grp, label, help, SRC_PROXY, "Proxy", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define C(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
     { tab, grp, label, help, SRC_PROXY, "Controller", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
+#define S(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_PROXY, "Sound", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define LATER(tab, grp, label, help) \
     { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define NOTE(tab, grp, label) \
@@ -142,9 +144,12 @@ Setting g_settings[] = {
     A(TAB_SOUND, "Sound", "Sound volume", "0-100", "c_SoundVolume", ST_NUMBER, "80", NULL, 0, 100, 0),
     A(TAB_SOUND, "Sound", "Speech", NULL, "c_SpeechEnabled", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_SOUND, "Sound", "Subtitles", NULL, "c_Subtitles", ST_CHECK, "1", ONOFF, 0, 0, 0),
-    LATER(TAB_SOUND, "Sound", "3D sound", "The 1999 3D sound providers still need testing on Windows 10/11."),
+    S(TAB_SOUND, "Sound", "Smooth panning", "Keeps the volume and left / right position of sounds up to date as you turn; the original moves them only ten times a second.",
+      "SmoothPanning", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Music", NULL, "c_DisableMusic", ST_CHECK, "0", "0|1", 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Music volume", "0-100", "c_MusicVol", ST_NUMBER, "50", NULL, 0, 100, 0),
+    S(TAB_SOUND, "Music and movies", "Music quality", "The music is played live by Windows' synthesizer. The original leaves it at 22 kHz; 44 kHz can sound clearer.",
+      "MusicRate", ST_COMBO, "44100", "44100=High (44 kHz)|0=Original (22 kHz)", 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
 
     /* ---- Controls */

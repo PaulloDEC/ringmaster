@@ -109,7 +109,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | `c_DisableSound`, `c_SoundVolume`, `c_Sound16Bit`, `c_DisableMusic`, `c_MusicVol` | 0, 80, 1, 0, 50 | **Game-side** |
 | `3DSoundProvider`, `3DSoundProviderName` | 0, None | **Test**: Miles 3D providers (A3D, EAX, DirectSound 3D) date from 1999; hardware ones won't exist now |
 | `Max3DVoices`, `MaxSWVoices`, `MinStreamTime`, `ReverbLevel` | 16, 32, 1.0, 1.0 | **Game-side** |
-| `c_MusicType` | DirectMusic | **Test**: DirectMusic is a legacy Windows component |
+| `c_MusicType` | DirectMusic | Works for Paul; DirectMusic is a legacy Windows component (findings.md, "Sound and music") |
 
 **Gameplay and interface**
 

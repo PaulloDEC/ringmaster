@@ -28,6 +28,7 @@
 #include "precisetime.h"
 #include "screenfix.h"
 #include "pad.h"
+#include "gamefix.h"
 #include "joydev.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -345,13 +346,14 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         if (g_drainLogMax < 0) g_drainLogMax = 0;
         if (GetPrivateProfileIntA("Proxy", "Log", 1, ini)) g_log = fopen(logp, "w");
         char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
-        logf_("kpc_dinput proxy v15 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
+        logf_("kpc_dinput proxy v16 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
               exe, g_mode, g_coalesce, g_mouseRaw, g_drainLogMax);
         pad_load_settings(ini);
         if (GetPrivateProfileIntA("Proxy", "PreciseTimer", 1, ini))
             logf_("precise frame clock: %s", pt_install() ? "installed (GetTickCount -> 1 ms timer)" : "FAILED (import not found)");
         else
             logf_("precise frame clock: off");
+        gamefix_install(ini);
         screenfix_install(GetPrivateProfileIntA("Screen", "Fix32BitScreen", 1, ini) != 0,
                           (int)GetPrivateProfileIntA("Screen", "Force16BitLayout", 0, ini));
     } else if (reason == DLL_PROCESS_DETACH) {

@@ -6,4 +6,5 @@
 DWORD WINAPI pt_tick(void);
 /* Point client.exe's GetTickCount import at pt_tick. Returns 1 on success. */
 int pt_install(void);
+void *iat_replace(const char *dll, const char *func, void *to);   /* one of the EXE's imports; returns the old one */
 #endif

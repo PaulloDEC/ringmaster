@@ -9,6 +9,7 @@ extern int g_padEnabled;
 void pad_load_settings(const char *ini);
 void pad_start(void);                    /* once; safe to call again */
 void pad_set_window(HWND h);
+BOOL is_cshell(const BYTE *module);     /* the US 1.13 game code? */
 /* Held buttons and look speed (deg/s) for the engine, and what was tapped since the last call.
  * All zero while the game isn't being played (menus, movies, another window in front), and a
  * button held over from a menu counts only after it has been released. */

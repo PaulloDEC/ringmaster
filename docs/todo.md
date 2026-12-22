@@ -435,3 +435,13 @@ Later, if wanted:
 2. Music synth at 44.1 kHz instead of the default; read back what Windows gives; needs an A/B by ear.
 3. Test only: music on the Steam Deck; `3DSoundProvider` DirectSound3D software with surround speakers.
 Not recommended: replacing Miles, EAX, headphone 3D, recorded music.
+
+## Sound fixes (22 Dec): proxy v16, launcher test 17, package test 91, TO BE CONFIRMED
+Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no further sound / music work.
+
+## HUD plan (22 Dec, research in findings.md; waiting for Paul's go-ahead)
+1. HUD at the monitor's own shape, with a HUD size setting (replaces "Menu and HUD resolution").
+2. Menus at 4:3, own size (prototype first: the only part with real risk).
+3. Sharper enlargement of the 2D art.
+4. Target marker lined up with the widened view (check in game first).
+5. Option: keep the outer panels within 16:9 on ultrawide.

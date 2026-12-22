@@ -1,0 +1,11 @@
+/* Small fixes to the 1.13 game code, made in memory when it is loaded; no file is changed. Each one
+ * checks the exact bytes it expects first and does nothing if they differ. */
+#ifndef KPC_GAMEFIX_H
+#define KPC_GAMEFIX_H
+#include "proxy.h"
+/* smoothPan: refresh playing sounds every 10 ms instead of 100. musicRate: Hz for the music
+ * synthesizer, 0 = leave the game's request alone. */
+void gamefix_install(const char *ini);
+int  gamefix_client(BYTE *client);        /* 1 = applied, 0 = other code there */
+int  gamefix_cshell(BYTE *cshell, int rate);
+#endif
