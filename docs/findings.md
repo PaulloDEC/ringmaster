@@ -889,3 +889,10 @@ Paul: cutscene characters turn "in big chunks" while everything else is smooth. 
 
 The information panel's ball is a 3D view whose rectangle goes past the right edge of the 2D screen as the panel slides. The
 monitor's edge cut it off; with `PictureShape` it showed on the black bar. `present()` clears the bars after the 3D views.
+
+## Decals after loading a save in the same level (22 Dec 2026, renderer test 105)
+
+Paul: blood from before the load stays. On such a load the server keeps the level in memory (client.exe 0x1d07510 with its argument set) and
+calls 0x1ca2ec0: it frees every polygon's decal list and calls render table +0xe8, where the original empties its pool (0x1001a6b0 ->
+0x10016170). Ringmaster ignored that call (logged as "UnknownE8") and emptied its pool only when the level's address changed, which it
+doesn't here. Now `w3d_level_reset()`; it also makes the chrome fallback look again, since the game sets its environment map anew.

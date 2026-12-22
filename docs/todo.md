@@ -451,4 +451,5 @@ Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening li
 docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling): renderer test 100, confirmed by Paul.
 Part B (antialiasing, default 2x, with cut-out textures): renderer test 101, confirmed by Paul ("Looking great").
 Test 102 (character select below 100%, heads in mirrors): confirmed by Paul.
-Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): waiting for Paul's test.
+Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): confirmed by Paul.
+Test 105 (old decals after loading a save in the same level): waiting for Paul's test.

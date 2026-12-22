@@ -2302,6 +2302,10 @@ int g_key_flat = 1;                             /* [Display] KeyFlatSprites */
 static const uint8_t *g_decal_world;            /* level the records belong to */
 
 static void decals_reset(void) { g_ndecal = 0; g_decal_next = 0; }
+/* The engine starts a level afresh (render table +0xe8, client.exe 0x1ca2ec0): the original empties its pool
+   (0x1001a6b0 -> 0x10016170). Loading a save in the level being played keeps the level where it is in memory,
+   so a new address alone doesn't tell. The next frame then also looks at the chrome again. */
+void w3d_level_reset(void) { decals_reset(); g_decal_world = NULL; }
 
 /* [Display] ChromeFallback: four levels (R1M1b among them) name `Textures\Chrome.dtx` as their
    environment map, which doesn't exist, so the engine's EnvMap command (client.exe 0x1cbd4c0)

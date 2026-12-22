@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 104 (picture shape, clean edges)"
+#define REN_VERSION "Ringmaster renderer test 105 (decals and loading)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1519,7 +1519,7 @@ static void __cdecl r_GetBackBufferCount(uint32_t *p)
     CALL_LOG("GetBackBufferCount", "%p", (void *)p);
     if (p) *p = g_windowed ? 0 : 1;
 }
-static void __cdecl r_UnknownE8(void)               { CALL_LOG("UnknownE8", ""); }
+static void __cdecl r_LevelReset(void)              { CALL_LOG("LevelReset", ""); w3d_level_reset(); }
 /* The engine passes the game's ShadowTexture (textures\\shadow.dtx, a SharedTexture*) here:
    the original uses it only for the blob shadow under flag-0x2 models (world3d.c). */
 static void __cdecl r_SetEnvMap(void *p)
@@ -1598,7 +1598,7 @@ __declspec(dllexport) void *__cdecl RenderDLLSetup(void *rs)
     SET(0xcc, r_UnoptimizeSurface); SET(0xd0, r_LockScreen);
     SET(0xd4, r_UnlockScreen);    SET(0xd8, r_BlitToScreen);
     SET(0xdc, r_MakeScreenShot);  SET(0xe0, r_ReadConsoleVariables);
-    SET(0xe4, r_GetBackBufferCount);       SET(0xe8, r_UnknownE8);
+    SET(0xe4, r_GetBackBufferCount);       SET(0xe8, r_LevelReset);
     SET(0xec, r_ScreenToPCX);       SET(0xf0, r_SetEnvMap);
     SET(0xf4, r_SetSkyBox);       SET(0xf8, r_EnableSkyBox);
     return rs;

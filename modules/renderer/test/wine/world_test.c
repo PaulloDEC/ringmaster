@@ -277,6 +277,10 @@ int main(int argc, char **argv)
         check("and of a turned mirror", fabsf(b[0] - 1) + fabsf(b[1] - 2) + fabsf(b[2] - 3) < 1e-4f);
         check("the main eye is back after a mirror", !g_in_mirror && !memcmp(g_cam_pos, desc + 0xc4, 12));
     }
+    {   /* loading a save in the same level: the level stays at its address */
+        g_decal_world = world; g_ndecal = 7; g_decal_next = 7; g_env_frames = 31;
+        w3d_level_reset(); check("a save in the same level starts without decals", g_ndecal == 0 && g_decal_next == 0 && g_decal_world != world);
+    }
     if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
