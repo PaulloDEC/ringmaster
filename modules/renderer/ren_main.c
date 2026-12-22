@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 100 (3D resolution, fixed)"
+#define REN_VERSION "Ringmaster renderer test 101 (antialiasing)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1090,7 +1090,7 @@ static void present(void)
                   "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)");
         }
     }
-    { int sw, sh; os_last(&sw, &sh); pm_3d_size(sw, sh); }
+    { int sw, sh, sa; os_last(&sw, &sh, &sa); pm_3d_size(sw, sh, sa); }
     pm_draw(now_ms(), ww, wh, dst.x + dst.w);     /* after the screenshot: never in it */
     pm_gpu_end();
     double t1 = now_ms();
@@ -1226,7 +1226,8 @@ static int __cdecl r_Init(RenderInit *in)
         {
             char spec[32];
             GetPrivateProfileStringA("Display", "Resolution3D", "100", spec, sizeof spec, ini);
-            os_init(spec, (int)GetPrivateProfileIntA("Display", "Filter3D", 1, ini), logf_);
+            os_init(spec, (int)GetPrivateProfileIntA("Display", "Filter3D", 1, ini),
+                    (int)GetPrivateProfileIntA("Display", "Antialiasing", 2, ini), logf_);
         }
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
@@ -1378,6 +1379,7 @@ static int __cdecl r_RenderScene(void *desc)
             const uint8_t *d8 = (const uint8_t *)desc;
             if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) { pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4)); g_level_frame = 1; }
         }
+        g_aa_samples = os_samples();
         w3d_render_scene(desc, gw, gh, rw, rh);
         memcpy(vr, keep, sizeof keep);
         g_drawn2d = 1;

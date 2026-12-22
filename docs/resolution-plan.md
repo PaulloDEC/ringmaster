@@ -1,6 +1,6 @@
 # Resolution, supersampling and antialiasing: research (22 Dec 2026)
 
-**Part A built 22 Dec 2026: renderer test 99, launcher test 20, input proxy v20 (see the end).** Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
+**Built 22 Dec 2026: part A in renderer test 99/100 (confirmed by Paul), part B in renderer test 101, launcher test 21 (see the end).** Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
 (llvmpipe) and a small numeric test of shrinking filters.
 
 ## How it is now
@@ -90,3 +90,17 @@ layer's texture before calling it, so the 3D picture was drawn a second time in 
 down (the 2D layer is stored top row first), hence no HUD. The tests had checked the picture alone, and the only 3D scene
 in a whole frame was black. `offscreen_test.c` now runs whole frames through `present()` at five sizes, and
 `wideui_test.c` checks a HUD marker beside a 3D view.
+
+## Part B as built (antialiasing)
+- `[Display] Antialiasing` 0, 2 (default), 4, 8. `offscreen.c`: the views go into a multisampled picture (renderbuffers), averaged with
+  `glBlitFramebuffer` into the picture part A already had, also at 100%. Everything after is unchanged.
+- Fallbacks, each logged: more samples than GL_MAX_SAMPLES; more than 3/4 of the card's free memory (NVX_gpu_memory_info / ATI_meminfo,
+  when the driver has them); refused by the driver -> fewer samples, then without, then smaller sizes, then straight into the window.
+- Cut-outs: `Tex.cut` is set at upload when any texel fails the level's alpha test (alpha < 128); `cut_smooth()` turns sample shading on
+  for those textures in `draw_mesh` / `draw_bsp` only. Models never use the alpha test; see-through surfaces are blended.
+- Lightmaps have a border of two repeated texels on their page (`LM_BORDER`): with multisampling the card shades pixels whose middle is
+  just outside a polygon, which would read the neighbouring lightmap. The test shows the leak without the border and none with it.
+- Not antialiased: menu and panel views when the 3D resolution is below 100% (they go straight into the window).
+- F10 monitor: samples beside the 3D size.
+- Tests: `offscreen_test.c` (203 checks), `world_test.exe aa`. The software renderer here gives 4 samples whatever is asked, so 2x and 8x
+  themselves, and speed, are first seen on a real card.

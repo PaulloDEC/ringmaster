@@ -293,8 +293,8 @@ static int mouse_rates(double now, double *moving, double *reports)
 }
 
 /* ---- the graphics card's own time for a frame (GL timer queries), and the 3D view's size */
-static int g_3dw, g_3dh;
-void pm_3d_size(int w, int h) { g_3dw = w; g_3dh = h; }
+static int g_3dw, g_3dh, g_3daa;
+void pm_3d_size(int w, int h, int aa) { g_3dw = w; g_3dh = h; g_3daa = aa; }
 typedef void (APIENTRY *PFN_GenQ)(GLsizei, GLuint *);
 typedef void (APIENTRY *PFN_BeginQ)(GLenum, GLuint);
 typedef void (APIENTRY *PFN_EndQ)(GLenum);
@@ -345,7 +345,8 @@ static void build_text(double now)
     snprintf(b[4], 64, "GAME %4.1f  3D %4.1f  2D %4.1f", s.game, s.t3d, s.t2d);
     if (g_gpu_ms >= 0) snprintf(b[5], 64, "WAIT %4.1f  GRAPHICS CARD %4.1f", s.wait, g_gpu_ms);
     else snprintf(b[5], 64, "WAIT %4.1f MS (DISPLAY/GPU)", s.wait);
-    if (g_3dw > 0) snprintf(b[9], 64, "3D SIZE %d X %d", g_3dw, g_3dh);
+    if (g_3dw > 0 && g_3daa) snprintf(b[9], 64, "3D SIZE %d X %d  AA %dX", g_3dw, g_3dh, g_3daa);
+    else if (g_3dw > 0) snprintf(b[9], 64, "3D SIZE %d X %d  NO AA", g_3dw, g_3dh);
     else snprintf(b[9], 64, "3D SIZE: NO LEVEL YET");
     g_line_col[9] = WHITE;
     double cr_ = 0, cs_ = 0, cut = 0, cum = 0;

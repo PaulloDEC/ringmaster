@@ -50,7 +50,7 @@ typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
 typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
 typedef uint8_t *(__cdecl *PFN_PalColours)(void *pal);
 
-typedef struct { GLuint id; int w, h, alpha; GLuint kid; } Tex;   /* kid: black-keyed copy for effects */
+typedef struct { GLuint id; int w, h, alpha; GLuint kid; int cut; } Tex;   /* kid: black-keyed copy for effects; cut: has holes */
 
 /* [Display] TextureFilter, for game textures only (world, models, sprites, decals, chrome):
    0 nearest, 1 bilinear, 2 trilinear, 3-6 anisotropic 2x / 4x / 8x / 16x (trilinear underneath).
@@ -152,7 +152,7 @@ void w3d_bind_texture(void *shared, int force)
         if (ft) ft(shared);
         return;
     }
-    int has_alpha = (flags & 2) && ok_ptr(am, (size_t)w * h / 2);
+    int has_alpha = (flags & 2) && ok_ptr(am, (size_t)w * h / 2), cut = 0;
     uint8_t *rgba = malloc((size_t)w * h * 4);
     if (!rgba) { if (ft) ft(shared); return; }
     for (int i = 0; i < w * h; i++) {
@@ -163,10 +163,11 @@ void w3d_bind_texture(void *shared, int force)
         uint8_t a = 255;
         if (has_alpha) { uint8_t n = am[i >> 1]; n = (i & 1) ? (n >> 4) : (n & 15); a = (uint8_t)(n * 17); }
         rgba[i * 4 + 3] = a;
+        cut |= a < 128;                 /* fails the level's alpha test: a hole */
     }
     Tex *t = calloc(1, sizeof *t);
     if (t) {
-        t->w = w; t->h = h; t->alpha = has_alpha;
+        t->w = w; t->h = h; t->alpha = has_alpha; t->cut = cut;
         glGenTextures(1, &t->id);
         glBindTexture(GL_TEXTURE_2D, t->id);
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
@@ -296,28 +297,34 @@ static int lm_new_page(void)
     return 1;
 }
 
-/* Copy one lightmap into the atlas; returns 0 when out of space. */
+/* Copy one lightmap into the atlas; returns 0 when out of space. Its edge texels are repeated LM_BORDER
+   times around it: with antialiasing the card also shades screen pixels whose middle is just outside a
+   polygon, and those would pick up the neighbouring lightmap (bright or dark specks along edges). */
+#define LM_BORDER 2
 static int lm_add(const uint8_t *d, LmSlot *out)
 {
-    int lw = d[0], lh = d[1];
+    int lw = d[0], lh = d[1], bw = lw + 2 * LM_BORDER, bh = lh + 2 * LM_BORDER;
     if (!g_lm.npages && !lm_new_page()) return 0;
-    if (g_lm.x + lw > LM_PAGE) { g_lm.x = 0; g_lm.y += g_lm.shelf; g_lm.shelf = 0; }
-    if (g_lm.y + lh > LM_PAGE && !lm_new_page()) return 0;
-    static uint8_t rgb[256 * 256 * 3];
+    if (g_lm.x + bw > LM_PAGE) { g_lm.x = 0; g_lm.y += g_lm.shelf; g_lm.shelf = 0; }
+    if (g_lm.y + bh > LM_PAGE && !lm_new_page()) return 0;
+    static uint8_t rgb[(256 + 2 * LM_BORDER) * (256 + 2 * LM_BORDER) * 3];
     const uint16_t *src = (const uint16_t *)(d + 2);
-    for (int i = 0; i < lw * lh; i++) {
-        uint16_t v = src[i];
-        int R = v >> 11, G = (v >> 5) & 63, B = v & 31;
-        rgb[i * 3 + 0] = (uint8_t)((R << 3) | (R >> 2));
-        rgb[i * 3 + 1] = (uint8_t)((G << 2) | (G >> 4));
-        rgb[i * 3 + 2] = (uint8_t)((B << 3) | (B >> 2));
-    }
+    uint8_t *o = rgb;
+    for (int y = -LM_BORDER; y < lh + LM_BORDER; y++)
+        for (int x = -LM_BORDER; x < lw + LM_BORDER; x++, o += 3) {
+            uint16_t v = src[(y < 0 ? 0 : y >= lh ? lh - 1 : y) * lw + (x < 0 ? 0 : x >= lw ? lw - 1 : x)];
+            int R = v >> 11, G = (v >> 5) & 63, B = v & 31;
+            o[0] = (uint8_t)((R << 3) | (R >> 2));
+            o[1] = (uint8_t)((G << 2) | (G >> 4));
+            o[2] = (uint8_t)((B << 3) | (B >> 2));
+        }
     glBindTexture(GL_TEXTURE_2D, g_lm.pages[g_lm.npages - 1]);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, g_lm.x, g_lm.y, lw, lh, GL_RGB, GL_UNSIGNED_BYTE, rgb);
-    out->page = (uint16_t)(g_lm.npages - 1); out->x = (uint16_t)g_lm.x; out->y = (uint16_t)g_lm.y;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, g_lm.x, g_lm.y, bw, bh, GL_RGB, GL_UNSIGNED_BYTE, rgb);
+    out->page = (uint16_t)(g_lm.npages - 1);
+    out->x = (uint16_t)(g_lm.x + LM_BORDER); out->y = (uint16_t)(g_lm.y + LM_BORDER);
     out->w = (uint16_t)lw; out->h = (uint16_t)lh;
-    g_lm.x += lw; if (lh > g_lm.shelf) g_lm.shelf = lh;
+    g_lm.x += bw; if (bh > g_lm.shelf) g_lm.shelf = bh;
     g_lm.lightmaps++;
     return 1;
 }
@@ -717,6 +724,35 @@ static void mesh_animate(Mesh *m)
     }
 }
 
+/* set while drawing see-through world models: no lightmaps, each vertex's own colour, as the
+   original's translucent world-model walk (d3d.ren 0x10030db0) */
+static int g_bsp_nolm;
+
+/* Antialiasing smooths the edges of polygons, not of the holes in a texture (grates, fences, foliage). For
+   textures with holes the card is told to shade every sample by itself, so the alpha test cuts each one
+   separately. Not for see-through surfaces: they are blended, their edges are soft already. */
+int g_aa_samples;                    /* of the picture being drawn to; set before each view */
+static int g_cut_on;
+static void cut_smooth(int on)
+{
+    static void (APIENTRY *min_ss)(GLfloat); static int known;
+    on = on && g_aa_samples > 1 && !g_bsp_nolm;
+    if (on == g_cut_on) return;
+    if (!known) {
+        known = -1;
+        const char *ext = (const char *)glGetString(GL_EXTENSIONS), *ver = (const char *)glGetString(GL_VERSION);
+        if ((ver && atof(ver) >= 4.0) || (ext && strstr(ext, "GL_ARB_sample_shading"))) {
+            min_ss = (void *)wglGetProcAddress("glMinSampleShading");
+            if (!min_ss) min_ss = (void *)wglGetProcAddress("glMinSampleShadingARB");
+        }
+        if (min_ss) known = 1;
+        g_log("antialiasing of cut-out textures: %s", min_ss ? "yes" : "not possible with this driver");
+    }
+    if (known < 0) return;
+    if (on) { min_ss(1.0f); glEnable(0x8C36 /* GL_SAMPLE_SHADING */); } else glDisable(0x8C36);
+    g_cut_on = on;
+}
+
 static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
 {
     const uint8_t *base = NULL;
@@ -746,6 +782,7 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
                 glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
                 glLoadIdentity(); glScalef(1.0f / t->w, 1.0f / t->h, 1.0f);
             } else glDisable(GL_TEXTURE_2D);
+            cut_smooth(t && t->cut);
             bound = id;
         }
         if (b->lm != lm_bound) {
@@ -759,6 +796,7 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
         *drawn += b->polys;
         if (b->lm >= 0) *lit += b->polys;
     }
+    cut_smooth(0);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
 
@@ -788,9 +826,6 @@ static void face_cull(int on)
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static const float *g_cull_eye;      /* set while drawing the sky: object-space eye position */
 int g_sky_sharp = 1;                 /* [Renderer] SkySharp */
-/* set while drawing see-through world models: no lightmaps, each vertex's own colour, as the
-   original's translucent world-model walk (d3d.ren 0x10030db0) */
-static int g_bsp_nolm;
 static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
@@ -859,6 +894,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
                 if (g_cull_eye && g_sky_sharp) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, g_tex_filter == 0 ? GL_NEAREST : GL_LINEAR);
             }
             else glDisable(GL_TEXTURE_2D);
+            cut_smooth(t && t->cut);
             bound = id;
         }
         const LmSlot *ls = use_lm ? &slots[i] : NULL;
@@ -896,6 +932,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         else (*lit)++;
         (*drawn)++;
     }
+    cut_smooth(0);
     if (use_lm) { glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_); }
 }
 
@@ -2018,7 +2055,7 @@ static GLenum d3dblend(uint32_t v)
 static GLuint g_ci_plain, g_ci_keyed, g_ci_bound;   /* current canvas texture: as is / black-keyed */
 /* The GL context is going away (renderer restart): forget texture names made in it. The
    renderer now stays loaded across restarts, so these would otherwise be stale. */
-void w3d_gl_lost(void) { g_falloff_tex = 0; g_ci_plain = g_ci_keyed = g_ci_bound = 0; }
+void w3d_gl_lost(void) { g_cut_on = 0; g_falloff_tex = 0; g_ci_plain = g_ci_keyed = g_ci_bound = 0; }
 static void ci_apply(void)
 {
     /* Added glow (dest factor ONE) uses the texture as is, so black adds nothing and bright

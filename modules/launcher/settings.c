@@ -94,7 +94,10 @@ Setting g_settings[] = {
       "Smooth: soft, no visible pixels. Crisp pixels: every pixel becomes a clean square block, as on an old monitor. "
       "No effect at 100% and above.",
       "Display", "Filter3D", ST_COMBO, "1", "1=Smooth|2=Crisp pixels", 0, 0, 0),
-    LATER(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges."),
+    R(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges in the 3D view, including grates, fences and other textures "
+      "with holes. More samples look smoother and need a stronger graphics card. Works together with 3D resolution; at 200% or "
+      "more, 2x is plenty. Takes effect the next time the game starts.",
+      "Display", "Antialiasing", ST_COMBO, "2", "0=Off|2=2x|4=4x|8=8x", 0, 0, 0),
     R(TAB_GRAPHICS, "Picture", "Texture filtering", "How the game's textures are smoothed. Nearest: blocky "
       "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
       "Trilinear: smooth with no steps. Anisotropic: trilinear, and floors and walls also stay sharp at shallow "

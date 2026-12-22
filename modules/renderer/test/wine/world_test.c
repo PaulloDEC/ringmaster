@@ -48,7 +48,12 @@ static void mkpoly(int i, float x, float y, int tex)
     polys[i] = poly[i];
 }
 static uint8_t px[3];
-static void at(float x, float y) { float s = 256.0f / 100.0f; glReadPixels((int)(256 + x * s), (int)(256 + y * s), 1, 1, GL_RGB, GL_UNSIGNED_BYTE, px); }
+/* "aa": everything into an antialiased picture; reads go through its average */
+static GLuint g_ms, g_res;
+static void (APIENTRY *t_bind)(GLenum, GLuint); static void (APIENTRY *t_blit)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+static void average(void) { if (g_ms) { glDisable(GL_SCISSOR_TEST); t_bind(0x8CA8, g_ms); t_bind(0x8CA9, g_res); t_blit(0, 0, 512, 512, 0, 0, 512, 512, GL_COLOR_BUFFER_BIT, GL_NEAREST); t_bind(0x8CA8, g_res); } }
+static void averaged(void) { if (g_ms) t_bind(0x8D40, g_ms); }
+static void at(float x, float y) { float s = 256.0f / 100.0f; average(); glReadPixels((int)(256 + x * s), (int)(256 + y * s), 1, 1, GL_RGB, GL_UNSIGNED_BYTE, px); averaged(); }
 static int is(int r, int g, int b) { int ok = abs(px[0] - r) < 6 && abs(px[1] - g) < 6 && abs(px[2] - b) < 6; if (!ok) printf("  got %d %d %d\n", px[0], px[1], px[2]); return ok; }
 static void frame(void)
 {
@@ -103,6 +108,46 @@ static int snap(int argc, char **argv)
     return 0;
 }
 
+static uint8_t *whole(void) { uint8_t *p = malloc(512 * 512 * 3); average(); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, 512, 512, GL_RGB, GL_UNSIGNED_BYTE, p); averaged(); return p; }
+static void aa_tests(void)
+{
+    /* a grate: holes in the texture. Only one surface, turned a little */
+    static uint8_t im[64 * 64 * 4]; int soft[2];
+    for (int k = 0; k < 4096; k++) { memset(im + k * 4, 200, 3); im[k * 4 + 3] = (k & 15) < 6 || ((k >> 6) & 15) < 6 ? 255 : 0; }
+    Tex *t = *(Tex **)(shared[2] + 0x10); glBindTexture(GL_TEXTURE_2D, t->id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
+    memset(surf, 0, sizeof surf); *(uint32_t *)(bsp + 0x50) = 1; mkpoly(0, 0, 0, 2);
+    for (int k = 0; k < 4; k++) { float *p = pts[0][k], x = p[0], y = p[1]; p[0] = x * 2.4f + y * 0.6f; p[1] = y * 2.4f - x * 0.6f; }
+    glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+    for (int c = 0; c < 2; c++) {
+        t->cut = c; lm_free(); frame(); uint8_t *p = whole(); soft[c] = 0;
+        for (int k = 0; k < 512 * 512; k++) soft[c] += p[k * 3] > 6 && p[k * 3] < 190;
+        free(p);
+    }
+    printf("  smoothed pixels: %d with the flag off, %d on\n", soft[0], soft[1]);
+    check("holes in textures are smoothed", soft[1] > soft[0] * 2); check("only while drawing them", !glIsEnabled(0x8C36) && glGetError() == 0);
+    /* lightmaps: a dark one next to white ones on the page; no light pixel may show along its surface's edges,
+       seen at a shallow angle */
+    t->cut = 0; memset(im, 255, sizeof im); glBindTexture(GL_TEXTURE_2D, t->id); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
+    static uint8_t dark[2 + 3 * 3 * 2]; dark[0] = dark[1] = 3;      /* 40 / 20 + 1 texels, all black */
+    *(uint32_t *)(bsp + 0x50) = 3; int worst = 0;
+    for (int turn = 0; turn < 40; turn++) {
+        memset(surf, 0, sizeof surf);
+        for (int i = 0; i < 3; i++) mkpoly(i, 0, 0, 2);
+        for (int k = 0; k < 4; k++) pts[0][k][2] = pts[2][k][2] = -500;         /* the white neighbours: behind the camera */
+        float a = 1.5f + turn * 0.0015f, cs = cosf(a), sn = sinf(a);
+        for (int k = 0; k < 4; k++) { float x = pts[1][k][0], y = pts[1][k][1]; pts[1][k][0] = x + y * 0.13f; pts[1][k][1] = -8 + y * cs; pts[1][k][2] = 100 + y * sn * 3; }
+        float *ax = (float *)(surf[1] + 0x24), *ay = (float *)(surf[1] + 0x30);
+        ax[0] = 1; ax[1] = 0; ax[2] = -0.13f / (3 * sn); ay[0] = 0; ay[1] = 0; ay[2] = -1 / (3 * sn);
+        memcpy(poly[1] + 0x24, pts[1][0], 12); *(uint8_t **)(poly[1] + 0x38) = dark;
+        lm_free(); ok_ptr_flush(); frame(); uint8_t *p = whole();
+        for (int k = 0; k < 512 * 512; k++) if (p[k * 3] > worst) worst = p[k * 3];
+        free(p);
+    }
+    printf("  brightest pixel of a black surface between white ones: %d\n", worst);
+    check("no neighbouring light along the edges", worst == 0);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -115,7 +160,7 @@ int main(int argc, char **argv)
     wglMakeCurrent(dc, wglCreateContext(dc));
     w3d_init(rs, tlog, 0, 0);
     if (argc > 5 && !strcmp(argv[1], "snap")) return snap(argc, argv);
-    if (argc > 1 && !strcmp(argv[1], "fbo")) {      /* everything into an off-screen picture, as with [Display] Resolution3D */
+    if (argc > 1 && (!strcmp(argv[1], "fbo") || !strcmp(argv[1], "aa"))) {      /* everything into an off-screen picture, as with [Display] Resolution3D */
 #define F(r, n, a) r (APIENTRY *n) a = (void *)wglGetProcAddress(#n)
         F(void, glGenFramebuffers, (GLsizei, GLuint *)); F(void, glBindFramebuffer, (GLenum, GLuint)); F(void, glGenRenderbuffers, (GLsizei, GLuint *));
         F(void, glBindRenderbuffer, (GLenum, GLuint)); F(void, glRenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei));
@@ -124,6 +169,13 @@ int main(int argc, char **argv)
         glBindRenderbuffer(0x8D41, rb[0]); glRenderbufferStorage(0x8D41, GL_RGBA8, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x8CE0, 0x8D41, rb[0]);
         glBindRenderbuffer(0x8D41, rb[1]); glRenderbufferStorage(0x8D41, 0x88F0, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x821A, 0x8D41, rb[1]);
         printf("(off-screen picture, status %x)\n", glCheckFramebufferStatus(0x8D40));
+        if (argv[1][0] == 'a') {
+            F(void, glRenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)); t_blit = (void *)wglGetProcAddress("glBlitFramebuffer"); t_bind = glBindFramebuffer;
+            g_res = fb; glGenFramebuffers(1, &g_ms); glGenRenderbuffers(2, rb); glBindFramebuffer(0x8D40, g_ms);
+            glBindRenderbuffer(0x8D41, rb[0]); glRenderbufferStorageMultisample(0x8D41, 4, GL_RGBA8, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x8CE0, 0x8D41, rb[0]);
+            glBindRenderbuffer(0x8D41, rb[1]); glRenderbufferStorageMultisample(0x8D41, 4, 0x88F0, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x821A, 0x8D41, rb[1]);
+            glGetIntegerv(0x80A9, &g_aa_samples); printf("(antialiased, status %x, %d samples)\n", glCheckFramebufferStatus(0x8D40), g_aa_samples);
+        }
     } else if (argc > 1) { glGenBuffers_ = NULL; printf("(no vertex buffers)\n"); }
     const uint8_t R[3] = { 200, 0, 0 }, G[3] = { 0, 200, 0 }, B[3] = { 0, 0, 200 }, W[3] = { 200, 200, 200 };
     mktex(0, R, G); mktex(1, B, B); mktex(2, W, W); mktex(3, W, W);
@@ -215,6 +267,7 @@ int main(int argc, char **argv)
     printf("  blue right / left: %d / %d, half a turn later %d / %d\n", before, left, after, px[2]);
     check("a rotating mirror has turned half round", before != left && after == left && px[2] == before);
     at(0, 25); check("nothing outside the glass", is(0, 0, 0));
+    if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

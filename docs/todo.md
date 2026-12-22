@@ -448,5 +448,5 @@ Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening li
 - lights on doors and platforms, shadows from dynamic lights (CastShadows).
 
 ## Resolution, supersampling, antialiasing (research done 22 Dec 2026)
-docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling) is in renderer test 100, waiting for Paul's test (test 99 showed the view upside down with no HUD at every size but 100%).
-Next: part B, antialiasing (default 2x) with cut-out textures.
+docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling): renderer test 100, confirmed by Paul.
+Part B (antialiasing, default 2x, with cut-out textures): renderer test 101, waiting for Paul's test.

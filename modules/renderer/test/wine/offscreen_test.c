@@ -49,11 +49,17 @@ static void busy(int w, int h)
     flat_state(w, h); quad(1, 1); glDeleteTextures(1, &t); free(p);
 }
 static int px(const uint8_t *p, int x, int y, int r, int g, int b) { const uint8_t *q = p + (y * WW + x) * 3; int ok = abs(q[0] - r) < 4 && abs(q[1] - g) < 4 && abs(q[2] - b) < 4; if (!ok) printf("  at %d %d: %d %d %d\n", x, y, q[0], q[1], q[2]); return ok; }
+static int t_aa;
 static void newframe(const char *spec, int filter)
 {
-    os_init(spec, filter, tlog); os_new_frame();
+    os_init(spec, filter, t_aa, tlog); os_new_frame();
     glViewport(0, 0, WW, WH); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
 }
+/* a slanted edge: how many different greys along it */
+static int greys(const uint8_t *p) { int seen[256] = { 0 }, n = 0; for (int i = 0; i < WW * WH; i++) seen[p[i * 3]] = 1; for (int i = 1; i < 255; i++) n += seen[i]; return n; }
+static void slant(int w, int h) { flat_state(w, h); glDisable(GL_TEXTURE_2D); glColor3f(1, 1, 1); glBegin(GL_TRIANGLES); glVertex2f(-.9f, -.9f); glVertex2f(.9f, -.7f); glVertex2f(-.2f, .9f); glEnd(); }
+static PFN_RbStoreMs real_ms; static int ms_limit;
+static void APIENTRY few(GLenum t, GLsizei n, GLenum f, GLsizei w, GLsizei h) { real_ms(t, n > ms_limit ? 9999 : n, f, w, h); }
 static GLenum APIENTRY refuse(GLenum t) { (void)t; GLint w; glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w); return w > 700 ? 0x8CDD : 0x8CD5; }
 
 int main(void)
@@ -101,38 +107,64 @@ int main(void)
     newframe("200", 1); os_begin(WW, WH, 0, &w, &h); os_begin(WW, WH, 1, &w, &h); check("200%: a panel shares the larger picture", w == WW * 2); os_end(WW, WH);
     { GLint sb = 0; newframe("150", 1); os_begin(WW, WH, 0, &w, &h); glGetIntegerv(GL_STENCIL_BITS, &sb); check("the picture has a stencil (mirrors)", sb >= 8); os_end(WW, WH); }
     newframe("100", 1); os_begin(WW, WH, 0, &w, &h); GLint fb = 1; glGetIntegerv(0x8CA6, &fb); check("100% draws straight into the window", w == WW && fb == 0);
-    os_last(&w, &h); check("size reported", w == WW && h == WH);
+    { int a; os_last(&w, &h, &a); check("size reported", w == WW && h == WH && !a); }
     fb_status = refuse; newframe("400", 1); os_begin(WW, WH, 0, &w, &h); printf("  %dx%d\n", w, h); check("refused sizes: steps down", w <= 700 && w > WW); os_end(WW, WH);
     fb_status = (PFN_Status)(void *)wglGetProcAddress("glCheckFramebufferStatus");
     os_gl_lost(); newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("works again after a restart", w == WW * 2); os_end(WW, WH);
     /* Whole frames through present(): a 3D view, with a HUD bar over it at the top left. Test 99 drew the
        3D picture a second time, upside down, in place of the 2D layer. */
+    /* antialiasing */
+    {
+        int got[3];
+        for (int i = 0; i < 3; i++) {
+            static const char *z[] = { "100", "150", "50" };
+            t_aa = 0; os_gl_lost(); newframe(z[i], 1); os_begin(WW, WH, 0, &w, &h); check("no antialiasing asked: none", os_samples() == 0); slant(w, h); os_end(WW, WH); uint8_t *a = grab(WW, WH);
+            t_aa = 4; newframe(z[i], 1); os_begin(WW, WH, 0, &w, &h); got[i] = os_samples(); slant(w, h); os_end(WW, WH); uint8_t *b2 = grab(WW, WH);
+            printf("  %s%%: %d samples, greys along the edge %d -> %d\n", z[i], got[i], greys(a), greys(b2));
+            check("antialiasing smooths the edge", got[i] >= 4 && greys(b2) > greys(a) && glGetError() == 0 && os_samples() == 0);
+            int off = 0; for (int k = 0; k < WW * WH * 3; k++) if ((a[k] < 8 && b2[k] > 247) || (a[k] > 247 && b2[k] < 8)) off++;
+            check("and changes nothing else", off == 0); free(a); free(b2);
+        }
+        /* at the window's own size the picture comes through exactly */
+        t_aa = 0; newframe("100", 1); os_begin(WW, WH, 0, &w, &h); busy(WW, WH); uint8_t *a = grab(WW, WH);
+        t_aa = 2; newframe("100", 1); os_begin(WW, WH, 0, &w, &h); busy(w, h); os_end(WW, WH); uint8_t *b2 = grab(WW, WH);
+        int worst = 0; for (int k = 0; k < WW * WH * 3; k++) if (abs(a[k] - b2[k]) > worst) worst = abs(a[k] - b2[k]);
+        printf("  worst %d\n", worst); check("100% with antialiasing: textures exactly as without", worst <= 1); free(a); free(b2);
+        real_ms = rb_store_ms; rb_store_ms = few;
+        ms_limit = 2; t_aa = 8; newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("too many samples refused: fewer, same size", w == WW * 2 && os_samples() > 0); os_end(WW, WH);
+        ms_limit = 0; newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("all refused: same size without", w == WW * 2 && !os_samples()); os_end(WW, WH);
+        newframe("100", 1); os_begin(WW, WH, 0, &w, &h); check("all refused at 100%: straight into the window", w == WW && !os_samples() && g_direct);
+        rb_store_ms = real_ms; os_gl_lost();
+        t_aa = 2; newframe("50", 1); os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(-1, -1, 1, 1, 0, 0, 1);
+        os_begin(WW, WH, 1, &w, &h); flat_state(w, h); flat(-1, -1, -0.5f, 1, 1, 1, 0); os_end(WW, WH); g = grab(WW, WH);
+        check("panel over an antialiased low level", px(g, 20, 100, 255, 255, 0) && px(g, 200, 100, 0, 0, 255)); free(g);
+    }
     static const char *all[] = { "100", "50", "150", "200", "400" };
     g_shw = WW; g_shh = WH; g_w = WW; g_h = WH; g_screen = calloc(WW * WH, 2);
-    for (int f = 0; f < 3; f++) for (int i = 0; i < 5; i++) for (int n = 0; n < 3; n++) {
+    for (t_aa = 0; t_aa <= 4; t_aa += 2) for (int f = 0; f < 3; f++) for (int i = 0; i < 5; i++) for (int n = 0; n < 3; n++) {
         g_ui_filter = f; if (!n) newframe(all[i], 1);
         for (int k = 0; k < WW * WH; k++) g_screen[k] = KEY565;
         for (int y = 10; y < 40; y++) for (int x = 10; x < 90; x++) g_screen[y * WW + x] = n == 2 ? 0x07E0 : 0xFFFF;
         os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(-1, 0, 1, 1, 0, 0, 1); flat(-1, -1, 1, 0, 1, 0, 0);
         present();
-        char b[90]; snprintf(b, sizeof b, "whole frame at %s%%, 2D filter %d, frame %d: view upright, HUD on top", all[i], f, n + 1);
+        char b[90]; snprintf(b, sizeof b, "whole frame at %s%% AA %d, 2D filter %d, frame %d: view upright, HUD on top", all[i], t_aa, f, n + 1);
         check(b, px(g_shown, 200, 220, 0, 0, 255) && px(g_shown, 200, 20, 255, 0, 0) && px(g_shown, 50, WH - 1 - 25, n == 2 ? 0 : 255, 255, n == 2 ? 0 : 255));
     }
     /* character select: a view in part of the screen, with the page's own picture behind and around it */
-    for (int i = 0; i < 5; i++) for (int n = 0; n < 2; n++) {
+    for (t_aa = 0; t_aa <= 4; t_aa += 2) for (int i = 0; i < 5; i++) for (int n = 0; n < 2; n++) {
         newframe(all[i], 1);
         for (int y = 0; y < WH; y++) for (int x = 0; x < WW; x++) g_screen[y * WW + x] = y < WH / 2 ? 0xF800 : 0x001F;
         os_begin(WW, WH, 1, &w, &h); draw_2d_under(80, 60, 240, 180, w, h);
         fill16(g_screen, WW * 2, WW, WH, 80, 60, 240, 180, KEY565);
         flat_state(w, h); flat(-0.1f, -0.3f, 0.1f, -0.1f, 0, 1, 0);
         present();
-        char b[90]; snprintf(b, sizeof b, "view on a menu page at %s%%, frame %d", all[i], n + 1);
+        char b[90]; snprintf(b, sizeof b, "view on a menu page at %s%% AA %d, frame %d", all[i], t_aa, n + 1);
         check(b, px(g_shown, 100, 160, 255, 0, 0) && px(g_shown, 100, 80, 0, 0, 255) && px(g_shown, 160, 96, 0, 255, 0) &&
                  px(g_shown, 20, 220, 255, 0, 0) && px(g_shown, 300, 20, 0, 0, 255));
     }
     g_shw = 0;
     g_pm_on = 1; for (int i = 0; i < 8; i++) { pm_gpu_begin(); busy(WW, WH); pm_gpu_end(); SwapBuffers(g_hdc); } pm_gpu_begin(); pm_gpu_end();
-    pm_3d_size(640, 480); pm_draw(now_ms(), WW, WH, WW); check("frame monitor draws", glGetError() == 0);
+    pm_3d_size(640, 480, 2); pm_draw(now_ms(), WW, WH, WW); check("frame monitor draws", glGetError() == 0);
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

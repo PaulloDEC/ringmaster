@@ -15,7 +15,7 @@ void pm_frame(double end, double t3d, double t2d, double tw);   /* once per pres
 void pm_gl_lost(void);   /* the GL context is going away */
 void pm_stats(double now, double span, PmStats *s);
 unsigned pm_hitches(double now, double span, double median);
-void pm_3d_size(int w, int h);      /* the level's 3D size, shown on the panel */
+void pm_3d_size(int w, int h, int aa);      /* the level's 3D size, shown on the panel */
 void pm_gpu_begin(void);            /* round each frame's drawing: the graphics card's time for it */
 void pm_gpu_end(void);
 void pm_draw(double now, int ww, int wh, int game_x1);
