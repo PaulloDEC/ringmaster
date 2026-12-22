@@ -455,7 +455,7 @@ Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with b
 Fences drawn under what is behind them: fixed in test 106, confirmed by Paul (22 Dec).
 Lightning to the middle of the level: fixed in proxy v23, waiting for Paul.
 Steam Deck: controller works; playable with the music off (Paul). Proxy v24 leaves the music out there by itself, HUD and launcher font fixed: waiting for Paul.
-  Music on the Deck: our own player, proxy v25 (docs/music-plan.md). Waiting for Paul: Deck test, recordings from Windows to compare. No release before this is settled (Paul).
+  Music on the Deck: our own player, proxy v25 (docs/music-plan.md). Paul on Windows with it: seemed fine. Waiting for Paul: Deck test, result of tools/music_compare. No release before this is settled (Paul).
 First public release will be 0.9 (Paul, 22 Dec).
 Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
 Test 105 (old decals after loading a save in the same level): waiting for Paul's test.

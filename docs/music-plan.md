@@ -53,6 +53,13 @@ with proxy v25 opening the sound device at start-up. Cause not found; no thread 
 Not settled without a recording from Windows: overall loudness (`HEADROOM`), whether a pattern may come twice in a row, reverb (DirectMusic may add some), what
 channel 11 of boss1-4 plays (no instrument set; silent here), curves of volume and envelopes (as the DLS standard has them).
 
+## Does it behave like the original? (read in the code and the levels, 23 Dec)
+Which piece plays, when it changes and how loud it is are decided by the game's code and the levels' scripts; both players only carry it out.
+- **Jukeboxes** (R1M1A, R2M1A, R4M1A): the script `musicfader` asks for intensity 9 after 2 s, 0 after 20 s and the level's own after 70 s. Songs 1, 5 and 6 have a "-9" style
+  for this: a written-out fade. Ours, measured: silent after 11 to 14 s, before the 20 s stop. The game's own fade message (`MID_MUSIC_FADEOUT`) does nothing: its handler `0x200d9d60` is empty.
+- **Menu during a level** (cshell `0x2002bff0`, `0x2002c090`), and the focus change (`0x200c80b2`): stop, and later play again from a starting point. The game stores the performance's clock, not the place in
+  the piece, so the original takes up at an unrelated point or at the beginning. Ours goes on where it was. The one difference made on purpose.
+
 ## Not our own code
 - GothicKit/dmusic (MIT licence, C, about 6,500 lines with its synthesiser, still maintained, made for Gothic): plays styles, has no composer from templates (we don't
   need one). Read, not built or used. Worth comparing with; or a base, if Paul prefers.
