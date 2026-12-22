@@ -33,6 +33,8 @@ shows a small marker.
 | Control | Choices | Stored as | Default |
 |---|---|---|---|
 | Mode | Fullscreen (borderless) / Windowed | autoexec `Windowed` 0 / 1 | Fullscreen |
+| Picture shape | Fill / 16:9 / 16:10 / 4:3, black bars where the screen differs | ringmaster_ren.ini `PictureShape` | Fill |
+| Smooth turning | on / off | dinput_proxy.ini `[Game] SmoothTurns` | on |
 | Monitor *(later)* | list of monitors | ringmaster_ren.ini | primary |
 | Window size (windowed only) | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
 | HUD size | 50-150 % (100 = as at 1280 x 720) | ringmaster_ren.ini `HudSize` | 100 |

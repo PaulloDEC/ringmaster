@@ -14,6 +14,10 @@ typedef struct { int x, y, w, h; } UiRect;          /* y counts down from the to
    original's 480. Never smaller than the 640 x 480 a menu needs. */
 void ui_layer_size(int mw, int mh, int size, int *w, int *h);
 
+/* [Display] PictureShape, "16:9": changes a monitor's (or window's) size to a picture of that shape, for
+   ui_layer_size; everything then leaves bars by itself (ui_fit). "0" or nonsense: unchanged. */
+void ui_shape(const char *spec, int *mw, int *mh);
+
 /* Largest rectangle of the given shape in the window, centred. A shape within half a percent of the
    window's fills it, so rounding the 2D screen to whole pixels leaves no thin bar at the edge. */
 UiRect ui_fit(double shape, int ww, int wh);

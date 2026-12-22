@@ -863,3 +863,20 @@ player's own eye. In Paul's snapshot that is 14 units above and behind the head,
 lit from behind; from the reflected eye it is (-0.01, 0.19, 0.98). Head, torso and legs from the snapshot drawn with both eyes
 show it. `mirror_eye()` now sets `g_cam_pos` for the reflected scene, which also makes back-face culling of models, ribbons,
 decal facing, chrome panning and blob shadow distance right there (all read 0x1016653c in the original).
+
+## Characters turning in jumps (22 Dec 2026, input proxy v21)
+
+Paul: cutscene characters turn "in big chunks" while everything else is smooth. An engine fault, in the retail 1.13 files.
+
+- Actors turn on every server frame (object.lto 0x1006c410: yaw rate x time since the last update; next update in 0.001 s, creature
+  +0x74), but reach the picture `updaterate` (30) times a second.
+- The engine smooths between updates when `prediction` is 1 (default.cfg): client.exe 0x1cf2220 (position) and 0x1cf2390 (rotation) queue
+  the new value, 0x1cf2500 moves there over 1.1 updates.
+- The full object update (0x1d0a710) asks for a jump with `flags & 0x200` (teleport) for a position (0x1d0ae98), but `flags & 0x204` for a
+  rotation (0x1d0b0bb). 0x4 means "there is a rotation in this update", so it is always set there: every turn jumps. The light
+  update (0x1d0c210) smooths both, but carries a rotation only for objects with net flag 0x4 (server object +0x13c, +0x52), and object.lto
+  sets only 1 (animation) and 2 (position).
+- Fix (`gamefix_turns`, `[Game] SmoothTurns=1`): that one call goes through a check. Models (type 1) are smoothed unless the update is a teleport
+  or the jump is over 45 degrees. World models are left alone: a jump and a smooth turn differ in whether they push the player.
+- Test (`gamefix_test.c`, the real client.exe code at 30 updates and 100 frames a second, 90 degrees a second): before, 3 degrees at a time
+  with 98 of 139 frames standing still; after, at most 1 degree and no frame without movement.

@@ -8,5 +8,6 @@
 void gamefix_install(const char *ini);
 int  gamefix_client(BYTE *client);        /* 1 = applied, 0 = other code there */
 int  gamefix_cshell(BYTE *cshell, int rate);
+int  gamefix_turns(BYTE *client);         /* 1 = characters' turns are smoothed like their movement */
 int gamefix_charselect(BYTE *cshell);      /* 1 = character select no longer skips a frame */
 #endif

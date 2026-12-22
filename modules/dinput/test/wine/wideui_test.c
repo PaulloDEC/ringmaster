@@ -203,9 +203,9 @@ int main(int argc, char **argv)
         *(int *)seg = 1; float *v = (float *)(seg + 4); static BYTE world[0x200]; static void *lvl[1] = { world }; *(void **)(scene + 0x34) = lvl;
         float qx = 100 * tanf(.4f), qy = 100 * tanf(.8f), at[4][2] = { { -qx, qy }, { qx, qy }, { -qx, -qy }, { qx, -qy } };     /* as large as the view, as the game makes it */
         for (int i = 0; i < 4; i++) { v[i * 10] = at[i][0]; v[i * 10 + 1] = at[i][1]; v[i * 10 + 2] = 100; v[i * 10 + 9] = 1; }
-        RSF(0x9c, FScene)(scene); present("panel.bmp"); double s = (double)sh / gh;
-        CHECK(px((int)(150 * s), (int)(200 * s)) == 0 && px((int)(102 * s), (int)(200 * s)) == 0 && px((int)(198 * s), (int)(200 * s)) == 0 && px((int)(150 * s), (int)(102 * s)) == 0 && px((int)(150 * s), (int)(298 * s)) == 0, "panel backdrop: black to all four edges (%06x, %06x)", (unsigned)px((int)(150 * s), (int)(200 * s)), (unsigned)px((int)(103 * s), (int)(200 * s)));
-        CHECK(px((int)((gw - 40) * s), (int)((gh - 40) * s)) == 0xFF0000 && px((int)((gw - 40) * s), (int)(40 * s)) == 0, "HUD beside a 3D view: there, the right way up (%06x)", (unsigned)px((int)((gw - 40) * s), (int)((gh - 40) * s)));
+        RSF(0x9c, FScene)(scene); present("panel.bmp"); double s = (double)sh / gh, bar = fabs((double)gw / gh * sh / sw - 1) < .005 ? 0 : (sw - gw * s) / 2;       /* a picture shape leaves bars */
+        CHECK(px((int)(bar + 150 * s), (int)(200 * s)) == 0 && px((int)(bar + 102 * s), (int)(200 * s)) == 0 && px((int)(bar + 198 * s), (int)(200 * s)) == 0 && px((int)(bar + 150 * s), (int)(102 * s)) == 0 && px((int)(bar + 150 * s), (int)(298 * s)) == 0, "panel backdrop: black to all four edges (%06x, %06x)", (unsigned)px((int)(bar + 150 * s), (int)(200 * s)), (unsigned)px((int)(bar + 103 * s), (int)(200 * s)));
+        CHECK(px((int)(bar + (gw - 40) * s), (int)((gh - 40) * s)) == 0xFF0000 && px((int)(bar + (gw - 40) * s), (int)(40 * s)) == 0, "HUD beside a 3D view: there, the right way up (%06x), bars %.0f", (unsigned)px((int)(bar + (gw - 40) * s), (int)((gh - 40) * s)), bar);
     }
     /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
     {

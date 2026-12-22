@@ -34,6 +34,15 @@ int main(void)
     T(r.x == 760 && r.y == 0 && r.w == 1920 && r.h == 1440);
     T(ui_margin(1720, 720) == 220);
     T(ui_margin(1280, 720) == 0 && ui_margin(854, 480) == 0 && ui_margin(960, 720) == 0);
+    {   /* picture shapes */
+        int a = 3440, b = 1440, w, h; ui_shape("16:9", &a, &b); ui_layer_size(a, b, 100, &w, &h); T(w == 1280 && h == 720);
+        r = ui_fit((double)w / h, 3440, 1440); T(r.x == 440 && r.w == 2560 && r.y == 0 && r.h == 1440); T(ui_margin(w, h) == 0);
+        a = 1920; b = 1200; ui_shape("16:9", &a, &b); ui_layer_size(a, b, 100, &w, &h); r = ui_fit((double)w / h, 1920, 1200); T(r.y == 60 && r.h == 1080 && r.x == 0);
+        a = 3440; b = 1440; ui_shape("4:3", &a, &b); ui_layer_size(a, b, 100, &w, &h); T(w == 960 && h == 720);
+        static const char *none[] = { "0", "", "16:0", "9:16", "wide", "0:0", "99:1" };
+        for (int i = 0; i < 7; i++) { a = 3440; b = 1440; ui_shape(none[i], &a, &b); T(a == 3440 && b == 1440); }
+        a = 3440; b = 1440; ui_shape(NULL, &a, &b); T(a == 3440);
+    }
     float x = 1.5707963f, y = 0.9f; ui_true_fov(1280, 720, &x, &y);
     T(fabsf(tanf(x / 2) - 4.0f / 3.0f) < 1e-3f && fabsf(tanf(y / 2) - 0.75f) < 1e-3f);
     x = 1.5707963f; ui_true_fov(960, 720, &x, &y); T(fabsf(x - 1.5707963f) < 1e-3f);

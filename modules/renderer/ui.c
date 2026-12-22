@@ -1,6 +1,7 @@
 /* See ui.h. */
 #include "ui.h"
 #include <math.h>
+#include <stdio.h>
 
 void ui_layer_size(int mw, int mh, int size, int *w, int *h)
 {
@@ -17,6 +18,13 @@ void ui_layer_size(int mw, int mh, int size, int *w, int *h)
     *w = (int)(W / 2 + 0.5) * 2; *h = (int)(H / 2 + 0.5) * 2;
     if (*w < UI_MENU_W) *w = UI_MENU_W;
     if (*h < UI_MENU_H) *h = UI_MENU_H;
+}
+
+void ui_shape(const char *spec, int *mw, int *mh)
+{
+    int a = 0, b = 0;
+    if (!spec || sscanf(spec, "%d:%d", &a, &b) != 2 || a < 1 || b < 1 || a > 100 || b > 100 || a < b || a > 4 * b) return;
+    *mw = a * 100; *mh = b * 100;
 }
 
 UiRect ui_fit(double shape, int ww, int wh)

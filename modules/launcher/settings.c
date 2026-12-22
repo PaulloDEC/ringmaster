@@ -24,6 +24,8 @@ char g_game[260];
     { tab, grp, label, help, SRC_PROXY, "Controller", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define S(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
     { tab, grp, label, help, SRC_PROXY, "Sound", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
+#define G(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_PROXY, "Game", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define LATER(tab, grp, label, help) \
     { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define NOTE(tab, grp, label) \
@@ -43,6 +45,9 @@ Setting g_settings[] = {
     { TAB_DISPLAY, "Screen", "Window size",
       "Only for windowed mode. Fullscreen always covers the monitor; the 3D view's own resolution is on the Graphics tab, the HUD's size below.", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
       0, 0, 0, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} },
+    R(TAB_DISPLAY, "Screen", "Picture shape", "Fill the screen, or keep one shape and leave black bars where the screen has another: "
+      "16:9 on an ultrawide monitor has bars left and right. 4:3 is the original game's shape.",
+      "Display", "PictureShape", ST_COMBO, "0", "0=Fill the screen|16:9=16:9|16:10=16:10|4:3=4:3 (as the original)", 0, 0, 0),
     R(TAB_DISPLAY, "Menus and HUD", "HUD size", "Percent. 100 = the size at 1280 x 720. Larger numbers make the HUD, crosshair "
       "and pop-up messages bigger; 150 is as big as the original game at 640 x 480. The menus always fill the screen's height.",
       "Display", "HudSize", ST_NUMBER, "100", NULL, 50, 150, 0),
@@ -66,6 +71,8 @@ Setting g_settings[] = {
     R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
       "(the engine's MaxFPS waits in whole milliseconds and lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
       "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
+    G(TAB_DISPLAY, "Timing", "Smooth turning", "Characters turn smoothly in cutscenes and in play. The original smooths how they move, but "
+      "turns them in up to 30 jumps a second.", "SmoothTurns", ST_CHECK, "1", ONOFF, 0, 0, 0),
     R(TAB_DISPLAY, "Switching away", "Overscan by one pixel", "On: the fullscreen window is one pixel taller than the "
       "screen, so the graphics driver never treats it as exclusive fullscreen; without it the first alt-tab "
       "can leave the game's picture on screen. Off: exactly the screen.",

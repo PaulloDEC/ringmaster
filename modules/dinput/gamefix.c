@@ -27,6 +27,38 @@ int gamefix_client(BYTE *client)
     return put_code(client + 0x73C2B, old, fix, sizeof old);
 }
 
+/* ---- characters turning. The engine smooths what the server moves: 1.1 updates long, from where the
+ * object is shown now (client.exe 0x1cf2500). In its full object update a new position goes there unless the
+ * server teleports the object (flag 0x200; 0x1d0ae98), but a new rotation only if flags & 0x204 is 0
+ * (0x1d0b0bb), and 0x4 is the flag that says there is a rotation. So every turn sent this way jumps, 30 times
+ * a second at the game's own rate, and nothing in the game asks for the other way (net flag 0x4). Here that
+ * call goes through a check: characters and other models turn smoothly, except for teleports and for jumps of
+ * more than 45 degrees, which are meant as jumps. World models (doors, fans) are left alone: how they turn
+ * also decides whether they push the player. */
+typedef void (__cdecl *PFN_SetRot)(BYTE *net, BYTE *obj, const float *q, int fresh, int snap);
+static PFN_SetRot g_setrot;
+static void __cdecl set_rotation(BYTE *net, BYTE *obj, const float *q, int fresh, int snap)
+{
+    if (!fresh && !(snap & 0x200) && obj[0x76] == 1) {
+        const float *c = (const float *)(obj + 0x4C);
+        float d = c[0] * q[0] + c[1] * q[1] + c[2] * q[2] + c[3] * q[3];
+        float n = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2] + c[3] * c[3]) * (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        if (d * d >= 0.853553f * n) snap = 0;      /* cos^2 of half of 45 degrees */
+    }
+    g_setrot(net, obj, q, fresh, snap);
+}
+int gamefix_turns(BYTE *client)
+{
+    static const BYTE was[] = { 0x83, 0xE0, 0x01, 0x81, 0xE2, 0x04, 0x02, 0, 0, 0x52, 0x50, 0x8D, 0x44, 0x24, 0x60, 0x50, 0x53, 0x57, 0xE8 };
+    enum { N = sizeof was + 4 };
+    BYTE *at = client + 0x6B0B8, old[N], fix[N]; LONG rel;
+    memcpy(old, was, sizeof was); memcpy(fix, was, sizeof was);
+    rel = (LONG)(0x52390 - (0x6B0B8 + N)); memcpy(old + sizeof was, &rel, 4);
+    rel = (LONG)((BYTE *)(void *)set_rotation - (at + N)); memcpy(fix + sizeof was, &rel, 4);
+    g_setrot = (PFN_SetRot)(void *)(client + 0x52390);
+    return put_code(at, old, fix, N);
+}
+
 /* ---- music synthesizer: the game opens it naming only its channel group, so it runs at Windows'
  * default rate (22050 Hz). The part of cshell 0x200ce869 that fills in the request and calls
  * IDirectMusic::CreatePort is replaced by a call to this. */
@@ -120,6 +152,8 @@ void gamefix_install(const char *ini)
     BYTE *exe = (BYTE *)GetModuleHandleA(NULL);
     if (GetPrivateProfileIntA("Sound", "SmoothPanning", 1, ini))
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");
+    if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
+        logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;

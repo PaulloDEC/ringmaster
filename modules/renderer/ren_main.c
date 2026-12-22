@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 102 (character select, mirrors)"
+#define REN_VERSION "Ringmaster renderer test 103 (picture shape)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1139,9 +1139,11 @@ static int __cdecl r_Init(RenderInit *in)
         if (g_ui_on) {
             int mw = g_winw, mh = g_winh;
             if (!g_windowed) { MONITORINFOEXA mi; chosen_monitor(&mi); mw = mi.rcMonitor.right - mi.rcMonitor.left; mh = mi.rcMonitor.bottom - mi.rcMonitor.top; }
-            ui_layer_size(mw, mh, size, &g_w, &g_h);
-            logf_("2D screen: %dx%d for a %dx%d %s, HUD size %d%%, side panels %s (%d in), filter %d", g_w, g_h, mw, mh,
-                  g_windowed ? "window" : "monitor", size, g_hud_middle ? "towards the middle" : "at the edges", RingmasterHudMargin(), g_ui_filter);
+            char shape[16]; GetPrivateProfileStringA("Display", "PictureShape", "0", shape, sizeof shape, ini);
+            int sw = mw, sh = mh; ui_shape(shape, &sw, &sh);
+            ui_layer_size(sw, sh, size, &g_w, &g_h);
+            logf_("2D screen: %dx%d for a %dx%d %s, picture shape %s, HUD size %d%%, side panels %s (%d in), filter %d", g_w, g_h, mw, mh,
+                  g_windowed ? "window" : "monitor", shape, size, g_hud_middle ? "towards the middle" : "at the edges", RingmasterHudMargin(), g_ui_filter);
         } else logf_("2D screen: %dx%d, the game's mode (%s)", g_w, g_h, want ? "needs Ringmaster's dinput.dll v17 or later" : "WideUi=0");
     }
 
