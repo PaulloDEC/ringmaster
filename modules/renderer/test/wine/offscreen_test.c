@@ -16,14 +16,8 @@ static BOOL shown(HDC dc)
 #include "../../ren_main.c"
 #undef SwapBuffers
 #define g_log os_g_log
-#define g_w os_g_w
-#define g_h os_g_h
-#define g_tex os_g_tex
 #include "../../offscreen.c"
 #undef g_log
-#undef g_w
-#undef g_h
-#undef g_tex
 static int fails;
 static void check(const char *w, int ok) { printf("%s  %s\n", ok ? "PASS" : "FAIL", w); if (!ok) fails++; }
 static void tlog(const char *f, ...) { va_list a; va_start(a, f); printf("  log: "); vprintf(f, a); printf("\n"); va_end(a); }
@@ -133,10 +127,11 @@ int main(void)
         real_ms = rb_store_ms; rb_store_ms = few;
         ms_limit = 2; t_aa = 8; newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("too many samples refused: fewer, same size", w == WW * 2 && os_samples() > 0); os_end(WW, WH);
         ms_limit = 0; newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("all refused: same size without", w == WW * 2 && !os_samples()); os_end(WW, WH);
-        newframe("100", 1); os_begin(WW, WH, 0, &w, &h); check("all refused at 100%: straight into the window", w == WW && !os_samples() && g_direct);
+        newframe("100", 1); os_begin(WW, WH, 0, &w, &h); check("all refused at 100%: straight into the window", w == WW && !os_samples() && g_pic[0].direct);
         rb_store_ms = real_ms; os_gl_lost();
         t_aa = 2; newframe("50", 1); os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(-1, -1, 1, 1, 0, 0, 1);
-        os_begin(WW, WH, 1, &w, &h); flat_state(w, h); flat(-1, -1, -0.5f, 1, 1, 1, 0); os_end(WW, WH); g = grab(WW, WH);
+        os_begin(WW, WH, 1, &w, &h); int panel = w == WW && h == WH && os_samples() > 0; flat_state(w, h); flat(-1, -1, -0.5f, 1, 1, 1, 0); os_end(WW, WH); g = grab(WW, WH);
+        check("the panel is antialiased, at the window's size", panel);
         check("panel over an antialiased low level", px(g, 20, 100, 255, 255, 0) && px(g, 200, 100, 0, 0, 255)); free(g);
     }
     static const char *all[] = { "100", "50", "150", "200", "400" };
@@ -161,6 +156,17 @@ int main(void)
         char b[90]; snprintf(b, sizeof b, "view on a menu page at %s%% AA %d, frame %d", all[i], t_aa, n + 1);
         check(b, px(g_shown, 100, 160, 255, 0, 0) && px(g_shown, 100, 80, 0, 0, 255) && px(g_shown, 160, 96, 0, 255, 0) &&
                  px(g_shown, 20, 220, 255, 0, 0) && px(g_shown, 300, 20, 0, 0, 255));
+    }
+    /* character select: brings its own background, so it follows a low 3D resolution. Its edges must not darken. */
+    {
+        t_aa = 2; newframe("50", 1); g_ui_filter = 1;
+        for (int k = 0; k < WW * WH; k++) g_screen[k] = 0xFFFF;
+        os_begin(WW, WH, 0, &w, &h); check("character select at half size, antialiased", w == WW / 2 && os_samples() > 0);
+        draw_2d_under(0, 0, WW, WH, w, h); fill16(g_screen, WW * 2, WW, WH, 80, 60, 240, 180, KEY565);
+        glViewport(40, 30, 80, 60); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glMatrixMode(GL_MODELVIEW); glLoadIdentity(); glDisable(GL_TEXTURE_2D); glDisable(GL_ALPHA_TEST);
+        flat(-1, -1, 1, 1, 1, 1, 1); present();
+        int dark = 0; for (int k = 0; k < WW * WH * 3; k++) dark += g_shown[k] < 250;
+        printf("  %d dark\n", dark); check("no dark rim where the view meets the page", dark == 0);
     }
     g_shw = 0;
     g_pm_on = 1; for (int i = 0; i < 8; i++) { pm_gpu_begin(); busy(WW, WH); pm_gpu_end(); SwapBuffers(g_hdc); } pm_gpu_begin(); pm_gpu_end();

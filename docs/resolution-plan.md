@@ -100,7 +100,9 @@ in a whole frame was black. `offscreen_test.c` now runs whole frames through `pr
   for those textures in `draw_mesh` / `draw_bsp` only. Models never use the alpha test; see-through surfaces are blended.
 - Lightmaps have a border of two repeated texels on their page (`LM_BORDER`): with multisampling the card shades pixels whose middle is
   just outside a polygon, which would read the neighbouring lightmap. The test shows the leak without the border and none with it.
-- Not antialiased: menu and panel views when the 3D resolution is below 100% (they go straight into the window).
+- Test 102, below 100%: views laid over a page's or panel's artwork get a second picture of the window's size, antialiased (they went
+  straight into the window, jagged). Views with a skybox (character select) bring their whole background, so they follow the 3D
+  resolution like a level; the page around them is drawn into the small picture too, so enlarging leaves no dark rim.
 - F10 monitor: samples beside the 3D size.
 - Tests: `offscreen_test.c` (203 checks), `world_test.exe aa`. The software renderer here gives 4 samples whatever is asked, so 2x and 8x
   themselves, and speed, are first seen on a real card.

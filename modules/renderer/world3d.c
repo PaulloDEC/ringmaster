@@ -1761,8 +1761,8 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
        so a triangle is drawn when that normal faces the camera. Without this, see-through models
        (no depth writes) showed their far side through the near side: the crystal ball's patchwork.
        Tested in the object's own space (camera taken through the inverse of W); a mirrored root
-       (flip) reverses the winding. Not inside mirrors (that would need the reflected camera). */
-    int cull = g_model_cull && !g_in_mirror;
+       (flip) reverses the winding. In a mirror g_cam_pos is the reflected camera, which makes it right there too. */
+    int cull = g_model_cull;
     float camo[3] = { 0, 0, 0 }, wind = 1.0f;
     if (cull) {
         const float *M = W.m;
@@ -2897,6 +2897,13 @@ static void mat_mul(float *o, const float *a, const float *b)      /* GL order: 
         o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
 }
 
+/* Where the eye is for a view transformed by R (column-major, rotation / reflection and shift): R^-1 x eye. */
+static void mirror_eye(const float R[16], const float e[3], float out[3])
+{
+    float d[3] = { e[0] - R[12], e[1] - R[13], e[2] - R[14] };
+    for (int k = 0; k < 3; k++) out[k] = R[k * 4] * d[0] + R[k * 4 + 1] * d[1] + R[k * 4 + 2] * d[2];
+}
+
 static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
 {
     int nm = g_nmirrors; g_nmirrors = 0;
@@ -2996,6 +3003,12 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         GLdouble cp[4] = { n[0], n[1], n[2], -(d + 0.5) };   /* keep only what is in front of the glass */
         glClipPlane(GL_CLIP_PLANE0, cp);
         glEnable(GL_CLIP_PLANE0);
+        /* The original puts the reflected camera, its position included, in place of the main one for the
+           reflected scene (0x10011b10 -> 0x10016c90, 0x1016653c): models are lit from the glass's side
+           (0x10014a90), and their back faces, ribbons, decals and shadows go by it. With the player's own
+           eye, just behind and above the reflected face, the light came from behind the head. */
+        float eye[3]; memcpy(eye, g_cam_pos, sizeof eye);
+        mirror_eye(R, eye, g_cam_pos);
         g_in_mirror = 1;
         unsigned dr = 0, li = 0;
         glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
@@ -3009,6 +3022,7 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         g_spr_first = first;
         glDisable(GL_FOG);
         g_in_mirror = 0;
+        memcpy(g_cam_pos, eye, sizeof eye);
         glDisable(GL_CLIP_PLANE0);
         glPopMatrix();
 
@@ -3426,6 +3440,7 @@ void w3d_set_skybox(void *const *tex6)
 {
     for (int i = 0; i < 6; i++) g_skybox_tex[i] = (tex6 && ok_ptr(tex6, 24)) ? tex6[i] : NULL;
 }
+int  w3d_skybox_is_on(void) { return g_skybox_on; }
 void w3d_skybox_enable(int on) { g_skybox_on = on & 0xff; }
 static const float k_skybox[12][3][5] = {
     {{-2.0f, -1.25f, -2.0f, 0.0039f, 0.9961f}, {-2.0f, -1.25f, 2.0f, 0.0039f, 0.0039f}, {2.0f, -1.25f, -2.0f, 0.9961f, 0.9961f}},

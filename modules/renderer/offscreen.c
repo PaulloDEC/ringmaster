@@ -9,6 +9,8 @@
  * Antialiasing: the views are drawn into a second, multisampled picture of the same size, resolved into the
  * first at the end. Used at the window's own size too. (Not through the window's pixel format: that can be
  * set only once, and would not combine with a size.)
+ * Two such pictures: one for the levels, and, when that is smaller than the window, one of the window's size for
+ * views laid over a menu page's or panel's own artwork, which must stay as sharp as the page around them.
  * If the driver refuses, fewer samples are tried, then smaller sizes, then none.
  */
 #include <windows.h>
@@ -43,12 +45,17 @@ static void (*g_log)(const char *, ...);
 static char g_spec[32] = "100";
 static int g_filter = 1;
 static int g_loaded;                 /* 0 not looked, 1 usable, -1 not */
-static GLuint g_fb, g_ds, g_tex, g_copy;
-static GLuint g_msfb, g_msc;         /* antialiasing: the picture drawn to (then g_ds belongs to it) */
-static int g_aa, g_got;              /* samples asked for; samples the picture has */
-static int g_w, g_h;                 /* the picture's size; 0 = none made */
-static int g_forw, g_forh;           /* the window it was made for */
-static int g_direct;                 /* no picture for this window (its own size, or refused) */
+typedef struct {
+    GLuint fb, ds, tex;
+    GLuint msfb, msc;                /* antialiasing: the picture drawn to (then ds belongs to it) */
+    int got;                         /* samples it has */
+    int w, h;                        /* its size; 0 = none made */
+    int forw, forh;                  /* the window it was made for */
+    int direct;                      /* no picture for this window (its own size, or refused) */
+} Pic;
+static Pic g_pic[2], *g_p = g_pic;   /* 0: levels; 1: views on a page, when 0 is smaller than the window */
+static int g_aa;                     /* samples asked for */
+static GLuint g_copy;
 static int g_copyw, g_copyh;
 static int g_active, g_windrawn;     /* this frame: views are going into the picture; the window holds 3D already */
 static int g_lastw, g_lasth, g_lastaa;
@@ -75,13 +82,13 @@ static int load(void)
 
 static void drop(void)
 {
-    if (g_fb || g_msfb) bind_fb(FB, 0);
-    if (g_fb) del_fb(1, &g_fb);
-    if (g_msfb) del_fb(1, &g_msfb);
-    if (g_msc) del_rb(1, &g_msc);
-    if (g_ds) del_rb(1, &g_ds);
-    if (g_tex) glDeleteTextures(1, &g_tex);
-    g_fb = g_ds = g_tex = g_msfb = g_msc = 0; g_got = 0; g_w = g_h = 0;
+    if (g_p->fb || g_p->msfb) bind_fb(FB, 0);
+    if (g_p->fb) del_fb(1, &g_p->fb);
+    if (g_p->msfb) del_fb(1, &g_p->msfb);
+    if (g_p->msc) del_rb(1, &g_p->msc);
+    if (g_p->ds) del_rb(1, &g_p->ds);
+    if (g_p->tex) glDeleteTextures(1, &g_p->tex);
+    g_p->fb = g_p->ds = g_p->tex = g_p->msfb = g_p->msc = 0; g_p->got = 0; g_p->w = g_p->h = 0;
 }
 
 void os_init(const char *spec, int filter, int aa, void (*log)(const char *, ...))
@@ -90,15 +97,17 @@ void os_init(const char *spec, int filter, int aa, void (*log)(const char *, ...
     snprintf(g_spec, sizeof g_spec, "%s", spec && *spec ? spec : "100");
     g_filter = filter == 2 ? 2 : 1;
     g_aa = aa >= 8 ? 8 : aa >= 4 ? 4 : aa >= 2 ? 2 : 0;
-    g_forw = g_forh = 0; g_active = g_windrawn = 0;
+    for (int i = 0; i < 2; i++) g_pic[i].forw = g_pic[i].forh = 0;
+    g_active = g_windrawn = 0;
 }
 
 void os_gl_lost(void)
 {
-    if (g_loaded > 0) drop();
+    for (int i = 0; i < 2; i++) { g_p = &g_pic[i]; if (g_loaded > 0) drop(); g_p->forw = g_p->forh = 0; }
+    g_p = g_pic;
     if (g_copy) glDeleteTextures(1, &g_copy);
     g_copy = 0; g_copyw = g_copyh = 0;
-    g_shrink = 0; g_shrink_n = 0; g_loaded = 0; g_forw = g_forh = 0; g_active = g_windrawn = 0;
+    g_shrink = 0; g_shrink_n = 0; g_loaded = 0; g_active = g_windrawn = 0;
 }
 
 static void plain_tex(GLint f)
@@ -113,24 +122,24 @@ static int make(int w, int h, int aa)
 {
     drop();
     while (glGetError() != GL_NO_ERROR) { }
-    glGenTextures(1, &g_tex);
-    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glGenTextures(1, &g_p->tex);
+    glBindTexture(GL_TEXTURE_2D, g_p->tex);
     plain_tex(GL_LINEAR);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    gen_fb(1, &g_fb); bind_fb(FB, g_fb);
-    fb_tex(FB, 0x8CE0 /* colour 0 */, GL_TEXTURE_2D, g_tex, 0);
+    gen_fb(1, &g_p->fb); bind_fb(FB, g_p->fb);
+    fb_tex(FB, 0x8CE0 /* colour 0 */, GL_TEXTURE_2D, g_p->tex, 0);
     GLenum st = 0x8CD5;
     if (aa) {
         st = fb_status(FB);
-        gen_fb(1, &g_msfb); bind_fb(FB, g_msfb);
-        gen_rb(1, &g_msc); bind_rb(RB, g_msc);
+        gen_fb(1, &g_p->msfb); bind_fb(FB, g_p->msfb);
+        gen_rb(1, &g_p->msc); bind_rb(RB, g_p->msc);
         rb_store_ms(RB, aa, GL_RGBA8, w, h);
-        fb_rb(FB, 0x8CE0, RB, g_msc);
+        fb_rb(FB, 0x8CE0, RB, g_p->msc);
     }
-    gen_rb(1, &g_ds); bind_rb(RB, g_ds);
+    gen_rb(1, &g_p->ds); bind_rb(RB, g_p->ds);
 #define DS 0x88F0            /* GL_DEPTH24_STENCIL8: mirrors need the stencil */
     if (aa) rb_store_ms(RB, aa, DS, w, h); else rb_store(RB, DS, w, h);
-    fb_rb(FB, 0x821A /* depth + stencil */, RB, g_ds);
+    fb_rb(FB, 0x821A /* depth + stencil */, RB, g_p->ds);
     if (st == 0x8CD5) st = fb_status(FB);
     GLint got = 0;
     if (aa) glGetIntegerv(0x80A9 /* GL_SAMPLES */, &got);
@@ -141,7 +150,7 @@ static int make(int w, int h, int aa)
         drop();
         return 0;
     }
-    g_w = w; g_h = h; g_got = got;
+    g_p->w = w; g_p->h = h; g_p->got = got;
     return 1;
 }
 
@@ -158,16 +167,19 @@ static double card_mb(void)
 }
 
 /* the picture for this window size */
-static void prepare(int ww, int wh)
+static void prepare(Pic *pic, const char *spec, int ww, int wh)
 {
-    if (g_forw == ww && g_forh == wh) return;
-    g_forw = ww; g_forh = wh; g_direct = 1;
+    if (pic->forw == ww && pic->forh == wh) return;
+    if (g_active) os_end(ww, wh);
+    g_p = pic;
+    g_p->forw = ww; g_p->forh = wh; g_p->direct = 1;
     int w, h, aa = g_aa;
-    res3d_size(g_spec, ww, wh, &w, &h);
+    const char *what = pic == g_pic ? "3D resolution" : "3D on menu pages and panels";
+    res3d_size(spec, ww, wh, &w, &h);
     if (w == ww && h == wh && !aa) {
     own:
         if (g_loaded > 0) drop();
-        g_log("3D resolution: %dx%d, the window's own (setting %s), no antialiasing", ww, wh, g_spec);
+        g_log("%s: %dx%d, the window's own (setting %s), no antialiasing", what, ww, wh, spec);
         return;
     }
     if (!load()) return;
@@ -186,7 +198,7 @@ static void prepare(int ww, int wh)
     if (mv[1] < mh) mh = mv[1];
     if (w > mw || h > mh) {
         double k = fmin((double)mw / w, (double)mh / h);
-        g_log("3D resolution: %dx%d is more than this graphics card's largest picture (%dx%d)", w, h, mw, mh);
+        g_log("%s: %dx%d is more than this graphics card's largest picture (%dx%d)", what, w, h, mw, mh);
         w = (int)(w * k); h = (int)(h * k);
     }
     double room = aa ? card_mb() : 0;
@@ -203,10 +215,10 @@ static void prepare(int ww, int wh)
         if (up && w <= ww) { w = ww; h = wh; up = 0; aa = most; }       /* no larger size works: the window's own */
         else if (w < 64) goto own;
     }
-    g_direct = 0;
+    g_p->direct = 0;
     char q[60] = "no antialiasing";
-    if (aa) snprintf(q, sizeof q, "antialiasing %dx (asked for %dx)", g_got, g_aa);
-    g_log("3D resolution: %dx%d for a %dx%d window (setting %s), %s, %s", w, h, ww, wh, g_spec,
+    if (aa) snprintf(q, sizeof q, "antialiasing %dx (asked for %dx)", g_p->got, g_aa);
+    g_log("%s: %dx%d for a %dx%d window (setting %s), %s, %s", what, w, h, ww, wh, spec,
           w == ww ? "the window's own" : w > ww ? "averaged down" : g_filter == 2 ? "enlarged, crisp pixels" : "enlarged, smooth", q);
 }
 
@@ -236,17 +248,20 @@ static void quad(float u, float v)
 void os_begin(int ww, int wh, int full, int *rw, int *rh)
 {
     *rw = ww; *rh = wh;
-    prepare(ww, wh);
-    if (g_direct || (full && g_w < ww)) {       /* straight into the window, over what the picture holds so far */
-        if (g_active) os_end(ww, wh);
+    prepare(&g_pic[0], g_spec, ww, wh);
+    Pic *want = &g_pic[0];
+    if (full && !want->direct && want->w < ww) { want = &g_pic[1]; prepare(want, "100", ww, wh); }
+    if (g_active && (g_p != want || want->direct)) os_end(ww, wh);     /* over what the other picture holds so far */
+    g_p = want;
+    if (want->direct) {                         /* straight into the window */
         g_windrawn = 1;
         if (!full) { g_lastw = ww; g_lasth = wh; g_lastaa = 0; }
         return;
     }
-    *rw = g_w; *rh = g_h;
-    if (!full) { g_lastw = g_w; g_lasth = g_h; g_lastaa = g_got; }
+    *rw = g_p->w; *rh = g_p->h;
+    if (!full) { g_lastw = g_p->w; g_lasth = g_p->h; g_lastaa = g_p->got; }
     if (g_active) return;
-    if (g_windrawn) {                           /* a level after a panel's view: carry on from the window */
+    if (g_windrawn) {                           /* carry on from the window */
         if (!g_copy) glGenTextures(1, &g_copy);
         glBindTexture(GL_TEXTURE_2D, g_copy);
         if (g_copyw != ww || g_copyh != wh) {
@@ -256,12 +271,12 @@ void os_begin(int ww, int wh, int full, int *rw, int *rh)
         }
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, ww, wh);
     }
-    bind_fb(FB, g_msfb ? g_msfb : g_fb);
+    bind_fb(FB, g_p->msfb ? g_p->msfb : g_p->fb);
     g_active = 1;
     glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glStencilMask(~0u);
     glClearColor(0, 0, 0, 1); glClearDepth(1.0); glClearStencil(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    if (g_windrawn) { flat_state(g_w, g_h); glBindTexture(GL_TEXTURE_2D, g_copy); quad(1, 1); glDisable(GL_TEXTURE_2D); }
+    if (g_windrawn) { flat_state(g_p->w, g_p->h); glBindTexture(GL_TEXTURE_2D, g_copy); quad(1, 1); glDisable(GL_TEXTURE_2D); }
 }
 
 /* Every texel under the pixel, weighted by how much of it the pixel covers. */
@@ -289,25 +304,25 @@ void os_end(int ww, int wh)
 {
     if (!g_active) return;
     g_active = 0; g_windrawn = 1;
-    if (g_msfb) {                               /* the samples of each pixel -> their average */
+    if (g_p->msfb) {                               /* the samples of each pixel -> their average */
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        bind_fb(0x8CA8 /* read */, g_msfb); bind_fb(0x8CA9 /* draw */, g_fb);
-        fb_blit(0, 0, g_w, g_h, 0, 0, g_w, g_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        bind_fb(0x8CA8 /* read */, g_p->msfb); bind_fb(0x8CA9 /* draw */, g_p->fb);
+        fb_blit(0, 0, g_p->w, g_p->h, 0, 0, g_p->w, g_p->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
     bind_fb(FB, 0);
     flat_state(ww, wh);
     glDepthMask(GL_FALSE);
-    glBindTexture(GL_TEXTURE_2D, g_tex);
-    double rx = (double)g_w / ww, ry = (double)g_h / wh;
-    if (g_w > ww && shrink_program(rx, ry)) {
-        const float v[4] = { (float)g_w, (float)g_h, (float)rx, (float)ry };
+    glBindTexture(GL_TEXTURE_2D, g_p->tex);
+    double rx = (double)g_p->w / ww, ry = (double)g_p->h / wh;
+    if (g_p->w > ww && shrink_program(rx, ry)) {
+        const float v[4] = { (float)g_p->w, (float)g_p->h, (float)rx, (float)ry };
         rm_use_program(g_shrink);
         for (int i = 0; i < 4; i++) rm_uniform1f(g_loc[i], v[i]);
-        quad((float)g_w, (float)g_h);
+        quad((float)g_p->w, (float)g_p->h);
         rm_use_program(0);
-    } else if (g_w < ww && rm_ui_filter(g_filter, g_w, g_h, (float)(1.0 / ry))) {
-        quad((float)g_w, (float)g_h);
+    } else if (g_p->w < ww && rm_ui_filter(g_filter, g_p->w, g_p->h, (float)(1.0 / ry))) {
+        quad((float)g_p->w, (float)g_p->h);
         rm_use_program(0);
     } else quad(1, 1);                          /* same size: pixel for pixel; or no shaders: the card's own stretching */
     glDepthMask(GL_TRUE);
@@ -316,4 +331,4 @@ void os_end(int ww, int wh)
 
 void os_new_frame(void) { g_active = g_windrawn = 0; }
 void os_last(int *w, int *h, int *aa) { *w = g_lastw; *h = g_lasth; *aa = g_lastaa; }
-int os_samples(void) { return g_active ? g_got : 0; }
+int os_samples(void) { return g_active ? g_p->got : 0; }

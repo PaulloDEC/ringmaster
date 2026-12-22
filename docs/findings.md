@@ -853,3 +853,13 @@ plane in nine snapshots, so GL face culling does it; reversed in mirrors.
 Visibility data in memory: see `visible_sky` in world3d.c. In the level file: per leaf u16 count of lists (0xffff = same as leaf u16),
 each {u16 portal, u16 size, bits}, then u16 count and node numbers (u32) of its polygons, u32. The bits follow the node tree
 with the empty stretches skipped (a node without a leaf and with only one side leading to leaves).
+
+## Dark heads in mirrors: the reflected eye (22 Dec 2026, renderer test 102)
+
+Paul: the player's head in mirrors is much darker than the body. The original replaces the whole view with the reflected
+camera for a mirror's scene (0x10011b10 -> 0x10016c90, which writes the eye to 0x1016653c), and the light of the player's body
+parts (flag 0x8, 0x10014a90) stands 128 units from the model towards that eye: on the glass's side. Ringmaster kept the
+player's own eye. In Paul's snapshot that is 14 units above and behind the head, direction (-0.04, 0.77, -0.63), so the face was
+lit from behind; from the reflected eye it is (-0.01, 0.19, 0.98). Head, torso and legs from the snapshot drawn with both eyes
+show it. `mirror_eye()` now sets `g_cam_pos` for the reflected scene, which also makes back-face culling of models, ribbons,
+decal facing, chrome panning and blob shadow distance right there (all read 0x1016653c in the original).

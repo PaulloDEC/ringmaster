@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 101 (antialiasing)"
+#define REN_VERSION "Ringmaster renderer test 102 (character select, mirrors)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1370,8 +1370,13 @@ static int __cdecl r_RenderScene(void *desc)
             const uint8_t *d8 = (const uint8_t *)desc;
             int full = x1 <= 0 && y1 <= 0 && x2 >= gw && y2 >= gh;
             int part = *(const uint32_t *)d8 == 2 && !(full && *(void *const *)(d8 + 0x34));
-            os_begin(cr.right - cr.left, cr.bottom - cr.top, part, &rw, &rh);
-            if (part) draw_2d_under(x1, y1, x2, y2, rw, rh);
+            /* Views with a skybox (character select) bring their whole background with them, so they follow
+               the 3D resolution like a level; others lie over the page's artwork and stay as sharp as it. */
+            int ww = cr.right - cr.left, wh = cr.bottom - cr.top;
+            os_begin(ww, wh, part && !w3d_skybox_is_on(), &rw, &rh);
+            /* in a smaller picture, the page around the view too: enlarging mixes in the pixels next to it */
+            if (part && rw < ww) draw_2d_under(0, 0, gw, gh, rw, rh);
+            else if (part) draw_2d_under(x1, y1, x2, y2, rw, rh);
         }
         fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();

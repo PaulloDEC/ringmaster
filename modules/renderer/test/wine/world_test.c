@@ -267,6 +267,16 @@ int main(int argc, char **argv)
     printf("  blue right / left: %d / %d, half a turn later %d / %d\n", before, left, after, px[2]);
     check("a rotating mirror has turned half round", before != left && after == left && px[2] == before);
     at(0, 25); check("nothing outside the glass", is(0, 0, 0));
+    {   /* the reflected eye: a wall mirror at z = 10, then the same turned a little */
+        const float e[3] = { 1, 2, 3 }; float o[3];
+        const float R[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 20, 1 };
+        mirror_eye(R, e, o); check("reflected eye", fabsf(o[0] - 1) + fabsf(o[1] - 2) + fabsf(o[2] - 17) < 1e-4f);
+        const float c = cosf(.3f), q = sinf(.3f), T[16] = { c, q, 0, 0, -q, c, 0, 0, 0, 0, 1, 0, 4, 5, 6, 1 }; float M[16], b[3];
+        mat_mul(M, T, R); mirror_eye(M, e, o);
+        for (int k = 0; k < 3; k++) b[k] = M[k] * o[0] + M[4 + k] * o[1] + M[8 + k] * o[2] + M[12 + k];
+        check("and of a turned mirror", fabsf(b[0] - 1) + fabsf(b[1] - 2) + fabsf(b[2] - 3) < 1e-4f);
+        check("the main eye is back after a mirror", !g_in_mirror && !memcmp(g_cam_pos, desc + 0xc4, 12));
+    }
     if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;

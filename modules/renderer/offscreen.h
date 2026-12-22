@@ -6,7 +6,7 @@
    aa: [Display] Antialiasing: 0 off, 2, 4 or 8 samples a pixel */
 void os_init(const char *spec, int filter, int aa, void (*log)(const char *, ...));
 /* Before each 3D view: where to draw it. Returns the size to draw at in place of the window's.
-   full = at least the window's own size (views that are part of a menu page or panel). */
+   full = at least the window's own size (views laid over a menu page's or panel's artwork). */
 void os_begin(int ww, int wh, int full, int *rw, int *rh);
 /* Puts the picture on the window, if one is being drawn; drawing goes to the window again. */
 void os_end(int ww, int wh);
