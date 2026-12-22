@@ -20,6 +20,8 @@ Settings are in `dinput_proxy.ini`; see the comments there. Background: `docs/fi
 
 **Controller (v14, PlayStation v15):** an XInput, PS4 or PS5 controller appears to the game as its one joystick, with look speed independent of frame rate; in menus, cutscenes and movies it sends key presses. Settings: `[Controller]` in dinput_proxy.ini. Files: `padlogic.c` (rules, unit-tested), `padsrc.c` (XInput and PlayStation reading, shared with the launcher), `dspad.c` (PlayStation reports, unit-tested), `pad.c` (game state, menu keys), `joydev.c` (the DirectInput joystick). Also the wheel one notch at a time (`wheel.c`) and English key names (`keynames.h`). See docs/findings.md, "Controllers and bindings".
 
+**Menus and HUD (v17):** `uiscale.c` tells the game the screen is 640 x 480 while a menu is up, keeps side panels near the middle on ultrawide screens, and gives the target marker the picture's real field of view. The renderer asks for it (`[Display]` in ringmaster_ren.ini); `[Proxy] MenuHudHooks=0` leaves the hooks out. See docs/findings.md, "HUD and menus".
+
 Planned next: logging off by default.
 
 ## Screen fix (v5)

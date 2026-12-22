@@ -8,3 +8,6 @@ devices, with a stand-in XInput (`fakexi.c`) and a stand-in cshell.dll (`cs.c`).
 
 `run.sh <empty folder>` builds and runs it. The first lines list the devices; every check prints
 PASS or FAIL.
+
+`wideui_test.c` checks menus and HUD on wide screens with the real `d3d.ren` and cshell.dll (32-bit, needs Mesa's
+32-bit OpenGL and a window manager; how to build it is in its header).

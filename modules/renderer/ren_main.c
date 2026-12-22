@@ -23,6 +23,7 @@
 #include <stdarg.h>
 #include "blit16.h"
 #include "fakedd.h"
+#include "ui.h"
 #include "world3d.h"
 #include "perfmon.h"
 
@@ -35,7 +36,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 88 (brightness, monitor choice)"
+#define REN_VERSION "Ringmaster renderer test 89 (menus and HUD for any screen shape)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -220,7 +221,12 @@ static HDC   g_hdc;
 static HGLRC g_glrc;
 static GLuint g_tex;
 static GLuint g_bgtex;    /* 2D drawn behind object-list scenes (draw_2d_under) */
-static int g_w, g_h;                /* game screen size */
+static int g_w, g_h;                /* the 2D screen the game draws on (ui.h), not the monitor's pixels */
+static int g_winw, g_winh;          /* the window's size in windowed mode: the game's own mode */
+static int g_ui_on;                 /* the 2D screen has the monitor's shape and the input proxy handles menus */
+static int g_hud_middle = 1;        /* [Display] HudMiddle */
+static int g_ui_filter = 1;         /* [Display] UiFilter */
+static int g_hor_plus = 1;
 static uint16_t *g_screen;          /* RGB565, g_w x g_h */
 static int g_texW, g_texH;
 static int g_in3d, g_inOpt2d;
@@ -317,7 +323,7 @@ static void place_window(void)
     MONITORINFOEXA mi;
     chosen_monitor(&mi);
     if (g_windowed) {
-        RECT r = { 0, 0, g_w, g_h };
+        RECT r = { 0, 0, g_winw, g_winh };
         DWORD st = (DWORD)GetWindowLongA(g_hwnd, GWL_STYLE);
         AdjustWindowRect(&r, st, FALSE);
         int w = r.right - r.left, h = r.bottom - r.top;
@@ -326,7 +332,7 @@ static void place_window(void)
         if (x < a.left) x = a.left;
         if (y < a.top) y = a.top;
         SetWindowPos(g_hwnd, HWND_NOTOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        logf_("window: windowed %dx%d on %s", g_w, g_h, mi.szDevice);
+        logf_("window: windowed %dx%d on %s", g_winw, g_winh, mi.szDevice);
         return;
     }
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
@@ -629,6 +635,45 @@ static void lut_build(void)
    Before the view's rectangle is handed to the 3D, its current 2D pixels are drawn into the
    frame as the background (KEY565 = nothing drawn stays as is). Levels (draw mode 1) cover their
    whole view and keep the old behaviour. */
+/* ------------------------------------------------------------ the 2D screen on the monitor */
+static int g_movie_on, g_movie_rect[6];     /* a movie is showing: where, and its own size */
+static int g_drawn2d;                       /* the game drew something else since the last frame */
+
+static int ui_mode(void)
+{
+    static HMODULE at; static int (__cdecl *f)(void);
+    if (!g_ui_on) return UI_OFF;
+    HMODULE h = GetModuleHandleA("dinput.dll");
+    if (h != at) { at = h; f = h ? (int (__cdecl *)(void))(void *)GetProcAddress(h, "RingmasterUiMode") : NULL; }
+    return f ? f() : UI_OFF;
+}
+__declspec(dllexport) int __cdecl RingmasterWideUi(void)    { return g_ui_on; }
+__declspec(dllexport) int __cdecl RingmasterHudMargin(void) { return g_ui_on && g_hud_middle ? ui_margin(g_w, g_h) : 0; }
+__declspec(dllexport) void __cdecl RingmasterTrueFov(float *x, float *y) { if (g_hor_plus) ui_true_fov(g_w, g_h, x, y); }
+
+/* Which part of the 2D screen is shown, and where in the window (y down). */
+static void ui_view(int ww, int wh, UiRect *src, UiRect *dst)
+{
+    UiRect all = { 0, 0, g_w, g_h };
+    double shape = (double)g_w / g_h;
+    *src = all;
+    if (g_ui_on && g_movie_on) {
+        /* The video player stretches a movie over the whole 2D screen, or centres it there. */
+        const int *m = g_movie_rect;
+        int x1 = m[0] < 0 ? 0 : m[0], y1 = m[1] < 0 ? 0 : m[1], x2 = m[2] > g_w ? g_w : m[2], y2 = m[3] > g_h ? g_h : m[3];
+        if (x2 > x1 && y2 > y1) {
+            UiRect r = { x1, y1, x2 - x1, y2 - y1 };
+            *src = r;
+            shape = m[5] > 0 ? (double)m[4] / m[5] : 0;
+            if (shape < 1.2 || shape > 2.5) shape = 4.0 / 3.0;      /* e.g. stored at half height */
+        }
+    } else if (ui_mode() == UI_MENU) {
+        UiRect r = { 0, 0, UI_MENU_W, UI_MENU_H };
+        *src = r; shape = 4.0 / 3.0;
+    }
+    *dst = ui_fit(shape, ww, wh);
+}
+
 static void draw_2d_under(int x1, int y1, int x2, int y2, int ww, int wh)
 {
     if (x1 < 0) x1 = 0;
@@ -656,12 +701,11 @@ static void draw_2d_under(int x1, int y1, int x2, int y2, int ww, int wh)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         /* the game screen fitted into the window, as present() */
-        double sa = (double)g_w / g_h, wa = (double)ww / wh;
-        int vw = ww, vh = wh;
-        if (wa > sa) vw = (int)(wh * sa + 0.5); else vh = (int)(ww / sa + 0.5);
-        glViewport((ww - vw) / 2, (wh - vh) / 2, vw, vh);
+        UiRect src, dst;
+        ui_view(ww, wh, &src, &dst);
+        glViewport(dst.x, wh - dst.y - dst.h, dst.w, dst.h);
         glMatrixMode(GL_PROJECTION); glLoadIdentity();
-        glOrtho(0, g_w, g_h, 0, -1, 1);
+        glOrtho(src.x, src.x + src.w, src.y + src.h, src.y, -1, 1);
         glMatrixMode(GL_MODELVIEW); glLoadIdentity();
         glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
         glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
@@ -734,10 +778,10 @@ static GLint g_gamma_loc_g;
 static int g_gamma_state;              /* 0 untried, 1 ready, -1 unavailable */
 static int g_gamma_tw, g_gamma_th;
 
-static int gamma_init(void)
+static PFN_GetUniLoc g_gul;
+/* A fragment program with its texture on unit 0; 0 if the driver can't. */
+static GLuint make_program(const char *fs, const char *what)
 {
-    if (g_gamma_state) return g_gamma_state > 0;
-    g_gamma_state = -1;
     PFN_CreateShader cs = (PFN_CreateShader)(void *)wglGetProcAddress("glCreateShader");
     PFN_ShaderSource ss = (PFN_ShaderSource)(void *)wglGetProcAddress("glShaderSource");
     PFN_Uint comp = (PFN_Uint)(void *)wglGetProcAddress("glCompileShader");
@@ -745,30 +789,74 @@ static int gamma_init(void)
     PFN_Attach at = (PFN_Attach)(void *)wglGetProcAddress("glAttachShader");
     PFN_Uint link = (PFN_Uint)(void *)wglGetProcAddress("glLinkProgram");
     PFN_GetIv giv = (PFN_GetIv)(void *)wglGetProcAddress("glGetProgramiv");
-    PFN_GetUniLoc gul = (PFN_GetUniLoc)(void *)wglGetProcAddress("glGetUniformLocation");
     PFN_Uni1i u1i = (PFN_Uni1i)(void *)wglGetProcAddress("glUniform1i");
+    g_gul = (PFN_GetUniLoc)(void *)wglGetProcAddress("glGetUniformLocation");
     glUseProgram_ = (PFN_Uint)(void *)wglGetProcAddress("glUseProgram");
     glUniform1f_ = (PFN_Uni1f)(void *)wglGetProcAddress("glUniform1f");
-    if (!cs || !ss || !comp || !cp || !at || !link || !giv || !gul || !u1i || !glUseProgram_ || !glUniform1f_) {
-        logf_("gamma: no GLSL in this OpenGL driver; Gamma is ignored");
+    if (!cs || !ss || !comp || !cp || !at || !link || !giv || !g_gul || !u1i || !glUseProgram_ || !glUniform1f_) {
+        logf_("%s: no GLSL in this OpenGL driver; not used", what);
         return 0;
     }
-    static const char *fs =
-        "uniform sampler2D t; uniform float g;\n"
-        "void main() { vec3 c = texture2D(t, gl_TexCoord[0].st).rgb;\n"
-        "  gl_FragColor = vec4(pow(c, vec3(g)), 1.0); }\n";
     GLuint sh = cs(0x8B30 /* GL_FRAGMENT_SHADER */);
     ss(sh, 1, &fs, NULL); comp(sh);
     GLuint pr = cp(); at(pr, sh); link(pr);
     GLint ok = 0; giv(pr, 0x8B82 /* GL_LINK_STATUS */, &ok);
-    if (!ok) { logf_("gamma: shader didn't link; Gamma is ignored"); return 0; }
-    g_gamma_prog = pr;
-    g_gamma_loc_g = gul(pr, "g");
-    glUseProgram_(pr); u1i(gul(pr, "t"), 0); glUseProgram_(0);
+    if (!ok) { logf_("%s: shader didn't link; not used", what); return 0; }
+    glUseProgram_(pr); u1i(g_gul(pr, "t"), 0); glUseProgram_(0);
+    logf_("%s: ready", what);
+    return pr;
+}
+
+static int gamma_init(void)
+{
+    if (g_gamma_state) return g_gamma_state > 0;
+    g_gamma_state = -1;
+    g_gamma_prog = make_program(
+        "uniform sampler2D t; uniform float g;\n"
+        "void main() { vec3 c = texture2D(t, gl_TexCoord[0].st).rgb;\n"
+        "  gl_FragColor = vec4(pow(c, vec3(g)), 1.0); }\n", "gamma");
+    if (!g_gamma_prog) return 0;
+    g_gamma_loc_g = g_gul(g_gamma_prog, "g");
     glGenTextures(1, &g_gamma_tex);
     g_gamma_state = 1;
-    logf_("gamma: ready");
     return 1;
+}
+
+/* [Display] UiFilter: how the 2D screen is enlarged. 0 = bilinear (soft), 1 = sharp (Catmull-Rom,
+   kept within the colours around each point so edges get no halo), 2 = the original's square pixels
+   with even edges. x0..y1 is the part shown: nothing outside it may bleed in. The colours are
+   premultiplied (see-through is all zero), so edges over the 3D view get no dark rim. */
+static GLuint g_ui_prog[3];
+static int g_ui_state[3];
+static GLint g_ui_loc[3][7];
+static int ui_program(int k)
+{
+    static const char *head =
+        "uniform sampler2D t; uniform float w, h, x0, y0, x1, y1, s;\n"
+        "vec4 at(vec2 p) { return texture2D(t, clamp(p, vec2(x0, y0) + 0.5, vec2(x1, y1) - 0.5) / vec2(w, h)); }\n";
+    static const char *body[3] = { "",
+        "void main() { vec2 p = gl_TexCoord[0].st, c = floor(p - 0.5) + 0.5, f = p - c;\n"
+        "  vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f);\n"
+        "  vec2 d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f), m = b + d, q = c + d / m;\n"
+        "  vec4 r = at(vec2(q.x, c.y - 1.0)) * m.x * a.y + at(vec2(c.x - 1.0, q.y)) * a.x * m.y\n"
+        "         + at(q) * m.x * m.y + at(vec2(c.x + 2.0, q.y)) * e.x * m.y + at(vec2(q.x, c.y + 2.0)) * m.x * e.y\n"
+        "         + at(c + vec2(-1.0, -1.0)) * a.x * a.y + at(c + vec2(2.0, -1.0)) * e.x * a.y\n"
+        "         + at(c + vec2(-1.0, 2.0)) * a.x * e.y + at(c + vec2(2.0, 2.0)) * e.x * e.y;\n"
+        "  vec4 i = at(c), j = at(c + vec2(1.0, 0.0)), k = at(c + vec2(0.0, 1.0)), l = at(c + 1.0);\n"
+        "  gl_FragColor = clamp(r, min(min(i, j), min(k, l)), max(max(i, j), max(k, l))); }\n",
+        "void main() { vec2 p = gl_TexCoord[0].st, c = floor(p) + 0.5, f = p - c;\n"
+        "  float e = 0.5 - 0.5 / max(s, 1.0);\n"
+        "  gl_FragColor = at(c + (f - clamp(f, -e, e)) * max(s, 1.0)); }\n" };
+    static const char *names[7] = { "w", "h", "x0", "y0", "x1", "y1", "s" };
+    if (k < 1 || k > 2) return 0;
+    if (!g_ui_state[k]) {
+        char src[2600];
+        snprintf(src, sizeof src, "%s%s", head, body[k]);
+        g_ui_prog[k] = make_program(src, k == 1 ? "2D filter (sharp)" : "2D filter (pixels)");
+        g_ui_state[k] = g_ui_prog[k] ? 1 : -1;
+        for (int i = 0; i < 7 && g_ui_prog[k]; i++) g_ui_loc[k][i] = g_gul(g_ui_prog[k], names[i]);
+    }
+    return g_ui_state[k] > 0;
 }
 
 /* The context is about to go: its program and texture go with it (resolution change, restart). */
@@ -776,6 +864,7 @@ static void gamma_gl_lost(void)
 {
     if (g_gamma_tex) glDeleteTextures(1, &g_gamma_tex);
     g_gamma_tex = 0; g_gamma_prog = 0; g_gamma_state = 0; g_gamma_tw = g_gamma_th = 0;
+    memset(g_ui_state, 0, sizeof g_ui_state); memset(g_ui_prog, 0, sizeof g_ui_prog);
 }
 
 /* Runs after the 2D layer, before the screenshot key and the frame monitor. */
@@ -860,26 +949,53 @@ static void present(void)
                         g_overlay + (size_t)y0 * g_w);
     }
 
-    /* Fit the game screen inside the window, aspect kept (pillar/letterbox). */
-    double sa = (double)g_w / g_h, wa = (double)ww / wh;
-    int vw = ww, vh = wh;
-    if (wa > sa) vw = (int)(wh * sa + 0.5); else vh = (int)(ww / sa + 0.5);
-    glViewport((ww - vw) / 2, (wh - vh) / 2, vw, vh);
+    /* A movie is on screen from its first frame until the game draws something else. */
+    if (fakedd_take_movie(g_movie_rect)) g_movie_on = 1;
+    else if (g_drawn2d) g_movie_on = 0;
+    g_drawn2d = 0;
+
+    UiRect src, dst;
+    ui_view(ww, wh, &src, &dst);
+    {
+        static UiRect ls, ld; static int logged;
+        if (logged < 60 && (memcmp(&ls, &src, sizeof src) || memcmp(&ld, &dst, sizeof dst))) {
+            logged++; ls = src; ld = dst;
+            logf_("2D: %dx%d at (%d,%d) of the %dx%d screen shown at (%d,%d) %dx%d%s", src.w, src.h, src.x, src.y,
+                  g_w, g_h, dst.x, dst.y, dst.w, dst.h, g_movie_on ? ", movie" : "");
+        }
+    }
+    glViewport(dst.x, wh - dst.y - dst.h, dst.w, dst.h);
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     glDisable(GL_DEPTH_TEST);
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER, 0.5f);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0, 1); glVertex2f(-1, -1);
-    glTexCoord2f(1, 1); glVertex2f(1, -1);
-    glTexCoord2f(1, 0); glVertex2f(1, 1);
-    glTexCoord2f(0, 0); glVertex2f(-1, 1);
-    glEnd();
-    glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
+    glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);     /* the 2D screen's colours are premultiplied */
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glColor4f(1, 1, 1, 1);
+    float tx0 = (float)src.x, ty0 = (float)src.y, tx1 = (float)(src.x + src.w), ty1 = (float)(src.y + src.h);
+    int k = dst.h > src.h ? g_ui_filter : 0;       /* only for enlarging */
+    if (ui_program(k)) {
+        const float v[7] = { (float)g_w, (float)g_h, tx0, ty0, tx1, ty1, (float)dst.h / src.h };
+        glUseProgram_(g_ui_prog[k]);
+        for (int i = 0; i < 7; i++) glUniform1f_(g_ui_loc[k][i], v[i]);
+    } else {
+        k = 0;
+        /* stay half a pixel inside a part of the screen, so its neighbours don't bleed in */
+        float in = src.w < g_w || src.h < g_h ? 0.5f : 0.0f;
+        tx0 = (tx0 + in) / g_w; tx1 = (tx1 - in) / g_w; ty0 = (ty0 + in) / g_h; ty1 = (ty1 - in) / g_h;
+    }
+    glBegin(GL_QUADS);
+    glTexCoord2f(tx0, ty1); glVertex2f(-1, -1);
+    glTexCoord2f(tx1, ty1); glVertex2f(1, -1);
+    glTexCoord2f(tx1, ty0); glVertex2f(1, 1);
+    glTexCoord2f(tx0, ty0); glVertex2f(-1, 1);
+    glEnd();
+    if (k) glUseProgram_(0);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
     gamma_pass(ww, wh);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
     {   /* once: which input proxy is loaded (the monitor's mouse line needs v13 or later) */
@@ -892,7 +1008,7 @@ static void present(void)
                   "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)");
         }
     }
-    pm_draw(now_ms(), ww, wh, (ww - vw) / 2 + vw);     /* after the screenshot: never in it */
+    pm_draw(now_ms(), ww, wh, dst.x + dst.w);     /* after the screenshot: never in it */
     double t1 = now_ms();
     frame_cap_wait();          /* counted in WAIT on the monitor, with vsync */
     SwapBuffers(g_hdc);
@@ -918,9 +1034,30 @@ static int __cdecl r_Init(RenderInit *in)
     logf_("command line: %s", GetCommandLineA());
     g_w = in->mode.width; g_h = in->mode.height;
     if (g_w <= 0 || g_h <= 0) { g_w = 640; g_h = 480; }
+    g_winw = g_w; g_winh = g_h;
     const char *win = cvar_string("windowed");
     g_windowed = win && atoi(win) == 1;
     logf_("windowed cvar '%s'", win ? win : "(none)");
+
+    {   /* The 2D screen's size. The engine takes it from g_rs below, after this function returns
+           (client 0x1cf34f0), and everything in the game asks the engine, so it needn't be the
+           mode's. The menus need the input proxy's help; with an older dinput.dll all stays as it was. */
+        char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
+        HMODULE h = GetModuleHandleA("dinput.dll");
+        int want = (int)GetPrivateProfileIntA("Display", "WideUi", 1, ini);
+        int size = (int)GetPrivateProfileIntA("Display", "HudSize", 100, ini);
+        g_hud_middle = (int)GetPrivateProfileIntA("Display", "HudMiddle", 1, ini);
+        g_ui_filter = (int)GetPrivateProfileIntA("Display", "UiFilter", 1, ini);
+        g_ui_on = want && h && GetProcAddress(h, "RingmasterUiMode");
+        g_movie_on = 0;
+        if (g_ui_on) {
+            int mw = g_winw, mh = g_winh;
+            if (!g_windowed) { MONITORINFOEXA mi; chosen_monitor(&mi); mw = mi.rcMonitor.right - mi.rcMonitor.left; mh = mi.rcMonitor.bottom - mi.rcMonitor.top; }
+            ui_layer_size(mw, mh, size, &g_w, &g_h);
+            logf_("2D screen: %dx%d for a %dx%d %s, HUD size %d%%, side panels %s (%d in), filter %d", g_w, g_h, mw, mh,
+                  g_windowed ? "window" : "monitor", size, g_hud_middle ? "towards the middle" : "at the edges", RingmasterHudMargin(), g_ui_filter);
+        } else logf_("2D screen: %dx%d, the game's mode (%s)", g_w, g_h, want ? "needs Ringmaster's dinput.dll v17 or later" : "WideUi=0");
+    }
 
     free(g_screen);
     g_screen = calloc((size_t)g_w * g_h, 2);
@@ -955,6 +1092,7 @@ static int __cdecl r_Init(RenderInit *in)
         char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
         int inv = (int)GetPrivateProfileIntA("Debug", "InvertRotation", 0, ini);
         int hp = (int)GetPrivateProfileIntA("Display", "HorPlus", 1, ini);
+        g_hor_plus = hp;
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
         extern int g_door_xform;
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
@@ -1055,6 +1193,7 @@ static void __cdecl r_Clear(LTRect *r, uint32_t flags)
         if (flags < 32 && !(seen & (1u << flags))) { seen |= 1u << flags; logf_("Clear: first use of flags %u", flags); }
     }
     if (!(flags & 1) || !g_screen) return;
+    g_drawn2d = 1;
     int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;
     if (r) { x1 = r->x1; y1 = r->y1; x2 = r->x2; y2 = r->y2; }
     fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
@@ -1124,13 +1263,19 @@ static int __cdecl r_RenderScene(void *desc)
            (in the original it was drawn straight over the back buffer). Without this,
            a frame where the game skips its Clear - e.g. after leaving the menu or
            loading a save - keeps the old menu image on top of the 3D. */
-        const int *vr = (const int *)((const uint8_t *)desc + 0xa8);
+        int *vr = (int *)((uint8_t *)desc + 0xa8), keep[4];
+        memcpy(keep, vr, sizeof keep);
+        int menu = ui_mode() == UI_MENU, gw = menu ? UI_MENU_W : g_w, gh = menu ? UI_MENU_H : g_h;
+        if (menu && (vr[2] > gw || vr[3] > gh)) {
+            /* The engine's own "full screen" cameras know the real size: same share of the menu's. */
+            vr[0] = vr[0] * gw / g_w; vr[2] = vr[2] * gw / g_w; vr[1] = vr[1] * gh / g_h; vr[3] = vr[3] * gh / g_h;
+        }
         int x1 = vr[0], y1 = vr[1], x2 = vr[2], y2 = vr[3];
-        if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = g_w; y2 = g_h; }
+        if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = gw; y2 = gh; }
         {   /* object-list scenes: 2D behind them. Not for the first-person weapon (a full-screen
                object list over a level), which follows the level's own view every frame. */
             const uint8_t *d8 = (const uint8_t *)desc;
-            int full = x1 <= 0 && y1 <= 0 && x2 >= g_w && y2 >= g_h;
+            int full = x1 <= 0 && y1 <= 0 && x2 >= gw && y2 >= gh;
             if (*(const uint32_t *)d8 == 2 && !(full && *(void *const *)(d8 + 0x34)))
                 draw_2d_under(x1, y1, x2, y2, cr.right - cr.left, cr.bottom - cr.top);
         }
@@ -1140,7 +1285,9 @@ static int __cdecl r_RenderScene(void *desc)
             const uint8_t *d8 = (const uint8_t *)desc;
             if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4));
         }
-        w3d_render_scene(desc, g_w, g_h, cr.right - cr.left, cr.bottom - cr.top);
+        w3d_render_scene(desc, gw, gh, cr.right - cr.left, cr.bottom - cr.top);
+        memcpy(vr, keep, sizeof keep);
+        g_drawn2d = 1;
         double d3 = now_ms() - t0;
         g_perf.t3d += d3; g_f3d += d3;
     }
@@ -1235,6 +1382,7 @@ static void __cdecl r_BlitToScreen(BlitRequest *q)
     CALL_LOG("BlitToScreen", "surf %p flags %u key %04x src %p dst %p", q ? q->surface : NULL,
              q ? q->flags : 0, q ? q->colour_key : 0, q ? (void *)q->src : NULL, q ? (void *)q->dst : NULL);
     if (!q || !q->surface || !g_screen) return;
+    g_drawn2d = 1;
     Surface *s = q->surface;
     LTRect sr = { 0, 0, s->w, s->h }, dr = { 0, 0, s->w, s->h };
     if (q->src) sr = *q->src;

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "world3d.h"
+#include "ui.h"
 
 #ifndef GL_GENERATE_MIPMAP
 #define GL_GENERATE_MIPMAP 0x8191
@@ -343,15 +344,12 @@ static BspLm *lm_for_bsp(const uint8_t *world, const uint8_t *bsp, uint8_t **pol
 static void viewport_for(const int *rect, int gw, int gh, int ww, int wh, int *vx, int *vy, int *vw, int *vh)
 {
     /* the game screen is fitted into the window with its aspect kept (as present() does) */
-    double sa = (double)gw / gh, wa = (double)ww / wh;
-    int fw = ww, fh = wh;
-    if (wa > sa) fw = (int)(wh * sa + 0.5); else fh = (int)(ww / sa + 0.5);
-    int fx = (ww - fw) / 2, fy = (wh - fh) / 2;
-    double s = (double)fw / gw;
-    *vx = fx + (int)(rect[0] * s + 0.5);
+    UiRect f = ui_fit((double)gw / gh, ww, wh);
+    double s = (double)f.w / gw, t = (double)f.h / gh;
+    *vx = f.x + (int)(rect[0] * s + 0.5);
     *vw = (int)((rect[2] - rect[0]) * s + 0.5);
-    *vh = (int)((rect[3] - rect[1]) * s + 0.5);
-    *vy = fy + (int)((gh - rect[3]) * s + 0.5);   /* GL's y goes up */
+    *vh = (int)((rect[3] - rect[1]) * t + 0.5);
+    *vy = wh - f.y - f.h + (int)((gh - rect[3]) * t + 0.5);   /* GL's y goes up */
 }
 
 
@@ -407,7 +405,11 @@ int g_portrait_zoom = 110;      /* [Display] PortraitZoomOut, percent */
 static void cam_note_rect(const uint8_t *desc)
 {
     const int *vr = (const int *)(desc + 0xa8);
-    g_cam_fullwidth = (vr[2] <= vr[0]) || (vr[0] <= 0 && vr[2] >= g_vp_w);
+    /* On screens wider than 16:9 the cutscenes' 16:9 picture (cshell 0x200d33c0) is as high as the
+       screen with bars at the sides, instead of as wide: that is a main view too. */
+    int tall = vr[1] <= 0 && vr[3] >= g_vp_h && vr[0] > 0 && abs(vr[0] - (g_vp_w - vr[2])) <= 2 &&
+               (vr[2] - vr[0]) * 3 >= (vr[3] - vr[1]) * 4;
+    g_cam_fullwidth = (vr[2] <= vr[0]) || (vr[0] <= 0 && vr[2] >= g_vp_w) || tall;
 }
 
 /* [Display] WeaponFOV: the first-person weapon's own field of view (horizontal degrees at 4:3,
@@ -459,10 +461,11 @@ static void set_camera(const uint8_t *desc, float aspect)
     if (!(farz > 10.0f && farz < 1e7f)) farz = 10000.0f;
     float nearz = 2.0f;
     float tx = tanf(fovx * 0.5f), ty = tanf(fovy * 0.5f);
-    if (!g_cam_fullwidth && g_portrait_zoom > 100 && g_portrait_zoom <= 200) {
+    if (!g_cam_fullwidth && g_vp_w * 3 != g_vp_h * 4 && g_portrait_zoom > 100 && g_portrait_zoom <= 200) {
         /* [Display] PortraitZoomOut (percent): a view in part of the screen (the intermission's
            player portrait) is widened by this much in both directions. The game's own angles
-           crop the player's head and feet at 16:9; 100 = exactly the game's framing. A Ringmaster
+           crop the player's head and feet at 16:9. Not when the screen it is part of is 4:3, as
+           the original's (all menus since test 89): the game's framing is right there. 100 = exactly the game's framing. A Ringmaster
            adjustment, not original behaviour. */
         tx *= g_portrait_zoom / 100.0f; ty *= g_portrait_zoom / 100.0f;
     }

@@ -34,16 +34,24 @@ char g_game[260];
 
 Setting g_settings[] = {
     /* ---- Display */
-    A(TAB_DISPLAY, "Screen", "Mode", "Fullscreen covers the whole monitor (a borderless window). Windowed uses the size below.",
+    A(TAB_DISPLAY, "Screen", "Mode", "Fullscreen covers the whole monitor (a borderless window). Windowed uses the window size below.",
       "Windowed", ST_COMBO, "0", "0=Fullscreen (borderless)|1=Windowed", 0, 0, 0),
     R(TAB_DISPLAY, "Screen", "Monitor", "Which monitor the game uses. Primary follows whichever monitor Windows "
       "has as the main one. If a chosen monitor isn't connected, the game uses the primary monitor. On a "
-      "portrait monitor the game's widescreen picture fills the width, with black above and below.",
+      "portrait monitor the picture is 4:3 and fills the width, with black above and below.",
       "Display", "Monitor", ST_MONITOR, "", NULL, 0, 0, 0),
-    { TAB_DISPLAY, "Screen", "Menu and HUD resolution",
-      "The 3D view always draws at the monitor's full resolution; this sets the size of the menus, HUD and text "
-      "(and the window size when windowed).", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
+    { TAB_DISPLAY, "Screen", "Window size",
+      "Only for windowed mode. Fullscreen always uses the monitor's full resolution; the HUD's size is set below.", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
       0, 0, 0, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} },
+    R(TAB_DISPLAY, "Menus and HUD", "HUD size", "Percent. 100 = the size at 1280 x 720. Larger numbers make the HUD, crosshair "
+      "and pop-up messages bigger; 150 is as big as the original game at 640 x 480. The menus always fill the screen's height.",
+      "Display", "HudSize", ST_NUMBER, "100", NULL, 50, 150, 0),
+    R(TAB_DISPLAY, "Menus and HUD", "HUD on ultrawide screens", "Where the score, time and other side panels go on screens wider than "
+      "16:9. Near the middle: where they'd be on a 16:9 screen. At the edges: the far left and right.",
+      "Display", "HudMiddle", ST_COMBO, "1", "1=Near the middle|0=At the screen's edges", 0, 0, 0),
+    R(TAB_DISPLAY, "Menus and HUD", "Menu and HUD sharpness", "How the game's 2D artwork is enlarged to today's resolutions. Soft is how "
+      "it looked in earlier Ringmaster versions.",
+      "Display", "UiFilter", ST_COMBO, "1", "1=Sharp|0=Soft|2=Square pixels", 0, 0, 0),
     R(TAB_DISPLAY, "View", "Widescreen view", "Fill: keep the 4:3 vertical view and show more at the sides. "
       "Original: the game's own field of view (crops the top and bottom on wide screens).",
       "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),
@@ -53,9 +61,6 @@ Setting g_settings[] = {
       "screen. 0 = the same as the view (as the original). A value below the view's keeps the weapon from stretching and "
       "showing its unmodelled back at wide fields of view; 75-90 suits most weapons.",
       "Display", "WeaponFOV", ST_NUMBER, "0", NULL, 0, 170, 0),
-    R(TAB_DISPLAY, "View", "Intermission portrait zoom-out", "Percent. Widens views that fill only part of the screen "
-      "(the player portrait between levels), whose framing crops head and feet on wide screens. 100 = the game's framing.",
-      "Display", "PortraitZoomOut", ST_NUMBER, "110", NULL, 100, 200, 0),
     R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
       "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
     R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
@@ -192,7 +197,6 @@ Setting g_settings[] = {
     A(TAB_GAME, "HUD", "Time", NULL, "c_HudTime", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_GAME, "HUD", "Stats", NULL, "c_HudStats", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_GAME, "HUD", "Damage bars", NULL, "DamageBars", ST_CHECK, "0", ONOFF, 0, 0, 0),
-    LATER(TAB_GAME, "HUD", "HUD scale", "Follows the HUD work."),
 
     /* ---- Testing */
     R(TAB_TESTING, "Frame monitor", "Frame monitor at start", "Shown from the start (otherwise toggled in game with the key below).",

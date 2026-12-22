@@ -1,0 +1,42 @@
+#include "../ui.h"
+#include <stdio.h>
+#include <math.h>
+static int bad, n;
+#define T(c) do { n++; if (!(c)) { bad++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+static void layer(int mw, int mh, int s, int W, int H)
+{
+    int w, h; ui_layer_size(mw, mh, s, &w, &h); n++;
+    if (w != W || h != H) { bad++; printf("FAIL %dx%d at %d%%: %dx%d, wanted %dx%d\n", mw, mh, s, w, h, W, H); }
+}
+int main(void)
+{
+    layer(3440, 1440, 100, 1720, 720);
+    layer(3840, 2160, 100, 1280, 720);
+    layer(1280, 800, 100, 1152, 720);        /* Steam Deck */
+    layer(1600, 1200, 100, 960, 720);
+    layer(1280, 1024, 100, 960, 768);
+    layer(640, 480, 150, 640, 480);
+    layer(3840, 2160, 150, 854, 480);
+    layer(5120, 1440, 50, 4096, 1152);
+    layer(1080, 1920, 100, 960, 720);
+    layer(1920, 1080, 999, 854, 480);
+    layer(1920, 1080, 0, 2560, 1440);
+    for (int s = 50; s <= 150; s++) {
+        static const int m[][2] = { {3440,1440}, {2560,1080}, {3840,2160}, {1366,768}, {1280,800}, {1920,1200}, {5120,1440}, {1280,1024} };
+        for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
+            int w, h; ui_layer_size(m[i][0], m[i][1], s, &w, &h);
+            T(w >= 640 && h >= 480 && !(w & 1) && !(h & 1));
+            UiRect r = ui_fit((double)w / h, m[i][0], m[i][1]);
+            T(r.x == 0 && r.y == 0 && r.w == m[i][0] && r.h == m[i][1]);      /* no bars at any size */
+        }
+    }
+    UiRect r = ui_fit(4.0 / 3.0, 3440, 1440);
+    T(r.x == 760 && r.y == 0 && r.w == 1920 && r.h == 1440);
+    T(ui_margin(1720, 720) == 220);
+    T(ui_margin(1280, 720) == 0 && ui_margin(854, 480) == 0 && ui_margin(960, 720) == 0);
+    float x = 1.5707963f, y = 0.9f; ui_true_fov(1280, 720, &x, &y);
+    T(fabsf(tanf(x / 2) - 4.0f / 3.0f) < 1e-3f && fabsf(tanf(y / 2) - 0.75f) < 1e-3f);
+    x = 1.5707963f; ui_true_fov(960, 720, &x, &y); T(fabsf(x - 1.5707963f) < 1e-3f);
+    printf("ui: %d checks, %d failed\n", n, bad);
+    return bad != 0;
+}

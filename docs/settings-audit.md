@@ -153,9 +153,8 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 
 - Fullscreen: Ringmaster always uses a borderless window covering the whole monitor and draws
   the 3D view at the monitor's own resolution. The game's resolution sets the size (and shape)
-  of the 2D layer (menus, HUD, text), which is scaled to the screen. So for now the resolution
-  setting mainly decides how big and how sharp the HUD and menus are; the HUD work will change
-  this.
+  of the 2D layer (menus, HUD, text), which is scaled to the screen. Since renderer test 89 that
+  layer is sized automatically (`HudSize`), so the resolution setting only matters when windowed.
 - Windowed: the window is the game's resolution.
 - The resolution list (Ringmaster's `GetSupportedModes`) is the common sizes plus every mode the
   primary monitor reports.
@@ -257,7 +256,7 @@ is wanted). The patcher should check default.cfg against the shipped file.
 | VSync | `[Display] VSync` | launcher control |
 | Brightness | `Gamma` ignored | add to the renderer |
 | Field of view | `c_FOV` + `HorPlus` | launcher control |
-| HUD scale | none | HUD work |
+| HUD scale | `[Display] HudSize` | launcher control |
 
 Still to look at before building: the user's actual `autoexec.cfg` (to see which stale values are
 present), and whether the in-game Options menus need hiding or redirecting for the dead options.

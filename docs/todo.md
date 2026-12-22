@@ -107,14 +107,6 @@ Still missing or unconfirmed (need a snapshot where each appears):
   models (doors, platforms), per-vertex model shading.
 - Animation smoothing for objects between server updates.
 
-## HUD (v0.1, added 18 Dec 2026)
-
-- Ultrawide HUD placement (elements anchored to the screen edges, not stretched or centred in 4:3).
-- HUD scaling in general: elements correctly sized at any resolution.
-- A user-chosen HUD scale setting.
-- Popup text during play (pickup / objective messages, etc.): check whether the HUD work covers
-  it; scale and place it the same way.
-
 ## From the settings audit (18 Dec 2026, docs/settings-audit.md)
 
 - Gamma / brightness: Ringmaster ignores the game's Gamma setting (the original set a gamma ramp).
@@ -439,9 +431,7 @@ Not recommended: replacing Miles, EAX, headphone 3D, recorded music.
 ## Sound fixes (22 Dec): proxy v16, launcher test 17, package test 91, TO BE CONFIRMED
 Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no further sound / music work.
 
-## HUD plan (22 Dec, research in findings.md; waiting for Paul's go-ahead)
-1. HUD at the monitor's own shape, with a HUD size setting (replaces "Menu and HUD resolution").
-2. Menus at 4:3, own size (prototype first: the only part with real risk).
-3. Sharper enlargement of the 2D art.
-4. Target marker lined up with the widened view (check in game first).
-5. Option: keep the outer panels within 16:9 on ultrawide.
+## HUD and menus (built 22 Dec: renderer test 89, proxy v17, launcher test 18; waiting for Paul's test)
+- Confirm in the game: HUD on ultrawide and 4K, menus and character select in 4:3, movies, cutscenes on ultrawide,
+  intermission portrait framing, target marker with auto-aim, the F1 popup, alt-tab in menus.
+- Later, if wanted: multiplayer text and score table without sideways stretch; cutscenes filling ultrawide.

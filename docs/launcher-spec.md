@@ -34,15 +34,16 @@ shows a small marker.
 |---|---|---|---|
 | Mode | Fullscreen (borderless) / Windowed | autoexec `Windowed` 0 / 1 | Fullscreen |
 | Monitor *(later)* | list of monitors | ringmaster_ren.ini | primary |
-| Menu and HUD resolution | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
-| Window size | follows the resolution above | | |
+| Window size (windowed only) | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
+| HUD size | 50-150 % (100 = as at 1280 x 720) | ringmaster_ren.ini `HudSize` | 100 |
+| HUD on ultrawide screens | Near the middle / At the edges | ringmaster_ren.ini `HudMiddle` 1 / 0 | Near the middle |
+| Menu and HUD sharpness | Sharp / Soft / Square pixels | ringmaster_ren.ini `UiFilter` 1 / 0 / 2 | Sharp |
 | Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
 | Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
 | VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |
 | Frame-rate cap | 0 (off) or fps | ringmaster_ren.ini `FrameCap` (precise); Check tab keeps engine `MaxFPS` off | Off |
 
-A note under resolution explains that the 3D view always draws at the monitor's full resolution,
-and this setting sizes menus and HUD (until the HUD work changes that).
+Fullscreen always uses the monitor's full resolution; menus are always 4:3 at full height.
 
 ### Tab: Graphics
 
@@ -95,7 +96,6 @@ kept in ringmaster.ini `[Controller] Layout` and put back when the game drops it
 | Crosshair | autoexec `c_Crosshair` | on |
 | Auto-switch weapons, auto-aim | autoexec `c_AutoSwitch`, `c_AutoAim` | on, off |
 | HUD elements | autoexec `c_Hud...` | all on |
-| HUD scale *(later)* | ringmaster_ren.ini | follows the HUD work |
 | Hint box time | autoexec `c_HintBoxTime` | 3 s |
 
 (Skill is chosen in-game per new game, so it isn't here.)

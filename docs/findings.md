@@ -694,7 +694,7 @@ Built 22 Dec (proxy v16, launcher test 17), in memory only (`modules/dinput/game
 own request unless Windows answers exactly S_OK. Checked by running the real cshell.dll's music start-up
 in 32-bit Wine: before, 22050 Hz; after, 44100 Hz.
 
-## HUD and menus (22 Dec 2026, research only, no code changed)
+## HUD and menus (22 Dec 2026)
 
 **HUD panels** (cshell `0x2009ff00` base class; eleven kinds: health, ammo, armor, weapons, inventory,
 clue, state, score, time, stats x2, info):
@@ -720,3 +720,28 @@ size when the game goes between menu and play, or map the menus' drawing into a 
 **Target marker** (`0x200e3da0`): projects the target with the game's own field of view, which doesn't know
 about Ringmaster's widened view. By the numbers it lands too far from the centre at 16:9 (about a third,
 sideways); not yet seen in the game.
+
+**How Ringmaster does it** (renderer test 89, input proxy v17; `modules/renderer/ui.c`, `modules/dinput/uiscale.c`):
+- The engine takes the 2D size from the renderer: client `0x1cf34f0` writes the mode's size to rs +0x40 / +0x44,
+  then calls `r_Init`, which may write another. Everything (cameras, movies, `GetSurfaceDims` of the screen) reads
+  those. So the 2D screen has the monitor's shape and 72000 / HudSize lines: 1720 x 720 on 3440 x 1440 at 100%.
+  The game's ScreenWidth / ScreenHeight only size the window in windowed mode.
+- Menus: while one is up the game is told the screen is 640 x 480 (engine table +0x174 for the screen surface, and
+  the sizes cached at screen object +0x1fc..+0x210 and menu +0xfd8..+0xffc). It draws in the top left corner; the
+  renderer shows only that part, 4:3, full height. In proxy, not renderer: the engine unloads d3d.ren on a restart.
+- Which: game state (shell +0x1398) 1 playing, 6 paused, 7 multiplayer screen = real size; others = menu; also menu
+  open (menu +0xfd0 == 2), in-game book (byte `0x201d7bb8`), screen object (shell +0x138c, kind at +4) 2 or 5.
+  The intermission and character select are menu pages.
+- Hooks (cshell): menu open / close `0x2002a6f0` / `0x2002ad20`, book `0x200dd160` / `0x200dd420`, screens `0x200ad1b0`,
+  frame `0x200cd990`, panel position `0x200a0110`, monster bars `0x200b8dc0`. All or nothing, bytes checked first.
+- Movies: the player stretches or centres them on the 2D screen; the stand-in DirectDraw notes where, and the
+  renderer shows just that rectangle in the movie's own shape until the game draws something else.
+- Cutscenes force a 16:9 picture (`0x200d33c0`, `0x200d3540`): on ultrawide that has bars at the sides. Kept, and
+  given the widened view like any main view.
+- Ultrawide: panels anchored to the sides move into the middle 16:9 part (`HudMiddle`).
+- Target marker: the camera field of view the crosshair code asks for (engine table +0x2d4) is answered with the
+  picture's real one.
+- Enlarging: Catmull-Rom limited to the neighbouring colours (`UiFilter` 1), premultiplied so there is no dark rim.
+- Known limit: multiplayer's text screen (kind 3) and score table (kind 4) still stretch sideways over the game.
+- Checked with the real cshell.dll in Wine (`modules/dinput/test/wine/wideui_test.c`) for seven screen shapes. The
+  whole game has not been run here.

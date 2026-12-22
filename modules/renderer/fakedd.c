@@ -40,6 +40,7 @@ static void (*g_log)(const char *fmt, ...);
 TRAP(dd, 0) TRAP(dd, 1) TRAP(dd, 2) TRAP(dd, 3) TRAP(dd, 4) TRAP(dd, 5) TRAP(dd, 6) TRAP(dd, 7) TRAP(dd, 8) TRAP(dd, 9) TRAP(dd, 10) TRAP(dd, 11) TRAP(dd, 12) TRAP(dd, 13) TRAP(dd, 14) TRAP(dd, 15) TRAP(dd, 16) TRAP(dd, 17) TRAP(dd, 18) TRAP(dd, 19) TRAP(dd, 20) TRAP(dd, 21) TRAP(dd, 22) TRAP(dd, 23) TRAP(dd, 24) TRAP(dd, 25) TRAP(dd, 26) TRAP(dd, 27) TRAP(dd, 28) TRAP(dd, 29) TRAP(dd, 30) TRAP(dd, 31)
 TRAP(surf, 0) TRAP(surf, 1) TRAP(surf, 2) TRAP(surf, 3) TRAP(surf, 4) TRAP(surf, 5) TRAP(surf, 6) TRAP(surf, 7) TRAP(surf, 8) TRAP(surf, 9) TRAP(surf, 10) TRAP(surf, 11) TRAP(surf, 12) TRAP(surf, 13) TRAP(surf, 14) TRAP(surf, 15) TRAP(surf, 16) TRAP(surf, 17) TRAP(surf, 18) TRAP(surf, 19) TRAP(surf, 20) TRAP(surf, 21) TRAP(surf, 22) TRAP(surf, 23) TRAP(surf, 24) TRAP(surf, 25) TRAP(surf, 26) TRAP(surf, 27) TRAP(surf, 28) TRAP(surf, 29) TRAP(surf, 30) TRAP(surf, 31) TRAP(surf, 32) TRAP(surf, 33) TRAP(surf, 34) TRAP(surf, 35) TRAP(surf, 36) TRAP(surf, 37) TRAP(surf, 38) TRAP(surf, 39) TRAP(surf, 40) TRAP(surf, 41) TRAP(surf, 42) TRAP(surf, 43) TRAP(surf, 44) TRAP(surf, 45) TRAP(surf, 46) TRAP(surf, 47) TRAP(surf, 48) TRAP(surf, 49) TRAP(surf, 50) TRAP(surf, 51) TRAP(surf, 52) TRAP(surf, 53) TRAP(surf, 54) TRAP(surf, 55)
 
+static uint16_t *fakedd_screen_px(void);
 static void *g_ddVt[32];
 static void *g_surfVt[56];
 
@@ -88,6 +89,16 @@ static HRESULT WINAPI s_GetPixelFormat(FakeSurf *s, DWORD *pf)
     return 0;
 }
 
+/* Where the video player last put a movie frame, and the frame's own size (present() shows only that). */
+static int g_movie_new, g_movie[6];
+static void note_movie(FakeSurf *d, FakeSurf *src, int x1, int y1, int x2, int y2, int sw, int sh)
+{
+    if (d->px != fakedd_screen_px() || src->px == d->px || x2 <= x1 || y2 <= y1) return;
+    g_movie_new = 1;
+    g_movie[0] = x1; g_movie[1] = y1; g_movie[2] = x2; g_movie[3] = y2; g_movie[4] = sw; g_movie[5] = sh;
+}
+int fakedd_take_movie(int out[6]) { int n = g_movie_new; g_movie_new = 0; if (n) memcpy(out, g_movie, sizeof g_movie); return n; }
+
 static HRESULT WINAPI s_Blt(FakeSurf *d, RECT *dr, FakeSurf *src, RECT *sr, DWORD flags, uint8_t *fx)
 {
     RECT D = { 0, 0, d->w, d->h };
@@ -102,6 +113,7 @@ static HRESULT WINAPI s_Blt(FakeSurf *d, RECT *dr, FakeSurf *src, RECT *sr, DWOR
     if (sr) S = *sr;
     blit16(src->px, src->pitch, src->w, src->h, S.left, S.top, S.right, S.bottom,
            d->px, d->pitch, d->w, d->h, D.left, D.top, D.right, D.bottom, 0, 0);
+    note_movie(d, src, D.left, D.top, D.right, D.bottom, S.right - S.left, S.bottom - S.top);
     return 0;
 }
 
@@ -114,6 +126,7 @@ static HRESULT WINAPI s_BltFast(FakeSurf *d, DWORD x, DWORD y, FakeSurf *src, RE
     int w = S.right - S.left, h = S.bottom - S.top;
     blit16(src->px, src->pitch, src->w, src->h, S.left, S.top, S.right, S.bottom,
            d->px, d->pitch, d->w, d->h, (int)x, (int)y, (int)x + w, (int)y + h, 0, 0);
+    note_movie(d, src, (int)x, (int)y, (int)x + w, (int)y + h, w, h);
     return 0;
 }
 
@@ -193,5 +206,6 @@ void fakedd_set_screen(uint16_t *px, int w, int h)
     g_bb.px = px; g_bb.w = w; g_bb.h = h; g_bb.pitch = w * 2;
 }
 
+static uint16_t *fakedd_screen_px(void) { return g_bb.px; }
 void *fakedd_ddraw(void)      { return &g_dd; }
 void *fakedd_backbuffer(void) { return g_bb.px ? &g_bb : NULL; }

@@ -2,10 +2,11 @@
 #include "gamefix.h"
 #include "pad.h"
 #include "precisetime.h"
+#include "uiscale.h"
 #include <stdio.h>
 #include <string.h>
 
-static int g_rate;
+static int g_rate, g_ui;
 
 static int put_code(BYTE *at, const BYTE *old, const BYTE *new_, SIZE_T n)
 {
@@ -77,6 +78,8 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
 {
     HMODULE m = g_load(name);
     DWORD err = GetLastError();
+    if (m && is_cshell((const BYTE *)m) && g_ui)
+        logf_("[ui] menu and HUD hooks: %s", uiscale_cshell((BYTE *)m) ? "in place" : "left out (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_rate)
         logf_("[music] game code loaded: synthesizer request %s", gamefix_cshell((BYTE *)m, g_rate) ? "changed" : "left alone (already done, or other code there)");
     SetLastError(err);
@@ -91,7 +94,8 @@ void gamefix_install(const char *ini)
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;
-    if (g_rate) {
+    g_ui = GetPrivateProfileIntA("Proxy", "MenuHudHooks", 1, ini) != 0;      /* what they do is set in ringmaster_ren.ini */
+    if (g_rate || g_ui) {
         g_load = (void *)iat_replace("kernel32.dll", "LoadLibraryA", (void *)my_LoadLibraryA);
         logf_("[music] synthesizer rate %d Hz: %s", g_rate, g_load ? "ready" : "not applied (import not found)");
     }
