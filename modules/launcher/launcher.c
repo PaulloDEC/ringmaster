@@ -13,7 +13,7 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 23)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 24)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_SETTING0 = 1000 };
@@ -822,6 +822,20 @@ static int do_save(void)
     return 1;
 }
 
+/* Wine and Proton (Steam Deck) have a dinput.dll of their own and use it even when ours is next to the game, so there was
+   no controller, no mouse fix and none of the fixes to the game's code. This tells them to take ours, for CLIENT.EXE only.
+   It is Wine's own per-program setting (winecfg, Libraries); on Windows nothing is written. */
+static void wine_use_our_dinput(void)
+{
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    if (!nt || !GetProcAddress(nt, "wine_get_version")) return;
+    HKEY k; char now[64] = ""; DWORD n = sizeof now - 1;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Wine\\AppDefaults\\client.exe\\DllOverrides", 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &k, NULL)) return;
+    if (RegQueryValueExA(k, "dinput", NULL, NULL, (BYTE *)now, &n) || (now[0] != 'n' && now[0] != 'N'))
+        RegSetValueExA(k, "dinput", 0, REG_SZ, (const BYTE *)"native,builtin", sizeof "native,builtin");
+    RegCloseKey(k);
+}
+
 static int launch_game(HWND owner)
 {
     char missing[64];
@@ -834,6 +848,7 @@ static int launch_game(HWND owner)
     if (!build_command_line(cmd, sizeof cmd)) return 0;
     STARTUPINFOA si; PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof si); si.cb = sizeof si;
+    wine_use_our_dinput();
     if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, g_game, &si, &pi)) {
         char msg[512]; snprintf(msg, sizeof msg, "Couldn't start the game (error %lu).", GetLastError());
         MessageBoxA(owner, msg, "Ringmaster", MB_ICONERROR);

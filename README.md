@@ -58,7 +58,7 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 
 - Only the US release is supported. Ringmaster checks before it changes anything, and leaves other versions alone.
 - Multiplayer isn't something we've worked on or tested. Its files are all still there if you'd like to experiment.
-- The Steam Deck is on the list, but hasn't been tested yet.
+- Steam Deck support is being tested, and isn't ready yet.
 
 Found a bug? Please [open an issue](../../issues). A screenshot and `ringmaster_ren.log` from the game folder help a lot.
 
@@ -129,4 +129,4 @@ This is an unofficial fan project. It isn't affiliated with or endorsed by KISS,
 
 ## Licence
 
-To be decided.
+Ringmaster's own code is under the [MIT licence](LICENSE). That doesn't cover the game or its official update, or the decompiled excerpts in `docs/decomp/`, which are there for reference.

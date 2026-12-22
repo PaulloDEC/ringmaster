@@ -916,3 +916,16 @@ Paul saw a bolt in R2M1 that vanished when he came near. His snapshot: a line sy
 `gamefix_lightning` (proxy v23) leaves the handler when a 0x19 message has no second object, after the whole message is read. Tested by calling the
 real handler before and after, for all three kinds (`gamefix_test.c`).
 
+## Steam Deck, Wine and Proton: whose dinput.dll (22 Dec 2026, launcher test 24, renderer test 107)
+
+Paul's first run on the Deck (folder copied over, Ringmaster.exe added to Steam): launcher fine, movies fine at a steady 60 fps on Mesa (radeonsi), no
+controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)".
+
+- Wine loads its built-in dinput.dll although ours is in the game folder (GetModuleFileName even names ours, so the path proves nothing;
+  the missing dinput_proxy.log does). Reproduced in Wine 9. Proton sets `dinput=n,b` itself for single games only, by Steam id.
+- The launcher now writes `HKCU\Software\Wine\AppDefaults\client.exe\DllOverrides`, `dinput` = `native,builtin`, before it starts the game (only
+  when ntdll has `wine_get_version`). WINEDLLOVERRIDES in the child's environment would not do: Wine reads it from the Unix side.
+  By hand, the same as a Steam launch option: `WINEDLLOVERRIDES="dinput=n,b" %command%`.
+- The crash: not reproduced, cause not proven. Without our file the engine opens the Deck's real controller with bindings only our pad has, and none of
+  the fixes to the game's code are in. If it still crashes with our file loaded, it is something else: ask for both logs.
+- Overscan (one pixel taller, against exclusive fullscreen in Windows drivers) is off under Wine: it made the Deck scale 801 lines into 800.

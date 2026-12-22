@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 106 (fences)"
+#define REN_VERSION "Ringmaster renderer test 107 (Steam Deck)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -346,6 +346,10 @@ static void place_window(void)
        the activation messages and left the picture on screen at the first alt-tab. */
     char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
     int over = (int)GetPrivateProfileIntA("Display", "Overscan", 1, ini) ? 1 : 0;
+    /* not under Wine or Proton: no such driver there, and the Steam Deck would squeeze 801 lines into its 800, a slight blur */
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    const char *(__cdecl *wv)(void) = nt ? (const char *(__cdecl *)(void))(void *)GetProcAddress(nt, "wine_get_version") : NULL;
+    if (wv) { over = 0; logf_("running under Wine or Proton (%s)", wv()); }
     SetWindowPos(g_hwnd, front ? HWND_TOP : NULL, mi.rcMonitor.left, mi.rcMonitor.top,
                  mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top + over,
                  SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE | (front ? 0 : SWP_NOZORDER));
