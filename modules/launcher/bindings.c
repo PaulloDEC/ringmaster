@@ -519,6 +519,27 @@ static int put_axes(TextFile *f, int dry)
     return n;
 }
 
+/* "rangebind" throws a trigger's old record away and starts a new one at scale 1 (client.exe 0x1cbd020, 0x1cd5550),
+   so a mouse axis line here also undoes default.cfg's "scale" for it: the mouse is then 21.6 times too fast, menus
+   too. The engine leaves the scale line out when it saves a scale of 1, so the loss stays. Each axis line must have
+   its scale after it. */
+static int put_mouse_scale(TextFile *f, int dry)
+{
+    static char w[8][96];
+    int n = 0;
+    for (int a = 0; a < 2; a++) {
+        int at = -1, sc = -1; Trig o; char name[96] = "";
+        for (int i = 0; i < f->n; i++) {
+            if (parse_line(f->line[i], &o)) { if (o.dev == D_MOUSE && o.id == ID_MOUSE_AXIS + a && o.n) { at = i; snprintf(name, sizeof name, "%s", o.name); } }
+            else if (words(f->line[i], w, 8) >= 4 && (ieq(w[0], "scale") || ieq(w[0], "rangescale")) && dev_of(w[1]) == D_MOUSE && id_of(D_MOUSE, w[2]) == ID_MOUSE_AXIS + a) sc = i;
+        }
+        if (at < 0 || sc > at) continue;
+        n++;
+        if (!dry) { char b[160]; snprintf(b, sizeof b, "scale \"##mouse\" \"%s\" 0.046250", name); tf_insert(f, at + 1, b); }
+    }
+    return n;
+}
+
 static int apply(TextFile *f, int dry)
 {
     int n = 0, pad = 0;
@@ -549,6 +570,7 @@ static int apply(TextFile *f, int dry)
             n++; if (!dry) { char b[256]; compose(&c, b, sizeof b); add_to_block(f, c.dev, b); }
         }
     }
+    n += put_mouse_scale(f, dry);
     return n;
 }
 int bindings_needs(const TextFile *f) { return apply((TextFile *)f, 1) > 0; }

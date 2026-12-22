@@ -174,6 +174,20 @@ int main(int argc, char **argv)
     fresh(AE, DC, NULL, 0);
     for (int i = 0; i < g_nsettings; i++) if (g_settings[i].src == SRC_PROXY && !strcmp(g_settings[i].key, "Enabled")) strcpy(g_settings[i].cur, "1");
     save(); CHECK(strstr(get("autoexec.cfg"), "\"Pad RT\"") && strstr(get("dinput_proxy.ini"), "Enabled=1"), "layout written with the switch");
+    /* a game that never ran: autoexec.cfg has no key lines, default.cfg has them all */
+    { int len; char *dc = NULL; FILE *f = fopen("test/data/default_113_mouse.cfg", "rb"); static char b[4096]; if (f) { len = (int)fread(b, 1, sizeof b - 1, f); b[len] = 0; dc = b; fclose(f); }
+    CHECK(dc, "test data");
+    fresh("\"c_FOV\" \"90\"\r\n", dc, NULL, 0);
+    bindings_set(next, 0, IN_WHEEL_UP); save(); s = get("autoexec.cfg");
+    char *x = strstr(s, "rangebind \"##mouse\" \"##x-axis\""), *xs = strstr(s, "scale \"##mouse\" \"##x-axis\" 0.046250"), *y = strstr(s, "rangebind \"##mouse\" \"##y-axis\""), *ys = strstr(s, "scale \"##mouse\" \"##y-axis\" 0.046250");
+    CHECK(x && y && xs > x && ys > y, "first key change on a new game: the mouse keeps its scale:\n%s", s);
+    CHECK(!settings_upkeep(), "and that is all");
+    /* a file that already lost it (builds 56-58) is repaired without a change by the player */
+    fresh("enabledevice \"##mouse\"\r\nscale \"##mouse\" \"##y-axis\" 0.046250\r\nrangebind \"##mouse\" \"##y-axis\" 0.000000 0.000000 \"Axis2\" \r\nrangebind \"##mouse\" \"##x-axis\" 0.000000 0.000000 \"Axis1\" \r\nrangebind \"##mouse\" \"button 0\" 0.000000 0.000000 \"Fire\" \r\nrangebind \"##mouse\" \"button 1\" 0.000000 0.000000 \"Use\" \r\n", dc, NULL, 0);
+    CHECK(settings_upkeep(), "a lost mouse scale needs repair"); save(); s = get("autoexec.cfg");
+    x = strstr(s, "rangebind \"##mouse\" \"##x-axis\""); xs = strstr(s, "scale \"##mouse\" \"##x-axis\" 0.046250"); y = strstr(s, "rangebind \"##mouse\" \"##y-axis\"");
+    CHECK(x && xs > x && y && strstr(y, "scale \"##mouse\" \"##y-axis\" 0.046250"), "repaired:\n%s", s);
+    CHECK(!settings_upkeep(), "once"); }
     printf("bindings: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

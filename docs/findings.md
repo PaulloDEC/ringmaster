@@ -59,6 +59,11 @@ rate = (ev.dwData * 10000 + rate) / span;
 
 - `SetCursorPos` / `ClipCursor` are only used to centre the cursor in the window on activation, not every frame.
 
+- `rangebind` (0x1cbd020) first removes the trigger's record, then makes a new one with scale 1 (0x1cd5550). So an axis line in
+  autoexec.cfg undoes the `scale` default.cfg gave it, unless its own `scale` follows; and the engine leaves `scale` out when it saves a 1
+  (0x1cd5f40), so the loss is permanent. Without the mouse's 0.04625 everything, the menu cursor too, is 21.6 times too fast. The launcher did
+  this on new installs when the first binding was changed (builds 56-58, Paul 22 Dec); `put_mouse_scale` in bindings.c prevents and repairs it.
+
 ### Problems found and fixed in `modules/dinput`
 
 | Problem | Cause | Fix |

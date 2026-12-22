@@ -194,7 +194,7 @@ static void show_found(void)
             snprintf(add, sizeof add, "Not from 1.0 or 1.13:\r\n%s\r\n\r\n", s_scan.list);
         } else snprintf(t, sizeof t, "This is the US version, with some files from 1.0 and some from 1.13, as an update that was stopped halfway leaves it. Ringmaster will finish the job."); break;
     case GS_113: s_playable = s_scan.had_rm;
-        if (s_scan.had_rm) { head = "Ready to update Ringmaster"; go = "Update Ringmaster"; snprintf(t, sizeof t, "Ringmaster is installed here, with files of another version than this download (%s). Your settings are kept.", g_pack_version); }
+        if (s_scan.had_rm) { head = "Ready to update Ringmaster"; go = "Update Ringmaster"; snprintf(t, sizeof t, "Ringmaster is installed here, with files from a different version to this one (%s). Your settings stay as they are.", g_pack_version); }
         else { head = "Ready to add Ringmaster"; go = "Install Ringmaster"; snprintf(t, sizeof t, "Your game is already at version 1.13. Ringmaster will add its own files."); }
         break;
     case GS_READY: head = "Everything is up to date"; go = "Continue"; snprintf(t, sizeof t, "The game is at version 1.13 with this version of Ringmaster."); break;
