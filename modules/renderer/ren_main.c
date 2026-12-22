@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 103 (picture shape)"
+#define REN_VERSION "Ringmaster renderer test 104 (picture shape, clean edges)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1032,6 +1032,15 @@ static void present(void)
     g_drawn2d = 0;
 
     os_end(ww, wh);              /* the 3D view, if it has its own resolution */
+    {   /* [Display] PictureShape: a view sliding out of the picture (the information panel's ball) used to be
+           cut off by the edge of the screen; the bars beside the picture must do it now */
+        UiRect p = ui_fit((double)g_w / g_h, ww, wh);
+        const int bar[4][4] = { { 0, 0, p.x, wh }, { p.x + p.w, 0, ww - p.x - p.w, wh }, { 0, 0, ww, p.y }, { 0, p.y + p.h, ww, wh - p.y - p.h } };
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glClearColor(0, 0, 0, 1); glEnable(GL_SCISSOR_TEST);
+        for (int i = 0; i < 4; i++)
+            if (bar[i][2] > 0 && bar[i][3] > 0) { glScissor(bar[i][0], wh - bar[i][1] - bar[i][3], bar[i][2], bar[i][3]); glClear(GL_COLOR_BUFFER_BIT); }
+        glDisable(GL_SCISSOR_TEST);
+    }
     glBindTexture(GL_TEXTURE_2D, g_tex);        /* os_end leaves its own picture bound */
 
     UiRect src, dst;

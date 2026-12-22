@@ -34,16 +34,26 @@ int gamefix_client(BYTE *client)
  * a second at the game's own rate, and nothing in the game asks for the other way (net flag 0x4). Here that
  * call goes through a check: characters and other models turn smoothly, except for teleports and for jumps of
  * more than 45 degrees, which are meant as jumps. World models (doors, fans) are left alone: how they turn
- * also decides whether they push the player. */
+ * also decides whether they push the player.
+ * The engine's 1.1 updates still look uneven: angles are packed to 6 bytes (steps of up to a degree), and the turn
+ * hurries and waits with every update. Over TURN_UPDATES updates the speed is even (measured with the engine's own
+ * code, 30 degrees a second at 100 fps: 26% uneven with 1.1, 7% with 3), at the price of 60 ms. */
+#define TURN_UPDATES 3
 typedef void (__cdecl *PFN_SetRot)(BYTE *net, BYTE *obj, const float *q, int fresh, int snap);
 static PFN_SetRot g_setrot;
 static void __cdecl set_rotation(BYTE *net, BYTE *obj, const float *q, int fresh, int snap)
 {
     if (!fresh && !(snap & 0x200) && obj[0x76] == 1) {
-        const float *c = (const float *)(obj + 0x4C);
+        float *left = (float *)(obj + 0x114);
+        /* the last rotation sent: still on the way there, or arrived */
+        const float *c = (const float *)(obj + (*left > 0 ? 0x118 : 0x4C));
         float d = c[0] * q[0] + c[1] * q[1] + c[2] * q[2] + c[3] * q[3];
         float n = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2] + c[3] * c[3]) * (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-        if (d * d >= 0.853553f * n) snap = 0;      /* cos^2 of half of 45 degrees */
+        if (d * d >= 0.853553f * n) {              /* cos^2 of half of 45 degrees */
+            g_setrot(net, obj, q, 0, 0);
+            if (*left > 0) *left = TURN_UPDATES * *(const float *)(net + 0x34);
+            return;
+        }
     }
     g_setrot(net, obj, q, fresh, snap);
 }

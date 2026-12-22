@@ -880,3 +880,12 @@ Paul: cutscene characters turn "in big chunks" while everything else is smooth. 
   or the jump is over 45 degrees. World models are left alone: a jump and a smooth turn differ in whether they push the player.
 - Test (`gamefix_test.c`, the real client.exe code at 30 updates and 100 frames a second, 90 degrees a second): before, 3 degrees at a time
   with 98 of 139 frames standing still; after, at most 1 degree and no frame without movement.
+- Proxy v22: Paul found v21 smoother but not at the screen's frame rate. Right: rotations are packed to 6 bytes (0x1cd1e60 / 0x1cd26f0, two axes,
+  steps of up to a degree), and the engine's 1.1 updates hurry and wait with each one. Measured with the engine's code at 100 fps, an update
+  every fourth frame: a 30 degree a second turn ran at 13 to 51 (26% uneven), a 90 degree one 17% uneven. Spread over 3 updates
+  (`TURN_UPDATES`): 7% and 2.5%, about 60 ms later on screen. The 45 degree test now compares with the last rotation sent, not the one shown.
+
+## Views sliding out of a picture with bars (22 Dec 2026, renderer test 104)
+
+The information panel's ball is a 3D view whose rectangle goes past the right edge of the 2D screen as the panel slides. The
+monitor's edge cut it off; with `PictureShape` it showed on the black bar. `present()` clears the bars after the 3D views.

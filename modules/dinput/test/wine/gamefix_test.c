@@ -17,7 +17,7 @@ static int start_music(BYTE *cs, BYTE *me) { int r; void *f = cs + 0xCE646; mems
  * 0x1cf2500 in the real client.exe), at 30 updates and 100 frames a second. */
 static void __cdecl nop4(void *a, void *b, int c, void *d) { (void)a; (void)b; (void)c; (void)d; }
 static float yaw_of(const BYTE *o) { const float *q = (const float *)(o + 0x4C); return 2 * atan2f(q[1], q[3]) * 57.29578f; }
-static void turns(BYTE *cl, int type, float step, int flags, float *most, int *still, float *end)
+static void turns(BYTE *cl, int type, float step, int flags, float *most, int *still, float *end, float *uneven)
 {
     static BYTE net[0x100], shell[0x1100], obj[0x200]; static void *iface[0x20];
     typedef void (__cdecl *Set)(void *, void *, const float *, int, int); typedef void (__cdecl *Step)(void *);
@@ -28,14 +28,16 @@ static void turns(BYTE *cl, int type, float step, int flags, float *most, int *s
     *(void **)(net + 0x64) = *(void **)(net + 0x68) = net + 0x64; *(void **)(net + 0x70) = *(void **)(net + 0x74) = net + 0x70;
     *(void **)(obj + 0x108) = *(void **)(obj + 0x10C) = obj + 0x108; *(void **)(obj + 0x128) = *(void **)(obj + 0x12C) = obj + 0x128;
     *(void **)(obj + 0x110) = *(void **)(obj + 0x130) = obj; obj[0x76] = (BYTE)type; *(float *)(obj + 0x58) = 1; *(int *)(cl + 0xAB68C) = 1;
+    void (__cdecl *enc)(const float *, char *) = (void *)(cl + 0x31E60), (__cdecl *dec)(const char *, float *) = (void *)(cl + 0x326F0);     /* how the engine sends it */
+    double s2 = 0; int n = 0;
     float last = 0, now = 0; int sent = 0; *most = 0; *still = 0;
     for (int f = 1; f <= 200; f++) {
         *(float *)(shell + 0xD98) = f * 0.01f;
-        if ((int)(f * 0.3f) > sent && sent < 45) { sent++; now += step; float a = now / 114.59156f, q[4] = { 0, sinf(a), 0, cosf(a) }; set(net, obj, q, 0, flags & 0x204); }
+        if ((int)(f * 0.3f) > sent && sent < 45) { sent++; now += step; float a = now / 114.59156f, q[4] = { 0, sinf(a), 0, cosf(a) }; char b[8]; enc(q, b); dec(b, q); set(net, obj, q, 0, flags & 0x204); }
         frame(net); float y = yaw_of(obj), d = fabsf(remainderf(y - last, 360)); last = y;
-        if (f > 10 && f < 150) { if (d > *most) *most = d; if (d < 0.001f) ++*still; }
+        if (f > 30 && f < 150) { s2 += (d - step * 0.3) * (d - step * 0.3); n++; } if (f > 10 && f < 150) { if (d > *most) *most = d; if (d < 0.001f) ++*still; }
     }
-    *end = fabsf(remainderf(last - now, 360));
+    *uneven = (float)(100 * sqrt(s2 / n) / fabs(step * 0.3)); *end = fabsf(remainderf(last - now, 360));
 }
 
 int main(int argc, char **argv)
@@ -46,14 +48,16 @@ int main(int argc, char **argv)
     CHECK(cl && gamefix_client(cl) == 1 && cl[0x73C2D] == 10 && cl[0x73C2C] == 0xC7, "sound refresh now every %d ms", cl ? cl[0x73C2D] : 0);
     CHECK(cl && gamefix_client(cl) == 0, "not applied twice");
     if (cl == (BYTE *)0x1CA0000) {
-        float m, e, m0; int s; DWORD o; VirtualProtect(cl, 0x100000, PAGE_EXECUTE_READWRITE, &o);
-        turns(cl, 1, 3, 4, &m0, &s, &e); printf("as the original: a 90 degree a second turn moves up to %.2f degrees in a frame, %d of 139 frames without any\n", m0, s);
-        CHECK(m0 > 2.9f && s > 80, "  that is the fault");
+        float m, e, m0, u; int s; DWORD o; VirtualProtect(cl, 0x100000, PAGE_EXECUTE_READWRITE, &o);
+        turns(cl, 1, 3, 4, &m0, &s, &e, &u); printf("as the original: a 90 degree a second turn moves up to %.2f degrees in a frame, %d of 139 frames without any\n", m0, s);
+        CHECK(m0 > 2.4f && s > 80, "  that is the fault");
         CHECK(gamefix_turns(cl) == 1, "turning changed"); CHECK(gamefix_turns(cl) == 0, "not twice");
-        turns(cl, 1, 3, 4, &m, &s, &e); printf("now: up to %.2f, %d without any, %.4f off at the end\n", m, s, e); CHECK(m < 1.4f && s == 0 && e < 0.01f, "  smooth, and it arrives");
-        turns(cl, 1, 60, 4, &m, &s, &e); CHECK(m > 59 && e < 0.01f, "a 60 degree jump stays a jump (%.1f)", m);
-        turns(cl, 1, 3, 0x204, &m, &s, &e); CHECK(m > 2.9f && e < 0.01f, "a teleport stays a jump (%.1f)", m);
-        turns(cl, 2, 3, 4, &m, &s, &e); CHECK(m > 2.9f && e < 0.01f, "doors and fans as before (%.1f)", m);
+        turns(cl, 1, 3, 4, &m, &s, &e, &u); printf("now: up to %.2f, %d without any, speed uneven by %.0f%%, %.2f off at the end\n", m, s, u, e); CHECK(m < 1.1f && s == 0 && u < 6 && e < 1, "  smooth, and it arrives");
+        turns(cl, 1, 1, 4, &m, &s, &e, &u); CHECK(s == 0 && u < 12 && e < 1, "a slow turn, 30 degrees a second: uneven by %.0f%%", u);
+        turns(cl, 1, 20, 4, &m, &s, &e, &u); CHECK(m < 7 && s == 0 && e < 1, "a very fast one, 600 a second, never jumps (%.1f)", m);
+        turns(cl, 1, 60, 4, &m, &s, &e, &u); CHECK(m > 59 && e < 1, "a 60 degree jump stays a jump (%.1f)", m);
+        turns(cl, 1, 3, 0x204, &m, &s, &e, &u); CHECK(m > 2.4f && e < 1, "a teleport stays a jump (%.1f)", m);
+        turns(cl, 2, 3, 4, &m, &s, &e, &u); CHECK(m > 2.4f && e < 1, "doors and fans as before (%.1f)", m);
     } else printf("client.exe not at its own address: turning not run\n");
     if (argc > 3) {                                                          /* the way the game gets it: LoadLibraryA patches by itself */
         gamefix_install(".\\no.ini"); BYTE *m = (BYTE *)LoadLibraryA(argv[2]);

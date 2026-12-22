@@ -207,6 +207,20 @@ int main(int argc, char **argv)
         CHECK(px((int)(bar + 150 * s), (int)(200 * s)) == 0 && px((int)(bar + 102 * s), (int)(200 * s)) == 0 && px((int)(bar + 198 * s), (int)(200 * s)) == 0 && px((int)(bar + 150 * s), (int)(102 * s)) == 0 && px((int)(bar + 150 * s), (int)(298 * s)) == 0, "panel backdrop: black to all four edges (%06x, %06x)", (unsigned)px((int)(bar + 150 * s), (int)(200 * s)), (unsigned)px((int)(bar + 103 * s), (int)(200 * s)));
         CHECK(px((int)(bar + (gw - 40) * s), (int)((gh - 40) * s)) == 0xFF0000 && px((int)(bar + (gw - 40) * s), (int)(40 * s)) == 0, "HUD beside a 3D view: there, the right way up (%06x), bars %.0f", (unsigned)px((int)(bar + (gw - 40) * s), (int)((gh - 40) * s)), bar);
     }
+    /* ---- the same view, white, sliding out at the right edge of the picture: cut off there */
+    {
+        static BYTE scene[0x200], line[0x240], seg[0xC0]; static void *objs[1] = { line }; float *f = (float *)scene;
+        RSF(0x80, FClear)(NULL, 1);
+        *(int *)scene = 2; *(R *)(scene + 0xA8) = (R){ gw - 50, 100, gw + 50, 300 }; f[0xB8 / 4] = .8f; f[0xBC / 4] = 1.6f; f[0xC0 / 4] = 5000; f[0xDC / 4] = 1;
+        *(void ***)(scene + 0xE0) = objs; *(int *)(scene + 0xE4) = 1;
+        line[118] = 8; *(int *)(line + 40) = 0x40; memset(line + 56, 255, 4); *(void **)(line + 0x1F4) = seg; *(void **)(seg + 0xAC) = line + 0x148;
+        *(int *)seg = 1; float *v = (float *)(seg + 4); static BYTE world[0x200]; static void *lvl[1] = { world }; *(void **)(scene + 0x34) = lvl;
+        float qx = 100 * tanf(.4f), qy = 100 * tanf(.8f), at[4][2] = { { -qx, qy }, { qx, qy }, { -qx, -qy }, { qx, -qy } };
+        for (int i = 0; i < 4; i++) { v[i * 10] = at[i][0]; v[i * 10 + 1] = at[i][1]; v[i * 10 + 2] = 100; for (int k = 3; k < 10; k++) v[i * 10 + k] = 1; }
+        RSF(0x9c, FScene)(scene); present("slide.bmp"); double s = (double)sh / gh, bar = fabs((double)gw / gh * sh / sw - 1) < .005 ? 0 : (sw - gw * s) / 2;
+        CHECK(px((int)(bar + (gw - 25) * s), (int)(200 * s)) != 0, "a view sliding out: shown inside (%06x)", (unsigned)px((int)(bar + (gw - 25) * s), (int)(200 * s)));
+        if (bar > 10) CHECK(px((int)(sw - bar + 8), (int)(200 * s)) == 0 && px((int)(sw - bar + 25 * s), (int)(200 * s)) == 0, "  not on the black bar (%06x)", (unsigned)px((int)(sw - bar + 25 * s), (int)(200 * s)));
+    }
     /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
     {
         static BYTE scene[0x200], ctx[0x100]; *(int *)scene = 1; *(void **)(scene + 0x34) = ctx; *(int *)(scene + 0xB0) = gw; *(int *)(scene + 0xB4) = gh;
