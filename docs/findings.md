@@ -932,6 +932,7 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   DLLs or Wine's DirectMusic up to and on that screen. But there the menu music fails to start (E_FAIL, "Invalid intensity (1)"), and
   Wine's DirectMusic is full of stubs. Proton's is newer and gets further, and the menu music starts at that very screen: first suspect, not proven.
   Renderer test 108 logs who called ("CRASH: called from") and which sound parts are loaded.
+- (23 Dec: "composed while it plays" below is too strong. The files hold finished patterns, picked at random: docs/music-plan.md.)
 - **The music it is** (Paul, 22 Dec: with Music off no crash, and the game plays well). All of the game's music is composed while it plays
   (styles, chord maps, templates; cshell creates IDirectMusicComposer for it). Wine's `ComposeSegmentFromTemplate`, in Valve's proton_10.0 and
   proton_11.0 source alike, checks its arguments and returns a copy of the template; chord maps aren't loaded at all. So even without the crash

@@ -58,7 +58,7 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 
 - Only the US release is supported. Ringmaster checks before it changes anything, and leaves other versions alone.
 - Multiplayer isn't something we've worked on or tested. Its files are all still there if you'd like to experiment.
-- The game runs on the Steam Deck, but without music: the game composes its music live with an old part of Windows that Proton hasn't finished. It's still being tested there.
+- The game runs on the Steam Deck, but without music: the game plays its music through an old part of Windows that Proton hasn't finished. It's still being tested there.
 
 Found a bug? Please [open an issue](../../issues). A screenshot and `ringmaster_ren.log` from the game folder help a lot.
 
