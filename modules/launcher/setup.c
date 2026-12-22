@@ -325,7 +325,7 @@ static int window(const char *dir)
     s_win = CreateWindowExA(WS_EX_CONTROLPARENT, "RmSetup", title, st, mi.rcWork.left, mi.rcWork.top, 100, 100, NULL, NULL, s_inst, NULL);
     if (!s_win) return 0;
     UINT (WINAPI *gd)(HWND) = (void *)GetProcAddress(GetModuleHandleA("user32.dll"), "GetDpiForWindow"); if (gd && gd(s_win)) s_dpi = gd(s_win); else { HDC dc = GetDC(NULL); s_dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc); }
-    LOGFONTA lf; memset(&lf, 0, sizeof lf); lf.lfHeight = -MulDiv(9, (int)s_dpi, 72); lf.lfQuality = CLEARTYPE_QUALITY; strcpy(lf.lfFaceName, "Segoe UI"); s_font = CreateFontIndirectA(&lf); lf.lfHeight = -MulDiv(14, (int)s_dpi, 72); lf.lfWeight = FW_SEMIBOLD; s_big = CreateFontIndirectA(&lf);
+    LOGFONTA lf; memset(&lf, 0, sizeof lf); lf.lfHeight = -MulDiv(9, (int)s_dpi, 72); ui_face(&lf); s_font = CreateFontIndirectA(&lf); lf.lfHeight = -MulDiv(14, (int)s_dpi, 72); lf.lfWeight = FW_SEMIBOLD; s_big = CreateFontIndirectA(&lf);
     s_banner = LoadImageA(s_inst, MAKEINTRESOURCEA(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
     s_head = ctl("STATIC", "", WS_VISIBLE, 0); SendMessageA(s_head, WM_SETFONT, (WPARAM)s_big, 0);
     s_dir = ctl("STATIC", "", WS_VISIBLE | SS_PATHELLIPSIS | SS_NOPREFIX, 0); s_browse = ctl("BUTTON", "Browse...", WS_VISIBLE | WS_TABSTOP, ID_BROWSE); s_text = ctl("STATIC", "", WS_VISIBLE | SS_NOPREFIX | SS_EDITCONTROL, 0);

@@ -2,6 +2,8 @@
 1 24 "ringmaster.manifest"
 1 ICON "icon/ringmaster.ico"
 2 BITMAP "art/banner.bmp"
+10 RCDATA "font/selawik.ttf"
+11 RCDATA "font/selawik-bold.ttf"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,1
@@ -15,7 +17,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Ringmaster launcher"
       VALUE "ProductName", "Ringmaster"
-      VALUE "FileVersion", "0.1 (test 17)"
+      VALUE "FileVersion", "0.1 (test 25)"
       VALUE "OriginalFilename", "Ringmaster.exe"
     END
   END

@@ -6,4 +6,5 @@
 int setup_run(HINSTANCE inst, const char *cmd, const char *exe);
 /* "Remove Ringmaster": asks, puts the original files back. 1 = done, close the launcher */
 int setup_remove(HWND owner);
+int ui_face(LOGFONTA *lf);                  /* face and smoothing for all of Ringmaster's windows (launcher.c) */
 #endif

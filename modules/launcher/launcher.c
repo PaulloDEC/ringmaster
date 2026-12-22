@@ -13,7 +13,7 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 24)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 25)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_SETTING0 = 1000 };
@@ -55,14 +55,34 @@ static UINT dpi_for(HWND h)
     return d ? d : 96;
 }
 
+/* Windows' own Segoe UI. Wine and Proton (Steam Deck) don't have it: they'd take a serif, and leave it jagged because that font asks
+   for no smoothing at small sizes. There we use Selawik, carried in the exe (font/): Microsoft's open font with Segoe UI's letter
+   widths, so the windows come out the same. */
+static int CALLBACK have_face(const LOGFONTA *l, const TEXTMETRICA *t, DWORD k, LPARAM p) { (void)l; (void)t; (void)k; *(int *)p = 1; return 0; }
+static int own_font(int id)
+{
+    HRSRC r = FindResourceA(NULL, MAKEINTRESOURCEA(id), (LPCSTR)RT_RCDATA); HGLOBAL g = r ? LoadResource(NULL, r) : NULL; DWORD n = 0;
+    return g && AddFontMemResourceEx(LockResource(g), SizeofResource(NULL, r), NULL, &n) && n;
+}
+int ui_face(LOGFONTA *lf)
+{
+    static const char *face;
+    if (!face) {
+        LOGFONTA q; int have = 0; memset(&q, 0, sizeof q); q.lfCharSet = DEFAULT_CHARSET; strcpy(q.lfFaceName, "Segoe UI");
+        HDC dc = GetDC(NULL); EnumFontFamiliesExA(dc, &q, (FONTENUMPROCA)have_face, (LPARAM)&have, 0); ReleaseDC(NULL, dc);
+        face = have ? "Segoe UI" : own_font(10) && own_font(11) ? "Selawik" : "Tahoma";
+    }
+    strcpy(lf->lfFaceName, face); lf->lfQuality = CLEARTYPE_QUALITY;
+    return face[2] != 'g';                       /* 1 = not Windows' own: also tell the tooltips */
+}
+
 static void make_fonts(void)
 {
     if (g_font) DeleteObject(g_font);
     if (g_font_bold) DeleteObject(g_font_bold);
     LOGFONTA lf; memset(&lf, 0, sizeof lf);
     lf.lfHeight = -MulDiv(9, (int)g_dpi, 72);
-    lf.lfWeight = FW_NORMAL; lf.lfQuality = CLEARTYPE_QUALITY;
-    strcpy(lf.lfFaceName, "Segoe UI");
+    lf.lfWeight = FW_NORMAL; ui_face(&lf);
     g_font = CreateFontIndirectA(&lf);
     lf.lfWeight = FW_BOLD;
     g_font_bold = CreateFontIndirectA(&lf);
@@ -1039,6 +1059,7 @@ static void create_controls(void)
     g_tip = CreateWindowExA(WS_EX_TOPMOST, TOOLTIPS_CLASSA, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
                             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, g_main, NULL, g_inst, NULL);
     SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
+    { LOGFONTA q; if (ui_face(&q)) SendMessageA(g_tip, WM_SETFONT, (WPARAM)g_font, 0); }
     SendMessageA(g_tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 20000);
 
     for (int i = 0; i < g_nsettings; i++) {
@@ -1195,6 +1216,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         make_fonts(); apply_fonts();
         set_window_icons(h);
         SendMessageA(g_tip, TTM_SETMAXTIPWIDTH, 0, S(420));
+        { LOGFONTA q; if (ui_face(&q)) SendMessageA(g_tip, WM_SETFONT, (WPARAM)g_font, 0); }
         RECT *r = (RECT *)lp;
         SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         layout();

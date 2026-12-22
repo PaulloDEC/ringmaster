@@ -43,6 +43,17 @@ int main(void)
         for (int i = 0; i < 7; i++) { a = 3440; b = 1440; ui_shape(none[i], &a, &b); T(a == 3440 && b == 1440); }
         a = 3440; b = 1440; ui_shape(NULL, &a, &b); T(a == 3440);
     }
+    {   /* whole-number enlargement: monitor, HUD size, wanted 2D screen, times */
+        static const int c[][6] = { {1280,800,100,1280,800,1}, {3440,1440,100,1720,720,2}, {3840,2160,100,1280,720,3}, {2560,1600,100,1280,800,2}, {1366,768,100,1366,768,1},
+            {1920,1080,100,1280,720,0}, {1920,1080,133,960,540,2}, {1920,1080,67,1920,1080,1}, {1280,720,100,1280,720,1}, {1280,800,150,768,480,0}, {640,480,150,640,480,1}, {2560,1440,150,854,480,0} };
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+            int w, h; ui_layer_size(c[i][0], c[i][1], c[i][2], &w, &h); int k = ui_whole(c[i][0], c[i][1], &w, &h); n++;
+            if (w != c[i][3] || h != c[i][4] || k != c[i][5]) { bad++; printf("FAIL whole %dx%d at %d%%: %dx%d times %d\n", c[i][0], c[i][1], c[i][2], w, h, k); }
+            if (k) { UiRect q = ui_fit((double)w / h, c[i][0], c[i][1]); T(q.w == w * k && q.h == h * k); }
+        }
+        int w = 1280, h = 720; T(ui_whole(1920, 1200, &w, &h) == 0 && h == 720);      /* 16:9 with bars: 1.5 times */
+        w = 1280; h = 720; T(ui_whole(3440, 1440, &w, &h) == 2 && w == 1280);
+    }
     float x = 1.5707963f, y = 0.9f; ui_true_fov(1280, 720, &x, &y);
     T(fabsf(tanf(x / 2) - 4.0f / 3.0f) < 1e-3f && fabsf(tanf(y / 2) - 0.75f) < 1e-3f);
     x = 1.5707963f; ui_true_fov(960, 720, &x, &y); T(fabsf(x - 1.5707963f) < 1e-3f);

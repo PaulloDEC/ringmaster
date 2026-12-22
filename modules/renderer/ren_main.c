@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 108 (crash trail)"
+#define REN_VERSION "Ringmaster renderer test 109 (even HUD pixels)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1176,7 +1176,8 @@ static int __cdecl r_Init(RenderInit *in)
             char shape[16]; GetPrivateProfileStringA("Display", "PictureShape", "0", shape, sizeof shape, ini);
             int sw = mw, sh = mh; ui_shape(shape, &sw, &sh);
             ui_layer_size(sw, sh, size, &g_w, &g_h);
-            logf_("2D screen: %dx%d for a %dx%d %s, picture shape %s, HUD size %d%%, side panels %s (%d in), filter %d", g_w, g_h, mw, mh,
+            int whole = g_ui_filter == 2 ? ui_whole(mw, mh, &g_w, &g_h) : 0;
+            logf_("2D screen: %dx%d (%s) for a %dx%d %s, picture shape %s, HUD size %d%%, side panels %s (%d in), filter %d", g_w, g_h, whole ? "whole-number enlargement" : "as asked", mw, mh,
                   g_windowed ? "window" : "monitor", shape, size, g_hud_middle ? "towards the middle" : "at the edges", RingmasterHudMargin(), g_ui_filter);
         } else logf_("2D screen: %dx%d, the game's mode (%s)", g_w, g_h, want ? "needs Ringmaster's dinput.dll v17 or later" : "WideUi=0");
     }

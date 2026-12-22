@@ -931,5 +931,18 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   Looked for in the real game under Wine 9 (`tools/menu_rig`, `tools/heapguard`): not one access outside a block or after free in the game, our
   DLLs or Wine's DirectMusic up to and on that screen. But there the menu music fails to start (E_FAIL, "Invalid intensity (1)"), and
   Wine's DirectMusic is full of stubs. Proton's is newer and gets further, and the menu music starts at that very screen: first suspect, not proven.
-  Test: Music off. Renderer test 108 logs who called ("CRASH: called from") and which sound parts are loaded.
+  Renderer test 108 logs who called ("CRASH: called from") and which sound parts are loaded.
+- **The music it is** (Paul, 22 Dec: with Music off no crash, and the game plays well). All of the game's music is composed while it plays
+  (styles, chord maps, templates; cshell creates IDirectMusicComposer for it). Wine's `ComposeSegmentFromTemplate`, in Valve's proton_10.0 and
+  proton_11.0 source alike, checks its arguments and returns a copy of the template; chord maps aren't loaded at all. So even without the crash
+  there would be no proper music. The exact bad call inside Proton was not found, and not needed.
+  Proxy v24 therefore makes the function that opens DirectMusic (cshell `0x200ce646`) report failure under Wine; the game then goes on without
+  music by its own way (the same as on a PC whose DirectMusic doesn't start), and sound still starts. `[Sound] MusicUnderWine=1` tries it anyway.
+- HUD not crisp on the Deck: two causes. The 801 lines below, and the HUD's size: 720 lines enlarged 1.11 times to 800, so about every ninth pixel is a mix
+  of two. With crisp pixels `ui_whole` (ui.c, renderer test 109) takes a 2D screen that is enlarged a whole number of times when one is within 15%
+  of the size asked for: Deck 1280 x 800 (once), 2560 x 1600 twice. Unchanged where it was whole already (1440 and 2160 lines). 1080 lines is 1.5 times at
+  100%, too far to change unasked; HUD size 133 gives exactly 2. Menus fill the height (480 lines), so on the Deck they stay at 1.67.
+- Launcher font: Wine has no Segoe UI and took a serif, unsmoothed because that font's `gasp` table asks for none at small sizes (Wine obeys it, whatever
+  quality is asked for; Liberation Sans is no better). The launcher now carries Selawik (`modules/launcher/font`, Microsoft, SIL OFL 1.1, Segoe UI's
+  letter widths, smoothing at all sizes) and uses it when Segoe UI is missing.
 - Overscan (one pixel taller, against exclusive fullscreen in Windows drivers) is off under Wine: it made the Deck scale 801 lines into 800.

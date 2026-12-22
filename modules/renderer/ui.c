@@ -37,6 +37,18 @@ UiRect ui_fit(double shape, int ww, int wh)
     return r;
 }
 
+int ui_whole(int mw, int mh, int *w, int *h)
+{
+    if (mw <= 0 || mh <= 0) return 0;
+    UiRect r = ui_fit((double)*w / *h, mw, mh);
+    int k = (int)((double)r.h / *h + 0.5);
+    if (k < 1 || r.w % k || r.h % k) return 0;
+    int W = r.w / k, H = r.h / k;
+    if (W < UI_MENU_W || H < UI_MENU_H || W > 4096 || (W & 1) || (H & 1) || fabs((double)H / *h - 1.0) > 0.15) return 0;
+    *w = W; *h = H;
+    return k;
+}
+
 int ui_margin(int w, int h)
 {
     int m = (w - (int)(h * 16.0 / 9.0 + 0.5)) / 2;

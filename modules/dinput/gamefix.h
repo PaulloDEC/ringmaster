@@ -11,4 +11,5 @@ int  gamefix_cshell(BYTE *cshell, int rate);
 int  gamefix_turns(BYTE *client);         /* 1 = characters' turns are smoothed like their movement */
 int gamefix_charselect(BYTE *cshell);      /* 1 = character select no longer skips a frame */
 int gamefix_lightning(BYTE *cshell);       /* 1 = no lightning to the middle of the level when its target is missing */
+int gamefix_nomusic(BYTE *cshell);         /* 1 = the game starts without music (Wine, Proton) */
 #endif

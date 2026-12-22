@@ -160,6 +160,18 @@ int gamefix_lightning(BYTE *cs)
     return put_code(at, old, fix, sizeof old);
 }
 
+/* ---- no music under Wine and Proton. All of the game's music is composed while it plays, from styles, chord maps and
+ * templates (IDirectMusicComposer::ComposeSegmentFromTemplate). In Wine, up to Proton 11, that call only copies the template,
+ * so there is nothing right to hear, and on the Steam Deck starting the menu music crashed the game (Paul, 22 Dec: no crash with
+ * music off). The function that opens DirectMusic (cshell 0x200ce646) reports failure here, and the game goes on without
+ * music by its own way for PCs that can't play it. */
+int gamefix_nomusic(BYTE *cs)
+{
+    static const BYTE old[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D, 0xF8 }, fix[] = { 0x31, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    return put_code(cs + 0xCE646, old, fix, sizeof old);
+}
+static int g_nomusic;
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
@@ -170,6 +182,8 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
+    if (m && is_cshell((const BYTE *)m) && g_nomusic)
+        logf_("[music] Wine or Proton can't play this game's music: %s", gamefix_nomusic((BYTE *)m) ? "music left out" : "not applied (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_ui)
         logf_("[ui] menu and HUD hooks: %s", uiscale_cshell((BYTE *)m) ? "in place" : "left out (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_rate)
@@ -185,6 +199,7 @@ void gamefix_install(const char *ini)
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");
     if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
         logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
+    { HMODULE nt = GetModuleHandleA("ntdll.dll"); g_nomusic = nt && GetProcAddress(nt, "wine_get_version") && !GetPrivateProfileIntA("Sound", "MusicUnderWine", 0, ini); }
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;

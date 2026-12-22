@@ -49,7 +49,7 @@ Setting g_settings[] = {
       "16:9 on an ultrawide monitor has bars left and right. 4:3 is the original game's shape.",
       "Display", "PictureShape", ST_COMBO, "0", "0=Fill the screen|16:9=16:9|16:10=16:10|4:3=4:3 (as the original)", 0, 0, 0),
     R(TAB_DISPLAY, "Menus and HUD", "HUD size", "Percent. 100 = the size at 1280 x 720. Larger numbers make the HUD, crosshair "
-      "and pop-up messages bigger; 150 is as big as the original game at 640 x 480. The menus always fill the screen's height.",
+      "and pop-up messages bigger; 150 is as big as the original game at 640 x 480. With crisp pixels, sizes close to an even enlargement of the artwork are adjusted to it; at 1920 x 1080, 133 is one. The menus always fill the screen's height.",
       "Display", "HudSize", ST_NUMBER, "100", NULL, 50, 150, 0),
     R(TAB_DISPLAY, "Menus and HUD", "HUD on ultrawide screens", "Where the score, time and other side panels go on screens wider than "
       "16:9. Near the middle: where they'd be on a 16:9 screen. At the edges: the far left and right.",
@@ -175,6 +175,8 @@ Setting g_settings[] = {
     A(TAB_SOUND, "Music and movies", "Music volume", "0-100", "c_MusicVol", ST_NUMBER, "50", NULL, 0, 100, 0),
     S(TAB_SOUND, "Music and movies", "Music quality", "The music is played live by Windows' synthesizer. The original leaves it at 22 kHz; 44 kHz can sound clearer.",
       "MusicRate", ST_COMBO, "44100", "44100=High (44 kHz)|0=Original (22 kHz)", 0, 0, 0),
+    S(TAB_SOUND, "Music and movies", "Music on Steam Deck", "Only matters on the Steam Deck and Linux. Proton can't play this game's music yet, and trying crashes the game, so "
+      "it is left out there. Tick this to try again with a newer Proton.", "MusicUnderWine", ST_CHECK, "0", ONOFF, 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
 
     /* ---- Controls */

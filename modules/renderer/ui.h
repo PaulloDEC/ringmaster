@@ -14,6 +14,11 @@ typedef struct { int x, y, w, h; } UiRect;          /* y counts down from the to
    original's 480. Never smaller than the 640 x 480 a menu needs. */
 void ui_layer_size(int mw, int mh, int size, int *w, int *h);
 
+/* Crisp pixels: if the 2D screen is within 15% of a size that is enlarged a whole number of times on a monitor of
+   mw x mh, take that size, so every pixel of the artwork is the same clean block. Steam Deck at 100%: 1152 x 720
+   enlarged 1.11 times becomes 1280 x 800, not enlarged at all. Returns the number of times, 0 = left alone. */
+int ui_whole(int mw, int mh, int *w, int *h);
+
 /* [Display] PictureShape, "16:9": changes a monitor's (or window's) size to a picture of that shape, for
    ui_layer_size; everything then leaves bars by itself (ui_fit). "0" or nonsense: unchanged. */
 void ui_shape(const char *spec, int *mw, int *mh);

@@ -12,7 +12,7 @@ OUT     := build
 
 all: $(OUT)/Ringmaster.exe
 
-$(OUT)/res.o: ringmaster.rc ringmaster.manifest icon/ringmaster.ico art/banner.bmp | $(OUT)
+$(OUT)/res.o: ringmaster.rc ringmaster.manifest icon/ringmaster.ico art/banner.bmp font/selawik.ttf font/selawik-bold.ttf | $(OUT)
 	$(WINDRES) ringmaster.rc -O coff -o $@
 
 SRC := launcher.c setup.c install.c unpack.c settings.c bindings.c ../dinput/padlogic.c ../dinput/padsrc.c ../dinput/dspad.c

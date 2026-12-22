@@ -118,6 +118,8 @@ int main(int argc, char **argv)
         int q = start_music(cs, me); printf("music start-up, patched: %d, hr 0x%08lx\n", q, *(DWORD *)(me + 0x414));
         CHECK(q == r && strstr(logs, "0x00000000, got 44100 Hz") != NULL, "same outcome as before, with 44100 Hz");
         CHECK(*(void **)(me + 0x41C) && *(void **)(me + 0x420), "its objects are there");
+        CHECK(gamefix_nomusic(cs) == 1 && gamefix_nomusic(cs) == 0, "music left out, once");
+        CHECK(!start_music(cs, me) && !*(void **)(me + 0x41c) && !*(void **)(me + 0x420) && !*(void **)(me + 0x424), "opening DirectMusic says no, touching nothing");
     }
     printf(fails ? "%d FAILED\n" : "all passed\n", fails); fflush(stdout);
     ExitProcess(fails);
