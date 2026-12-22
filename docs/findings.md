@@ -694,6 +694,25 @@ Built 22 Dec (proxy v16, launcher test 17), in memory only (`modules/dinput/game
 own request unless Windows answers exactly S_OK. Checked by running the real cshell.dll's music start-up
 in 32-bit Wine: before, 22050 Hz; after, 44100 Hz.
 
+## Save-game thumbnails (22 Dec 2026, renderer test 91)
+
+The game asks the renderer for a picture of the screen (engine table +0x1c0 -> client `0x1cb22d0` -> renderer table +0xec;
+file, 242, 182) when the menu opens in a level (`savescreen.pcx`, next to CLIENT.EXE), on a save from play (`0x200ae823`) and
+on the third frame of a level (`AutoSave.pcx`). Saving from the menu copies savescreen.pcx beside the save (`0x2002e533`).
+The original (d3d.ren `0x10021c36`) locks the primary surface, i.e. the monitor, assumes 16-bit pixels, and writes a
+256-colour PCX; on a 32-bit desktop that gives garbled colours. Ringmaster's function was an empty stub until test 91, so
+the old file was copied to every save. Now: the middle 4:3 part of the level's last frame, kept in a texture
+(renewed every 250 ms), averaged down, median cut, same PCX layout (`thumb.c`; the engine's reader is client `0x1cdd390`).
+Saves made earlier keep their old picture until saved again.
+
+## Text over the game (22 Dec 2026, proxy v19)
+
+Captions, middle messages, the message list and multiplayer's text line go through `0x200b2940`, which lays out on 640 x 480
+and stretches each letter by width / 640 and height / 480. Captions: font interface/arial.pcf, centred on line 452
+(`0x200d5bf0`), wrapped at 480. On 1720 x 720 that is 2.7 x 1.5: wider than the cutscene's 16:9 picture. The four calls
+(`0x200d6101`, `0x200d62f8`, `0x200d6483`, `0x200ad5c6`) now go to `uiscale.c`: letters 1:1 like the rest of the HUD (so
+HUD size scales them), captions and messages centred, the list at the bottom left.
+
 ## Character select blink (22 Dec 2026, proxy v18)
 
 One second after the screen opens (page +0x8d8 = opening time + 1), its draw function `0x20008b90` starts the lights'
@@ -754,6 +773,6 @@ sideways); not yet seen in the game.
 - A page drawn over a movie frame in the same frame ends the movie view (renderer test 90): the likely cause of the
   one wrongly shaped frame when the last intro movie is skipped.
 - Confirmed by Paul on 3440 x 1440 (22 Dec): HUD, menus, character select, movies, loading, alt-tab.
-- Known limit: multiplayer's text screen (kind 3) and score table (kind 4) still stretch sideways over the game.
+- Known limit: multiplayer's score table (kind 4) still stretches sideways over the game.
 - Checked with the real cshell.dll in Wine (`modules/dinput/test/wine/wideui_test.c`) for seven screen shapes. The
   whole game has not been run here.

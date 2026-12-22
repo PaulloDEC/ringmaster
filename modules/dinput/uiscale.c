@@ -155,6 +155,35 @@ static uint32_t h_monster_bars(void)
     return r;
 }
 
+/* Text over the game: captions, messages in the middle, the message list, multiplayer's line of text. The game
+ * lays it out on 640 x 480 and stretches every letter to the screen's shape (0x200b2940: width / 640 across,
+ * height / 480 down): 1.8 times too wide on ultrawide, and out of the cutscene's picture. Here the letters keep
+ * their own pixels, like the rest of the HUD, and the line keeps its place: in the middle, or at the bottom left. */
+static uint32_t (THISCALL_ *o_text)(void *, void *, int, int, const char *);     /* 0x200b2940; the font, screen, x, y */
+static uint32_t text(BYTE *font, void *to, int x, int y, const char *s, int middle)
+{
+    BYTE *scr = *(BYTE **)(font + 0x524);
+    if (g_mode != UI_PLAY || !scr) return o_text(font, to, x, y, s);
+    int w = *(int *)(scr + 0x210), h = *(int *)(scr + 0x20C);
+    if (middle) {
+        int line = middle == 2 ? 240 : y >= 300 ? 452 : 172;       /* where the game centres it: captions 452, messages 172 (0x1c4, 0xac) */
+        x = w / 2 + (x - 320); y = h * line / 480 + (y - line);
+    } else { x += margin(); y += h - 480; }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    *(int *)(scr + 0x210) = 640; *(int *)(scr + 0x20C) = 480;      /* makes both stretches 1 */
+    uint32_t r = o_text(font, to, x, y, s);
+    *(int *)(scr + 0x210) = w; *(int *)(scr + 0x20C) = h;
+    return r;
+}
+static uint32_t THISCALL_ h_text_list(void *f, void *to, int x, int y, const char *s)   { return text(f, to, x, y, s, 0); }
+static uint32_t THISCALL_ h_text_middle(void *f, void *to, int x, int y, const char *s) { return text(f, to, x, y, s, 1); }
+static uint32_t THISCALL_ h_text_multi(void *f, void *to, int x, int y, const char *s)  { return text(f, to, x, y, s, 2); }
+#define TEXT_RVA 0x0B2940
+static const struct { DWORD at; void *to; } k_calls[] = {
+    { 0x0D6101, (void *)h_text_list }, { 0x0D62F8, (void *)h_text_list }, { 0x0D6483, (void *)h_text_middle }, { 0x0AD5C6, (void *)h_text_multi } };
+#define NCALL ((int)(sizeof k_calls / sizeof k_calls[0]))
+
 /* n = whole instructions to move, at least 5 bytes, none of them relative; pat: expected code, -1 = any */
 typedef struct { DWORD rva; void *to; void **old; int n; short pat[12]; } Hook;
 static const Hook k_hooks[] = {
@@ -177,6 +206,7 @@ int uiscale_cshell(BYTE *cs)
     BYTE *sp[2] = { NULL, NULL }; int nsp = 0;
     for (int i = 0; i < NHOOK; i++)                             /* all or nothing */
         for (int k = 0; k < k_hooks[i].n; k++) if (k_hooks[i].pat[k] >= 0 && cs[k_hooks[i].rva + k] != k_hooks[i].pat[k]) return 0;
+    for (int i = 0; i < NCALL; i++) { BYTE *at = cs + k_calls[i].at; if (at[0] != 0xE8 || at + 5 + *(LONG *)(at + 1) != cs + TEXT_RVA) return 0; }
     for (BYTE *p = cs + k_speed[0]; p < cs + k_speed[0] + 0xA0; p++)
         if (p[0] == 0xD8 && p[1] == 0x0D && nsp < 2 && *(BYTE **)(p + 2) == cs + 0xFD800) sp[nsp++] = p + 2;
     if (nsp != 2) return 0;
@@ -190,6 +220,11 @@ int uiscale_cshell(BYTE *cs)
         if (!VirtualProtect(at, h->n, PAGE_EXECUTE_READWRITE, &p)) { logf_("[ui] hook %d: can't write", i); return 0; }
         memset(at, 0x90, h->n); jump(at, h->to);
         VirtualProtect(at, h->n, p, &p);
+    }
+    o_text = (void *)(cs + TEXT_RVA);
+    for (int i = 0; i < NCALL; i++) {
+        BYTE *at = cs + k_calls[i].at; DWORD p; LONG r = (LONG)((BYTE *)k_calls[i].to - (at + 5));
+        if (VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &p)) { memcpy(at + 1, &r, 4); VirtualProtect(at, 5, p, &p); }
     }
     for (int i = 0; i < 2; i++) { DWORD p; float *f = &g_ptr_speed; if (VirtualProtect(sp[i], 4, PAGE_EXECUTE_READWRITE, &p)) { memcpy(sp[i], &f, 4); VirtualProtect(sp[i], 4, p, &p); } }
     FlushInstructionCache(GetCurrentProcess(), NULL, 0);

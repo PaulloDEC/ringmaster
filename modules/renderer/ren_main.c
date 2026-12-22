@@ -24,6 +24,7 @@
 #include "blit16.h"
 #include "fakedd.h"
 #include "ui.h"
+#include "thumb.h"
 #include "world3d.h"
 #include "perfmon.h"
 
@@ -36,7 +37,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 90 (menus and HUD for any screen shape)"
+#define REN_VERSION "Ringmaster renderer test 91 (save-game thumbnails)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -271,6 +272,7 @@ static int gl_setup(HWND hwnd)
 }
 
 static void gamma_gl_lost(void);
+static void shot_gl_lost(void);
 static void gl_teardown(void)
 {
     if (g_glrc) {
@@ -278,7 +280,7 @@ static void gl_teardown(void)
         g_tex = 0;
         if (g_bgtex) glDeleteTextures(1, &g_bgtex);
         g_bgtex = 0;
-        w3d_gl_lost(); pm_gl_lost(); gamma_gl_lost();
+        w3d_gl_lost(); pm_gl_lost(); gamma_gl_lost(); shot_gl_lost();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(g_glrc);
         g_glrc = NULL;
@@ -909,6 +911,58 @@ static void gamma_pass(int ww, int wh)
     glDisable(GL_TEXTURE_2D);
 }
 
+/* ------------------------------------------------------------ save-game thumbnails
+   The game asks for one (renderer table +0xec) just as the menu opens, on a quick save, and a few frames
+   into a level. The original read the picture then on the monitor. We can't rely on reading that back, so the
+   middle 4:3 part of the last frame of a level is kept in a texture, renewed a few times a second. */
+static GLuint g_shot_tex; static int g_shot_w, g_shot_h, g_shot_ok; static double g_shot_at;
+static int g_level_frame;                   /* this frame shows a level */
+static struct { char file[MAX_PATH]; int w, h; } g_shot_ask;    /* wanted before there was one */
+
+static void shot_write(const char *file, int w, int h)
+{
+    uint8_t *px = malloc((size_t)g_shot_w * g_shot_h * 3);
+    if (!px) return;
+    double t0 = now_ms();
+    glBindTexture(GL_TEXTURE_2D, g_shot_tex);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, px);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    int ok = thumb_write_pcx(file, px, g_shot_w, g_shot_h, w, h);
+    logf_("thumbnail %dx%d %s: %s (%.1f ms)", w, h, ok ? "saved" : "could not be saved", file, now_ms() - t0);
+    free(px);
+}
+static void shot_keep(int ww, int wh)       /* before gamma: the menu showing it gets gamma too */
+{
+    double t = now_ms();
+    if (!g_level_frame || (g_shot_ok && !g_shot_ask.file[0] && t - g_shot_at < 250)) return;
+    UiRect r = ui_fit(4.0 / 3.0, ww, wh);
+    if (!g_shot_tex) glGenTextures(1, &g_shot_tex);
+    glBindTexture(GL_TEXTURE_2D, g_shot_tex);
+    if (g_shot_w != r.w || g_shot_h != r.h) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, r.w, r.h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        g_shot_w = r.w; g_shot_h = r.h;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, r.x, wh - r.y - r.h, r.w, r.h);
+    g_shot_ok = 1; g_shot_at = t;
+    if (g_shot_ask.file[0]) { shot_write(g_shot_ask.file, g_shot_ask.w, g_shot_ask.h); g_shot_ask.file[0] = 0; }
+}
+static void shot_gl_lost(void)
+{
+    if (g_shot_tex) glDeleteTextures(1, &g_shot_tex);
+    g_shot_tex = 0; g_shot_w = g_shot_h = g_shot_ok = 0;
+}
+/* +0xec */
+static void __cdecl r_ScreenToPCX(const char *file, int w, int h)
+{
+    logf_("ScreenToPCX '%s' %d x %d", file ? file : "(null)", w, h);
+    if (!file || !*file || w < 1 || h < 1) return;
+    if (g_glrc && g_shot_ok) { shot_write(file, w, h); return; }
+    snprintf(g_shot_ask.file, sizeof g_shot_ask.file, "%s", file); g_shot_ask.w = w; g_shot_ask.h = h;
+}
+
 static void present(void)
 {
     if (!g_glrc || !g_screen) return;
@@ -1003,6 +1057,8 @@ static void present(void)
     if (k) glUseProgram_(0);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_BLEND);
+    shot_keep(ww, wh);
+    g_level_frame = 0;
     gamma_pass(ww, wh);
     if (GetAsyncKeyState(VK_F12) & 1) save_screenshot(ww, wh);
     {   /* once: which input proxy is loaded (the monitor's mouse line needs v13 or later) */
@@ -1189,7 +1245,7 @@ static void *__cdecl r_CreateContext(void *init)
     g_scenesSinceContext = 0;
     return c;
 }
-static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); w3d_forget_world(); free(c); }
+static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); w3d_forget_world(); g_shot_ok = 0; free(c); }
 
 static void __cdecl r_Clear(LTRect *r, uint32_t flags)
 {
@@ -1290,7 +1346,7 @@ static int __cdecl r_RenderScene(void *desc)
         double t0 = now_ms();
         {   /* main 3D view (a level, not an object list): note the camera turn for the monitor */
             const uint8_t *d8 = (const uint8_t *)desc;
-            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4));
+            if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) { pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4)); g_level_frame = 1; }
         }
         w3d_render_scene(desc, gw, gh, cr.right - cr.left, cr.bottom - cr.top);
         memcpy(vr, keep, sizeof keep);
@@ -1416,7 +1472,6 @@ static void __cdecl r_GetBackBufferCount(uint32_t *p)
     if (p) *p = g_windowed ? 0 : 1;
 }
 static void __cdecl r_UnknownE8(void)               { CALL_LOG("UnknownE8", ""); }
-static void __cdecl r_UnknownEC(void *a, int b, int c) { CALL_LOG("UnknownEC", "%p %d %d", a, b, c); }
 /* The engine passes the game's ShadowTexture (textures\\shadow.dtx, a SharedTexture*) here:
    the original uses it only for the blob shadow under flag-0x2 models (world3d.c). */
 static void __cdecl r_SetEnvMap(void *p)
@@ -1496,7 +1551,7 @@ __declspec(dllexport) void *__cdecl RenderDLLSetup(void *rs)
     SET(0xd4, r_UnlockScreen);    SET(0xd8, r_BlitToScreen);
     SET(0xdc, r_MakeScreenShot);  SET(0xe0, r_ReadConsoleVariables);
     SET(0xe4, r_GetBackBufferCount);       SET(0xe8, r_UnknownE8);
-    SET(0xec, r_UnknownEC);       SET(0xf0, r_SetEnvMap);
+    SET(0xec, r_ScreenToPCX);       SET(0xf0, r_SetEnvMap);
     SET(0xf4, r_SetSkyBox);       SET(0xf8, r_EnableSkyBox);
     return rs;
 }

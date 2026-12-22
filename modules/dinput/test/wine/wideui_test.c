@@ -27,7 +27,7 @@ typedef void *(__cdecl *FCreate)(int, int); typedef void (__cdecl *FnVoid)(void)
 typedef void (__cdecl *FClear)(R *, uint32_t); typedef void *(__cdecl *FLock)(void *); typedef int (__cdecl *FScene)(void *);
 typedef void *(__cdecl *FHook)(const char *);
 /* ---- the game */
-static BYTE *cs, lt[0x400], shell[0x1400], scr[0x300], menu[0x1000]; static int token;
+static int other_surface; static BYTE *cs, lt[0x400], shell[0x1400], scr[0x300], menu[0x1000]; static int token;
 static void *__cdecl eng_screen(void) { return &token; }
 static void __cdecl eng_dims(void *s, uint32_t *w, uint32_t *h) { (void)s; if (w) *w = *(int *)(rs + 0x40); if (h) *h = *(int *)(rs + 0x44); }
 static void __cdecl eng_fov(void *c, float *x, float *y) { (void)c; *x = 1.5707963f; *y = 1.5707963f * *(int *)(rs + 0x44) / *(int *)(rs + 0x40); }
@@ -62,6 +62,20 @@ static const struct { const char *name; int x, y; uint32_t anchor; int w, h; uin
     { "score", 0x34, 8, 0x10, 90, 30, 0xFFE0 }, { "time", 0x24C, 8, 0x10, 50, 24, 0x07FF }, { "stats left", 0, 40, 0x10, 60, 60, 0xF81F },
     { "inventory", 0x140, 4, 0x10, 40, 24, 0xFD20 }, { "health", 40, 400, 0x40, 120, 70, 0xF800 }, { "weapons", 480, 400, 0x40, 120, 70, 0x001F },
     { "info", 0x27F, 0x160, 0x20, 1, 1, 0x07E0 } };
+/* a font of 10 x 14 letters, and the engine's letter drawing: notes where they go, draws a block */
+static int THISCALL_FN f_width(void *f, int c) { (void)f; (void)c; return 11; }
+static R g_ink; static int g_letters, g_lw, g_lh; static void *g_ltr;
+static void __cdecl eng_letter(void *to, void *from, R *d, R *s, uint32_t key)
+{
+    (void)to; (void)from; (void)key; (void)s;
+    if (!g_letters) g_ink = *d;
+    if (d->x1 < g_ink.x1) g_ink.x1 = d->x1;
+    if (d->x2 > g_ink.x2) g_ink.x2 = d->x2;
+    if (d->y1 < g_ink.y1) g_ink.y1 = d->y1;
+    if (d->y2 > g_ink.y2) g_ink.y2 = d->y2;
+    g_letters++; g_lw = d->x2 - d->x1; g_lh = d->y2 - d->y1; put(g_ltr, d->x1, d->y1, g_lw, g_lh);
+}
+static void __cdecl eng_alpha(void *s, float a, int k) { (void)s; (void)a; (void)k; }
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -115,6 +129,22 @@ int main(int argc, char **argv)
         }
         CHECK(ok && last == gw - 1 - margin && peek >= 180 && peek <= 182, "information panel: from the screen's edge (waits %d outside) to %d, never back", peek, last);
     }
+    {   /* captions and messages, by the game's own code */
+        static BYTE font[0x540], item[0x140], list[0x60]; static void *vt[4]; vt[2] = (void *)f_width; g_ltr = image(8, 14, 0xFFFF);
+        *(void ***)font = vt; *(BYTE **)(font + 0x520) = lt; *(BYTE **)(font + 0x524) = scr; *(void **)(font + 0x528) = &other_surface; *(int *)(font + 0x534) = 14; *(int *)(font + 0x514) = 6; *(int *)(font + 0x51C) = 14;
+        for (int i = 0; i < 128; i++) ((short *)(font + 0x104))[i] = 10;
+        *(void **)(lt + 0x190) = (void *)eng_letter; *(void **)(lt + 0x1B4) = (void *)eng_alpha;
+        strcpy((char *)item + 0x1A, "WELCOME TO THE SHOW"); *(int *)(item + 0x11C) = 1; for (int i = 5; i < 9; i++) *(BYTE **)(list + i * 4) = font;
+        void (THISCALL_FN *mid)(void *, void *, void *, int, uint32_t, void *) = (void *)(cs + 0xD6330);
+        mid(list, &token, item, 452 - 7, 480, font);
+        printf("      caption (%d,%d)-(%d,%d), letters %dx%d\n", g_ink.x1, g_ink.y1, g_ink.x2, g_ink.y2, g_lw, g_lh);
+        CHECK(g_letters == 16 && g_lw == 10 && g_lh == 14 && abs(g_ink.x1 + g_ink.x2 - gw) <= 4, "caption: letters unstretched, in the middle");
+        CHECK(abs((g_ink.y1 + g_ink.y2) / 2 - gh * 452 / 480) <= 2 && (int)W() == gw && (int)H() == gh, "at its height; the screen's size is back");
+        g_letters = 0; mid(list, &token, item, 172, 480, font); CHECK(g_letters && abs(g_ink.y1 - gh * 172 / 480) <= 1 && g_lw == 10, "message in the middle");
+        *(int *)(list + 0x38) = 0; g_letters = 0; ((void (THISCALL_FN *)(void *, void *, void *, int, uint32_t))(cs + 0xD5FE0))(list, &token, item, 384, 226);
+        printf("      list (%d,%d)-(%d,%d), letters %dx%d\n", g_ink.x1, g_ink.y1, g_ink.x2, g_ink.y2, g_lw, g_lh);
+        CHECK(g_letters && g_ink.x1 == margin && g_ink.y1 == gh - 480 + 384 && g_lw == 10 && g_lh == 14, "message list: bottom left"); present("text.bmp");
+    }
     float fx, fy; (*(void (__cdecl **)(void *, float *, float *))(lt + 0x2D4))(NULL, &fx, &fy);
     CHECK(fabsf(tanf(fy / 2) - .75f) < .001f && fabsf(tanf(fx / 2) - .75f * gw / gh) < .001f, "the marker's field of view: %.1f x %.1f degrees", fx * 57.296, fy * 57.296);
 
@@ -161,6 +191,17 @@ int main(int argc, char **argv)
             put(pic, 0, 0, 640, 480); present("skipped.bmp"); CHECK(!memcmp(shot + (size_t)sw * 4 * (sh / 2), menurow, (size_t)sw * 4), "menu over a skipped movie: right shape at once");
             RSF(0x80, FClear)(NULL, 1); put(pic, 0, 0, 640, 480); present(NULL); present("after.bmp"); CHECK(px(sw / 2, sh / 2) != 0xFF00, "movie over: the menu's part again");
         }
+    }
+    /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
+    {
+        static BYTE scene[0x200], ctx[0x100]; *(int *)scene = 1; *(void **)(scene + 0x34) = ctx; *(int *)(scene + 0xB0) = gw; *(int *)(scene + 0xB4) = gh;
+        void (__cdecl *thumb)(const char *, int, int) = RSF(0xec, void (__cdecl *)(const char *, int, int));
+        DeleteFileA("auto.pcx"); DeleteFileA("savescreen.pcx"); state(1); frame();
+        thumb("auto.pcx", 242, 182); CHECK(GetFileAttributesA("auto.pcx") == INVALID_FILE_ATTRIBUTES, "thumbnail asked for too early: waits");
+        RSF(0x9c, FScene)(scene); put(pic, 0, 0, gw, gh); present(NULL); CHECK(GetFileAttributesA("auto.pcx") != INVALID_FILE_ATTRIBUTES, "saved with the level's first picture");
+        *(int *)(menu + 0xFD0) = 2; frame(); put(image(640, 480, 0x07E0), 0, 0, 640, 480); present(NULL);
+        thumb("savescreen.pcx", 242, 182); CHECK(GetFileAttributesA("savescreen.pcx") != INVALID_FILE_ATTRIBUTES, "saved at once from the menu (see the picture: no green)");
+        *(int *)(menu + 0xFD0) = 0;
     }
     /* ---- the renderer restarts (a resolution change, alt-tab) */
     state(1); frame(); RSF(0x60, FnVoid)(); *(int *)(init + 0x194) = 1024; *(int *)(init + 0x198) = 768; r = RSF(0x5c, int (__cdecl *)(void *))(init); frame();

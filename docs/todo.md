@@ -434,5 +434,6 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
 ## HUD and menus (built 22 Dec: renderer test 89, proxy v17, launcher test 18; waiting for Paul's test)
 - Confirmed on ultrawide by Paul (test 92): HUD, menus, character select, movies, loading, alt-tab.
 - Still to confirm: 4K, intermission portrait framing, target marker with auto-aim; test 93: F1 popup from the real
-  edge, no blink at character select, no wrongly shaped frame after skipping the intro.
-- Later, if wanted: multiplayer text and score table without sideways stretch; cutscenes filling ultrawide.
+  edge, no blink at character select, no wrongly shaped frame after skipping the intro;
+  test 94: caption size and place, pick-up messages, thumbnails (menu save, quick save, autosave).
+- Later, if wanted: multiplayer score table without sideways stretch; cutscenes filling ultrawide.

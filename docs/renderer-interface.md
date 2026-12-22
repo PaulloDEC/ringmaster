@@ -102,7 +102,7 @@ camera/FOV, HUD).
 | +0xe0 | `0x1001ab80` | ReadConsoleVariables | |
 | +0xe4 | `0x1002278e` | 1.5-only, 1 arg (d_ren guesses GetBackBufferCount; engine wrapper `0x1cb22b0`) | unsure |
 | +0xe8 | `0x1001a6b0` | 1.5-only, no args (debug "*** glup ***"; d_ren guesses CreateNewBackBuffer) | unsure |
-| +0xec | `0x10021c36` | 1.5-only, (file, w, h): writes an image file (PCX) | |
+| +0xec | `0x10021c36` | (file, w, h): the screen as a 256-colour PCX: save-game thumbnails | findings.md |
 | +0xf0 | `0x100209f0` | SetEnvironmentMapTexture | |
 | +0xf4 | `0x10020a00` | **SetSkyBox**(SharedTexture *tex[6]): copies six pointers (DN, LF, FR, RT, BK, UP) | corrected 19 Dec (was "global pan") |
 | +0xf8 | `0x10020a20` | **EnableSkyBox**(byte): the box is drawn while 1 | corrected 19 Dec (character select sets 1) |
