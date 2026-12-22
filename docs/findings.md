@@ -926,6 +926,10 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
 - The launcher now writes `HKCU\Software\Wine\AppDefaults\client.exe\DllOverrides`, `dinput` = `native,builtin`, before it starts the game (only
   when ntdll has `wine_get_version`). WINEDLLOVERRIDES in the child's environment would not do: Wine reads it from the Unix side.
   By hand, the same as a Steam launch option: `WINEDLLOVERRIDES="dinput=n,b" %command%`.
-- The crash: not reproduced, cause not proven. Without our file the engine opens the Deck's real controller with bindings only our pad has, and none of
-  the fixes to the game's code are in. If it still crashes with our file loaded, it is something else: ask for both logs.
+- The crash at the profile screen stays with our file loaded (Paul, 22 Dec, by the launch option; controller fine). So it isn't input. The log ends
+  in ntdll's heap between throwing away the first menu page and drawing the next, where Windows goes on normally.
+  Looked for in the real game under Wine 9 (`tools/menu_rig`, `tools/heapguard`): not one access outside a block or after free in the game, our
+  DLLs or Wine's DirectMusic up to and on that screen. But there the menu music fails to start (E_FAIL, "Invalid intensity (1)"), and
+  Wine's DirectMusic is full of stubs. Proton's is newer and gets further, and the menu music starts at that very screen: first suspect, not proven.
+  Test: Music off. Renderer test 108 logs who called ("CRASH: called from") and which sound parts are loaded.
 - Overscan (one pixel taller, against exclusive fullscreen in Windows drivers) is off under Wine: it made the Deck scale 801 lines into 800.

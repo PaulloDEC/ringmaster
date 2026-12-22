@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 107 (Steam Deck)"
+#define REN_VERSION "Ringmaster renderer test 108 (crash trail)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -768,6 +768,27 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
     MEMORY_BASIC_INFORMATION mi;
     if (VirtualQuery(sp, &mi, sizeof mi) && mi.State == MEM_COMMIT)
         logf_("CRASH: stack %08x %08x %08x %08x %08x %08x %08x %08x", sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+    /* the way there: everything on the stack that points just behind a call in some module, newest first. A crash in
+       ntdll says nothing by itself; the module that asked does */
+    if (VirtualQuery(sp, &mi, sizeof mi) && mi.State == MEM_COMMIT) {
+        const uint32_t *end = (const uint32_t *)((const uint8_t *)mi.BaseAddress + mi.RegionSize);
+        char line[900] = ""; int len = 0, found = 0;
+        for (int i = 0; i < 2000 && sp + i < end && found < 32; i++) {
+            const uint8_t *r = (const uint8_t *)(uintptr_t)sp[i]; MEMORY_BASIC_INFORMATION m2; HMODULE rm = NULL; char rn[MAX_PATH] = "?";
+            if ((uintptr_t)r < 0x10000 || !VirtualQuery(r, &m2, sizeof m2) || m2.State != MEM_COMMIT || !(m2.Protect & 0xF0) || (m2.Protect & (PAGE_GUARD | PAGE_EXECUTE))
+                || r < (const uint8_t *)m2.BaseAddress + 6) continue;
+            if (r[-5] != 0xE8 && !(r[-6] == 0xFF && r[-5] == 0x15) && !(r[-2] == 0xFF && (r[-1] & 0x38) == 0x10) && !(r[-3] == 0xFF && (r[-2] & 0x38) == 0x10) && !(r[-6] == 0xFF && (r[-5] & 0x38) == 0x10)) continue;
+            if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)r, &rm)) continue;
+            GetModuleFileNameA(rm, rn, MAX_PATH); const char *b = strrchr(rn, '\\'); b = b ? b + 1 : rn;
+            int w = snprintf(line + len, sizeof line - len, " %s+%lx", b, (unsigned long)(r - (const uint8_t *)rm)); if (w < 0 || w >= (int)sizeof line - len) break;
+            len += w; found++;
+            if (len > 380 || found == 32) { logf_("CRASH: called from%s", line); len = 0; line[0] = 0; }
+        }
+        if (len) logf_("CRASH: called from%s", line);
+    }
+    /* which sound and music parts are loaded: under Wine these are half finished */
+    { static const char *const k[] = { "dmusic.dll", "dmime.dll", "dmsynth.dll", "dmstyle.dll", "dmband.dll", "dmloader.dll", "dsound.dll", "mss32.dll", "dinput.dll" }; char l[256] = "";
+      for (int i = 0; i < 9; i++) { HMODULE q = GetModuleHandleA(k[i]); if (q) snprintf(l + strlen(l), sizeof l - strlen(l), " %s=%p", k[i], (void *)q); } logf_("CRASH: loaded:%s", l); }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

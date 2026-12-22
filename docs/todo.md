@@ -454,7 +454,7 @@ Test 102 (character select below 100%, heads in mirrors): confirmed by Paul.
 Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): confirmed by Paul.
 Fences drawn under what is behind them: fixed in test 106, confirmed by Paul (22 Dec).
 Lightning to the middle of the level: fixed in proxy v23, waiting for Paul.
-Steam Deck: our dinput.dll now loads (launcher test 24); waiting for Paul: controller, and whether the crash at the profile screen is gone.
+Steam Deck: controller works. Crash at the profile screen remains: waiting for Paul (music off? log from renderer test 108).
 First public release will be 0.9 (Paul, 22 Dec).
 Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
 Test 105 (old decals after loading a save in the same level): waiting for Paul's test.
