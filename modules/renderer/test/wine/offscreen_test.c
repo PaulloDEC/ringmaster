@@ -1,7 +1,20 @@
 /* 3D resolution (offscreen.c) with the renderer's own code, in a real OpenGL window.
      i686-w64-mingw32-gcc -O1 -I../.. -o offscreen_test.exe offscreen_test.c ../../{blit16,fakedd,world3d,perfmon,ui,thumb}.c -lopengl32 -lgdi32 -luser32 -lwinmm
    then run under Wine (or Windows) with a display. */
+#include <windows.h>
+#include <GL/gl.h>
+#include <stdlib.h>
+/* what present() is about to show, caught just before it is */
+static unsigned char *g_shown; static int g_shw, g_shh;
+static BOOL shown(HDC dc)
+{
+    if (g_shw) { free(g_shown); g_shown = malloc(g_shw * g_shh * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                 glReadBuffer(GL_BACK); glReadPixels(0, 0, g_shw, g_shh, GL_RGB, GL_UNSIGNED_BYTE, g_shown); }
+    return SwapBuffers(dc);
+}
+#define SwapBuffers shown
 #include "../../ren_main.c"
+#undef SwapBuffers
 #define g_log os_g_log
 #define g_w os_g_w
 #define g_h os_g_h
@@ -92,6 +105,32 @@ int main(void)
     fb_status = refuse; newframe("400", 1); os_begin(WW, WH, 0, &w, &h); printf("  %dx%d\n", w, h); check("refused sizes: steps down", w <= 700 && w > WW); os_end(WW, WH);
     fb_status = (PFN_Status)(void *)wglGetProcAddress("glCheckFramebufferStatus");
     os_gl_lost(); newframe("200", 1); os_begin(WW, WH, 0, &w, &h); check("works again after a restart", w == WW * 2); os_end(WW, WH);
+    /* Whole frames through present(): a 3D view, with a HUD bar over it at the top left. Test 99 drew the
+       3D picture a second time, upside down, in place of the 2D layer. */
+    static const char *all[] = { "100", "50", "150", "200", "400" };
+    g_shw = WW; g_shh = WH; g_w = WW; g_h = WH; g_screen = calloc(WW * WH, 2);
+    for (int f = 0; f < 3; f++) for (int i = 0; i < 5; i++) for (int n = 0; n < 3; n++) {
+        g_ui_filter = f; if (!n) newframe(all[i], 1);
+        for (int k = 0; k < WW * WH; k++) g_screen[k] = KEY565;
+        for (int y = 10; y < 40; y++) for (int x = 10; x < 90; x++) g_screen[y * WW + x] = n == 2 ? 0x07E0 : 0xFFFF;
+        os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(-1, 0, 1, 1, 0, 0, 1); flat(-1, -1, 1, 0, 1, 0, 0);
+        present();
+        char b[90]; snprintf(b, sizeof b, "whole frame at %s%%, 2D filter %d, frame %d: view upright, HUD on top", all[i], f, n + 1);
+        check(b, px(g_shown, 200, 220, 0, 0, 255) && px(g_shown, 200, 20, 255, 0, 0) && px(g_shown, 50, WH - 1 - 25, n == 2 ? 0 : 255, 255, n == 2 ? 0 : 255));
+    }
+    /* character select: a view in part of the screen, with the page's own picture behind and around it */
+    for (int i = 0; i < 5; i++) for (int n = 0; n < 2; n++) {
+        newframe(all[i], 1);
+        for (int y = 0; y < WH; y++) for (int x = 0; x < WW; x++) g_screen[y * WW + x] = y < WH / 2 ? 0xF800 : 0x001F;
+        os_begin(WW, WH, 1, &w, &h); draw_2d_under(80, 60, 240, 180, w, h);
+        fill16(g_screen, WW * 2, WW, WH, 80, 60, 240, 180, KEY565);
+        flat_state(w, h); flat(-0.1f, -0.3f, 0.1f, -0.1f, 0, 1, 0);
+        present();
+        char b[90]; snprintf(b, sizeof b, "view on a menu page at %s%%, frame %d", all[i], n + 1);
+        check(b, px(g_shown, 100, 160, 255, 0, 0) && px(g_shown, 100, 80, 0, 0, 255) && px(g_shown, 160, 96, 0, 255, 0) &&
+                 px(g_shown, 20, 220, 255, 0, 0) && px(g_shown, 300, 20, 0, 0, 255));
+    }
+    g_shw = 0;
     g_pm_on = 1; for (int i = 0; i < 8; i++) { pm_gpu_begin(); busy(WW, WH); pm_gpu_end(); SwapBuffers(g_hdc); } pm_gpu_begin(); pm_gpu_end();
     pm_3d_size(640, 480); pm_draw(now_ms(), WW, WH, WW); check("frame monitor draws", glGetError() == 0);
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

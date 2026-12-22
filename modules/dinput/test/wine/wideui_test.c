@@ -196,6 +196,7 @@ int main(int argc, char **argv)
     {
         static BYTE scene[0x200], line[0x240], seg[0xC0]; static void *objs[1] = { line }; float *f = (float *)scene;
         state(1); frame(); RSF(0x80, FClear)(NULL, 1); put(image(100, 200, 0x07E0), 100, 100, 100, 200);
+        put(image(40, 40, 0xF800), gw - 60, gh - 60, 40, 40);       /* HUD beside it: must still be there, and there only */
         *(int *)scene = 2; *(R *)(scene + 0xA8) = (R){ 100, 100, 200, 300 }; f[0xB8 / 4] = .8f; f[0xBC / 4] = 1.6f; f[0xC0 / 4] = 5000; f[0xDC / 4] = 1;
         *(void ***)(scene + 0xE0) = objs; *(int *)(scene + 0xE4) = 1;
         line[118] = 8; *(int *)(line + 40) = 0x40; memset(line + 56, 255, 4); *(void **)(line + 0x1F4) = seg; *(void **)(seg + 0xAC) = line + 0x148;
@@ -204,6 +205,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < 4; i++) { v[i * 10] = at[i][0]; v[i * 10 + 1] = at[i][1]; v[i * 10 + 2] = 100; v[i * 10 + 9] = 1; }
         RSF(0x9c, FScene)(scene); present("panel.bmp"); double s = (double)sh / gh;
         CHECK(px((int)(150 * s), (int)(200 * s)) == 0 && px((int)(102 * s), (int)(200 * s)) == 0 && px((int)(198 * s), (int)(200 * s)) == 0 && px((int)(150 * s), (int)(102 * s)) == 0 && px((int)(150 * s), (int)(298 * s)) == 0, "panel backdrop: black to all four edges (%06x, %06x)", (unsigned)px((int)(150 * s), (int)(200 * s)), (unsigned)px((int)(103 * s), (int)(200 * s)));
+        CHECK(px((int)((gw - 40) * s), (int)((gh - 40) * s)) == 0xFF0000 && px((int)((gw - 40) * s), (int)(40 * s)) == 0, "HUD beside a 3D view: there, the right way up (%06x)", (unsigned)px((int)((gw - 40) * s), (int)((gh - 40) * s)));
     }
     /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
     {

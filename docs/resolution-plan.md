@@ -84,3 +84,9 @@ to be removed if it has no good use.
 - Tests: `test/wine/offscreen_test.c` (125 to 400% against exact averages: at most 1 of 255 off; crisp blocks; panels; refused sizes),
   `world_test.exe fbo` (mirrors and the rest inside an off-screen picture), `wideui_test` at 100, 200, 50 and 480p.
 - Not run in the game or on a real graphics card yet.
+
+**Test 99's fault, fixed in test 100.** `os_end` left the off-screen picture bound, and `present()` had bound the 2D
+layer's texture before calling it, so the 3D picture was drawn a second time in place of the 2D layer: opaque and upside
+down (the 2D layer is stored top row first), hence no HUD. The tests had checked the picture alone, and the only 3D scene
+in a whole frame was black. `offscreen_test.c` now runs whole frames through `present()` at five sizes, and
+`wideui_test.c` checks a HUD marker beside a 3D view.

@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 99 (3D resolution)"
+#define REN_VERSION "Ringmaster renderer test 100 (3D resolution, fixed)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1032,6 +1032,7 @@ static void present(void)
     g_drawn2d = 0;
 
     os_end(ww, wh);              /* the 3D view, if it has its own resolution */
+    glBindTexture(GL_TEXTURE_2D, g_tex);        /* os_end leaves its own picture bound */
 
     UiRect src, dst;
     ui_view(ww, wh, &src, &dst);
