@@ -32,7 +32,18 @@ static int s_busy, s_job, s_ok, s_result = -1, s_playable; static volatile LONG 
 static int S(int v) { return MulDiv(v, (int)s_dpi, 96); }
 static void place(void);
 static void report(int pct, const char *what) { InterlockedExchange(&s_pct, pct); s_what = what; PostMessageA(s_win, WM_STEP, 0, 0); }
-static int same_file(const char *a, const char *b) { char x[MAX_PATH], y[MAX_PATH]; return GetFullPathNameA(a, sizeof x, x, NULL) && GetFullPathNameA(b, sizeof y, y, NULL) && !_stricmp(x, y); }
+static int file_id(const char *p, BY_HANDLE_FILE_INFORMATION *b)
+{
+    HANDLE h = CreateFileA(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int ok = GetFileInformationByHandle(h, b) != 0; CloseHandle(h); return ok;
+}
+/* The same file on disk, however its path is written (short names, linked folders). */
+static int same_file(const char *a, const char *b)
+{
+    BY_HANDLE_FILE_INFORMATION x, y;
+    return file_id(a, &x) && file_id(b, &y) && x.dwVolumeSerialNumber == y.dwVolumeSerialNumber && x.nFileIndexHigh == y.nFileIndexHigh && x.nFileIndexLow == y.nFileIndexLow;
+}
 
 /* ------------------------------------------------------------ with administrator rights */
 /* the elevated copy: -apply|-undo "<game>" "<report file>" */
@@ -278,7 +289,14 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (!s_ok) { MessageBoxA(h, s_err, "Ringmaster", MB_ICONERROR); start(J_SCAN); return 0; }
         if (SendMessageA(s_link, BM_GETCHECK, 0, 0) == BST_CHECKED) make_shortcut(s_game);
         if (s_err[0]) MessageBoxA(h, s_err, "Ringmaster", MB_ICONWARNING);
-        MessageBoxA(h, "Done. The game is at version 1.13 with Ringmaster.\n\nThe launcher opens next: press Play there to start, or look through the settings first.", "Ringmaster", MB_ICONINFORMATION);
+        {
+            char mine[MAX_PATH + 32], t[MAX_PATH + 600];
+            snprintf(mine, sizeof mine, "%s\\Ringmaster.exe", s_game);
+            int n = snprintf(t, sizeof t, "Done. The game is at version 1.13 with Ringmaster.\n\nThe launcher opens next: press Play there to start, or look through the settings first.");
+            if (GetFileAttributesA(mine) != INVALID_FILE_ATTRIBUTES && !same_file(mine, s_exe))        /* never when this is the game folder's own copy */
+                snprintf(t + n, sizeof t - n, "\n\nRingmaster is now in your game folder, so you no longer need the file you downloaded. You can delete it:\n%s", s_exe);
+            MessageBoxA(h, t, "Ringmaster", MB_ICONINFORMATION);
+        }
         s_result = 1; DestroyWindow(h);
         return 0;
     case WM_CLOSE: if (s_busy && s_job == J_APPLY) return 0; s_result = 0; DestroyWindow(h); return 0;      /* never in the middle */

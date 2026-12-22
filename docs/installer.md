@@ -28,6 +28,9 @@ original game never used it, so one there (ReShade) was put there for Ringmaster
 
 A game that never ran has no `autoexec.cfg`: `settings_new_autoexec` writes one with every default and the monitor's size.
 
+The downloaded file is never deleted by us (programs that delete themselves look suspicious to antivirus software). The "Done" message says it can be
+deleted and where it is, unless it is the game folder's own copy, compared by the file's identity on disk rather than its path.
+
 ## Protected folders (Program Files)
 A second copy of the program, elevated (`-apply "<folder>" "<report file>"`), does the work and then gives the PC's users the right to change the
 folder, because the game writes its settings and saves there. The window, the launcher and the game are never elevated. Windows used to keep
