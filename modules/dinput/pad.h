@@ -1,4 +1,4 @@
-/* Controller source: a background thread reads the controller through XInput, works out what
+/* Controller source: a background thread reads the controller (padsrc.c), works out what
  * the game is showing, and presses menu keys. joydev.c hands its state to the engine. */
 #ifndef KPC_PAD_H
 #define KPC_PAD_H

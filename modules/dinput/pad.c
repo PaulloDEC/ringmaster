@@ -1,5 +1,6 @@
 /* See pad.h. */
 #include "pad.h"
+#include "padsrc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -109,23 +110,6 @@ void pad_game_look(float *sens, int *inv)
     if (rd(o + 0x7c, &i, 4) && i != 0.0f) *inv = 1;
 }
 
-/* ------------------------------------------------------------------ XInput */
-typedef struct { DWORD packet; pad_raw g; } xi_state;         /* layout of XINPUT_STATE */
-typedef DWORD (WINAPI *PFN_XGet)(DWORD, xi_state *);
-static PFN_XGet g_xget;
-
-static BOOL load_xinput(void)
-{
-    static const char *dll[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
-    for (int i = 0; i < 3 && !g_xget; i++) {
-        HMODULE m = LoadLibraryA(dll[i]);
-        if (m) g_xget = (PFN_XGet)(void *)GetProcAddress(m, "XInputGetState");
-        if (g_xget) logf_("[pad] using %s", dll[i]);
-    }
-    if (!g_xget) logf_("[pad] no XInput on this PC; controllers are not available");
-    return g_xget != NULL;
-}
-
 /* ------------------------------------------------------------------ thread */
 static CRITICAL_SECTION g_lock;
 static volatile LONG g_started;
@@ -155,27 +139,20 @@ static const char *mode_name(pad_mode m)
 static DWORD WINAPI pad_thread(LPVOID unused)
 {
     (void)unused;
-    int idx = -1; double nextScan = 0;
+    pad_kind lastKind = PAD_NONE;
     uint32_t prev = 0; pad_menu menu; ZeroMemory(&menu, sizeof menu);
     pad_mode lastMode = PM_UNKNOWN; int modeLogs = 0;
     HMODULE mm = LoadLibraryA("winmm.dll");
     if (mm) { UINT (WINAPI *tb)(UINT) = (void *)GetProcAddress(mm, "timeBeginPeriod"); if (tb) tb(1); }
     for (;;) {
-        xi_state s; ZeroMemory(&s, sizeof s);
-        int have = 0;
-        if (idx >= 0) {
-            if (g_xget((DWORD)idx, &s) == 0) have = 1;
-            else { logf_("[pad] controller %d disconnected", idx + 1); idx = -1; nextScan = 0; }
-        }
-        if (idx < 0 && now_ms() >= nextScan) {       /* asking about empty slots is slow: once a second */
-            nextScan = now_ms() + 1000;
-            for (int i = 0; i < 4 && !have; i++) if (g_xget((DWORD)i, &s) == 0) { idx = i; have = 1; logf_("[pad] controller %d connected", i + 1); }
-        }
+        pad_raw r;
+        pad_kind kind = padsrc_read(&r);              /* all zero without a controller: everything let go */
+        int have = kind != PAD_NONE;
+        if (kind != lastKind) { logf_("[pad] in use: %s", kind == PAD_XBOX ? "Xbox-type controller" : kind == PAD_PS ? "PlayStation controller" : "none"); lastKind = kind; }
         HWND w = g_wnd;
         int front = w && GetForegroundWindow() == w;
-        if (!have) ZeroMemory(&s, sizeof s);          /* unplugged: everything let go */
-        uint32_t b = pad_buttons(&g_cfg, &s.g, prev);
-        float vx = 0, vy = 0; pad_look(&g_cfg, &s.g, &vx, &vy);
+        uint32_t b = pad_buttons(&g_cfg, &r, prev);
+        float vx = 0, vy = 0; pad_look(&g_cfg, &r, &vx, &vy);
         pad_mode mode = game_mode();
         if (mode != lastMode) { if (modeLogs++ < 200) logf_("[pad] game is now: %s", mode_name(mode)); lastMode = mode; }
         /* unrecognised game code: buttons still work, menu keys don't */
@@ -204,7 +181,7 @@ void pad_start(void)
 {
     if (!g_padEnabled || InterlockedCompareExchange(&g_started, 1, 0) != 0) return;
     InitializeCriticalSection(&g_lock);
-    if (!load_xinput()) { g_started = 2; return; }
+    padsrc_log = logf_;
     HANDLE t = CreateThread(NULL, 0, pad_thread, NULL, 0, NULL);
     if (t) { SetThreadPriority(t, THREAD_PRIORITY_ABOVE_NORMAL); CloseHandle(t); }
     else g_started = 2;

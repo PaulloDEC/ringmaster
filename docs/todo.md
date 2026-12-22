@@ -416,14 +416,13 @@ To confirm in the game:
 - menus, cutscene skip and movies by controller
 - wheel on next / previous weapon: one weapon per notch
 - bindings survive the game's own save, a new profile, and a visit to its own controls menu
-- whether profiles hold key bindings (the launcher writes both files if so)
 
 Later, if wanted:
-- PlayStation and other non-XInput controllers without Steam Input (SDL3 or raw HID)
+- other non-XInput controllers (PS4 / PS5 done in test 90; Paul: those two are enough)
 - horizontal wheel; rumble; button pictures instead of names
 
 ## Paul, 22 Dec
 - Brightness and monitor choice (renderer test 88, launcher test 14): DONE, confirmed on the two-monitor PC.
-- Wanted: native PlayStation controllers (he has several generations, plus Xbox and Xbox-style pads). Next
-  once the test 89 controller basics are confirmed; feeds the same `pad_raw` as XInput (`pad.c`, and the
-  launcher's capture box).
+- Native PS4 / PS5 controllers: built (proxy v15, launcher test 16, package test 90), TO BE CONFIRMED on
+  USB and Bluetooth. Paul: PS4 and PS5 are enough, no PS1-PS3.
+- His cfg files read correctly; profiles do hold bindings.

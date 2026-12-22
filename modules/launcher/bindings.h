@@ -24,6 +24,8 @@ extern const int k_nactions;
 /* main = the file whose bindings apply in play; def = default.cfg; ini = the launcher's own copy
    of the controller layout as "n=Command" pairs, or NULL (see bindings_pad_layout) */
 void bindings_load(const TextFile *main, const TextFile *def, const char *padlayout, int pad_on);
+void bindings_also(const TextFile *t);                 /* a file the game reads between default.cfg and main, or NULL; call before bindings_load */
+void bindings_ps_names(int on);                        /* input_name: Cross, Circle... instead of A, B... */
 void bindings_pad_on(const char *layout);              /* controller switched on: make sure it has a layout */
 int  bindings_get(int action, int col);              /* the input in a cell, or IN_NONE */
 int  bindings_extra(int action, int *out, int max);  /* further keys beyond the two shown */

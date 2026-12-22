@@ -18,7 +18,7 @@ Settings are in `dinput_proxy.ini`; see the comments there. Background: `docs/fi
 | `coalesce.c` | Merging of movement events (pure logic, unit tested) |
 | `test/` | Unit tests, run natively with `make test` |
 
-**Controller (v14):** an XInput controller appears to the game as its one joystick, with look speed independent of frame rate; in menus, cutscenes and movies it sends key presses. Settings: `[Controller]` in dinput_proxy.ini. Files: `padlogic.c` (rules, unit-tested), `pad.c` (reading, game state, menu keys), `joydev.c` (the DirectInput joystick). Also the wheel one notch at a time (`wheel.c`) and English key names (`keynames.h`). See docs/findings.md, "Controllers and bindings".
+**Controller (v14, PlayStation v15):** an XInput, PS4 or PS5 controller appears to the game as its one joystick, with look speed independent of frame rate; in menus, cutscenes and movies it sends key presses. Settings: `[Controller]` in dinput_proxy.ini. Files: `padlogic.c` (rules, unit-tested), `padsrc.c` (XInput and PlayStation reading, shared with the launcher), `dspad.c` (PlayStation reports, unit-tested), `pad.c` (game state, menu keys), `joydev.c` (the DirectInput joystick). Also the wheel one notch at a time (`wheel.c`) and English key names (`keynames.h`). See docs/findings.md, "Controllers and bindings".
 
 Planned next: logging off by default.
 

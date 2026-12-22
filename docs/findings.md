@@ -634,3 +634,30 @@ What Ringmaster does (`modules/dinput`, v14):
 Checked: unit tests, and the real proxy code in a Wine harness that repeats the engine's reads
 (`modules/dinput/test/wine`). **Not checked without the game:** the memory addresses above in the
 running 32-bit game, which way is up on the look stick, and real controllers.
+
+### Paul's own config files (22 Dec 2026)
+
+- Player profiles do hold key bindings: `profiles/<name>.cfg` and autoexec.cfg are written with the
+  same content. The launcher writes both.
+- The original default.cfg enables the joystick and binds its `##x-axis` / `##y-axis` to stepping and
+  walking (`AxisLeftRight` + `StrafeRight` / `StrafeLeft` ranges, and so on). `##x-axis` matches by the
+  object's type GUID (`0x1cd5c60`), not by name, so the look stick no longer claims to be an X / Y axis
+  (proxy v15); otherwise those lines would sit on it until the launcher's own had been written.
+- default.cfg binds keys by number (`##17`); the game's menu writes names (`W`). An existing trigger is
+  found by the name it was typed with **or** its DirectInput name (`0x1cd5220`): `"W"` replaces an
+  earlier `"##17"`, but `"##17"` doesn't replace an earlier `"W"`, and the key would do both. The
+  launcher keeps each file's spelling, then autoexec.cfg's, then default.cfg's, then uses the number.
+- default.cfg has no key for next / previous weapon, Rage Orb or Help.
+
+### PlayStation 4 / 5 controllers (22 Dec 2026, proxy v15, launcher test 16)
+
+- Read as plain HID devices (`padsrc.c`), found through the raw input device list: Sony 054C with
+  05C4, 09CC (PS4), 0BA0 (its USB adapter), 0CE6, 0DF2 (PS5, Edge). Nothing is written to them.
+- Report forms (`dspad.c`; layouts checked against Linux's hid-playstation.c and SDL): PS4 0x01 over USB
+  and short Bluetooth, 0x11-0x19 full Bluetooth; PS5 0x01 over USB (64 bytes) with a different order
+  from 0x01 over Bluetooth (10 bytes, 78 as Windows pads it), 0x31 full Bluetooth. Windows starts
+  Bluetooth ones in the short form; Steam and others switch them to the full one.
+- With several controllers the last one touched is used, after the other has been still for half a
+  second; they are never mixed, since tools such as DS4Windows show one pad twice.
+- Checked with a pipe standing in for the controller, in 32-bit Wine. Not checked: a real one, and how
+  fast Windows reports a Bluetooth controller switched off mid-press (until then its last state holds).

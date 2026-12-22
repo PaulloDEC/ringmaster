@@ -15,7 +15,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Ringmaster launcher"
       VALUE "ProductName", "Ringmaster"
-      VALUE "FileVersion", "0.1 (test 15)"
+      VALUE "FileVersion", "0.1 (test 16)"
       VALUE "OriginalFilename", "Ringmaster.exe"
     END
   END

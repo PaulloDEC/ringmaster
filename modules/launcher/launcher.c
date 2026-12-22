@@ -9,11 +9,12 @@
 #include "settings.h"
 #include "bindings.h"
 #include "../dinput/padlogic.h"
+#include "../dinput/padsrc.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 15)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 16)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
-       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_SETTING0 = 1000 };
+       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_SETTING0 = 1000 };
 
 static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Bindings", "Game", "Check", "Testing" };
 
@@ -342,7 +343,7 @@ static void show_bindings(void)
     SendMessageA(g_blist, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(g_blist, NULL, FALSE);
     SetWindowTextA(g_bnote, controller_on()
-        ? "Double-click a box to change it, or choose it and press Space; Delete clears it. The look stick always looks, and Start always opens the menu."
+        ? "Double-click a box to change it, or choose it and press Space; Delete clears it. The look stick always looks, and Start (Options) always opens the menu."
         : "Double-click a box to change it, or choose it and press Space; Delete clears it. The controller is switched off (Controls tab).");
     bind_buttons();
 }
@@ -351,18 +352,13 @@ static void show_bindings(void)
    arrows and Alt arrive as keys instead of working the dialog */
 typedef struct { int pad, action, result, done; char hint[160]; int wheel; uint32_t prev; int primed; } Capture;
 static Capture g_cap;
-typedef struct { DWORD packet; pad_raw g; } XiState;
-typedef DWORD (WINAPI *PFN_XGet)(DWORD, XiState *);
 
-static PFN_XGet xinput(void)
+/* the controller in use decides the button names shown: Cross or A */
+static void pad_names(pad_kind k)
 {
-    static PFN_XGet f; static int tried;
-    if (!tried) {
-        static const char *dll[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
-        tried = 1;
-        for (int i = 0; i < 3 && !f; i++) { HMODULE m = LoadLibraryA(dll[i]); if (m) f = (PFN_XGet)(void *)GetProcAddress(m, "XInputGetState"); }
-    }
-    return f;
+    static pad_kind shown = PAD_XBOX;
+    if (k == PAD_NONE || k == shown) return;
+    shown = k; bindings_ps_names(k == PAD_PS); show_bindings();
 }
 
 static void cap_finish(HWND h, int in) { g_cap.result = in; g_cap.done = 1; KillTimer(h, 1); }
@@ -395,24 +391,17 @@ static LRESULT CALLBACK cap_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         else if (g_cap.wheel <= -WHEEL_DELTA) cap_finish(h, IN_WHEEL_DOWN);
         return 0;
     case WM_TIMER: {
-        PFN_XGet f = xinput(); XiState s; int have = 0;
-        static DWORD idx; static ULONGLONG scan;
-        if (!f) { cap_hint(h, "This PC has no controller support (XInput)."); KillTimer(h, 1); return 0; }
-        memset(&s, 0, sizeof s);
-        if (f(idx, &s) == 0) have = 1;
-        else if (GetTickCount64() >= scan) {
-            scan = GetTickCount64() + 1000;
-            for (DWORD i = 0; i < 4 && !have; i++) if (f(i, &s) == 0) { idx = i; have = 1; }
-        }
-        static const char *none = "No controller found yet. Plug one in or switch it on.";
+        pad_raw r; pad_kind kind = padsrc_read(&r); int have = kind != PAD_NONE;
+        pad_names(kind);
+        static const char *none = "No controller found yet. Connect one and press a button.";
         if (!have) { g_cap.primed = 0; if (strcmp(g_cap.hint, none)) cap_hint(h, none); return 0; }
         if (!strcmp(g_cap.hint, none)) cap_hint(h, "");
         pad_cfg c; pad_cfg_defaults(&c); c.walk = 0; c.dz_move = 0.6f; c.dz_look = 0.6f; c.trigger = 0.5f;
-        uint32_t b = pad_buttons(&c, &s.g, g_cap.prev), went = b & ~g_cap.prev;
+        uint32_t b = pad_buttons(&c, &r, g_cap.prev), went = b & ~g_cap.prev;
         g_cap.prev = b;
         if (!g_cap.primed) { g_cap.primed = 1; return 0; }  /* what was held when the box opened doesn't count */
         for (int k = 0; k < PB_COUNT; k++) if (went & PBIT(k)) {
-            if (k == PB_START) { cap_hint(h, "Start always opens the menu. Press another."); break; }
+            if (k == PB_START) { cap_hint(h, kind == PAD_PS ? "Options always opens the menu. Press another." : "Start always opens the menu. Press another."); break; }
             cap_finish(h, IN_PAD + k); break;
         }
         return 0;
@@ -1102,7 +1091,7 @@ static void select_tab(int t)
     if (g_cur_tab >= 0) ShowWindow(g_pages[g_cur_tab], SW_HIDE);
     g_cur_tab = t;
     if (t == TAB_CHECK) refresh_checks();
-    if (t == TAB_BINDINGS) show_bindings();
+    if (t == TAB_BINDINGS) { show_bindings(); SetTimer(g_main, ID_PADTIMER, 200, NULL); } else KillTimer(g_main, ID_PADTIMER);
     self_set_int("LastTab", t);
 }
 
@@ -1134,6 +1123,9 @@ static void set_window_icons(HWND h)
 static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_TIMER:
+        if (wp == ID_PADTIMER && controller_on()) { pad_raw r; pad_names(padsrc_read(&r)); }
+        return 0;
     case WM_CREATE:
         g_main = h;
         g_dpi = dpi_for(h);

@@ -57,6 +57,8 @@ typedef struct {
 } Trig;
 static Trig *g_t; static int g_nt, g_ct;
 static Trig *g_def; static int g_ndef;                  /* default.cfg's */
+static Trig *g_also; static int g_nalso, g_calso;     /* spellings in autoexec.cfg when g_t is a profile's */
+static int g_ps;                                      /* show PlayStation button names */
 static int (*g_cell)[BIND_COLS];
 static int g_dirty, g_pend;
 
@@ -181,8 +183,12 @@ static Trig *get_trig(int dev, int id)
     if (g_nt == g_ct) { g_ct = g_ct ? g_ct * 2 : 128; g_t = realloc(g_t, sizeof(Trig) * g_ct); }
     t = &g_t[g_nt++]; memset(t, 0, sizeof *t);
     t->dev = dev; t->id = id;
-    /* spelling: the one default.cfg uses if it has this key (the engine compares names, so a second
-       spelling would make a second trigger); otherwise the key's number, which works in any language */
+    /* spelling. The engine finds an existing trigger by the name it was typed with or by its
+       DirectInput name (client.exe 0x1cd5220), so "W" replaces an earlier "##17" but "##17" doesn't
+       replace an earlier "W": the key would do both. So: as the last file read before this one has
+       it (autoexec.cfg, when a profile is in use), then as default.cfg has it, then the key's
+       number, which works in any language */
+    for (int i = 0; i < g_nalso; i++) if (g_also[i].dev == dev && g_also[i].id == id) { snprintf(t->name, sizeof t->name, "%s", g_also[i].name); return t; }
     for (int i = 0; i < g_ndef; i++) if (g_def[i].dev == dev && g_def[i].id == id) { snprintf(t->name, sizeof t->name, "%s", g_def[i].name); return t; }
     if (dev == D_KEY) snprintf(t->name, sizeof t->name, "##%d", id);
     else if (dev == D_MOUSE) { if (id == ID_WHEEL) strcpy(t->name, "Wheel"); else snprintf(t->name, sizeof t->name, "Button %d", id); }
@@ -211,17 +217,21 @@ static int entry_input(const Trig *t, int e)
     return t->id < PB_COUNT ? IN_PAD + t->id : IN_NONE;
 }
 
+void bindings_ps_names(int on) { g_ps = on; }
+
 void input_name(int in, char *out, int len)
 {
     static const char *const mouse[] = { "Left mouse", "Right mouse", "Middle mouse", "Mouse 4 (side)", "Mouse 5 (side)" };
     static const char *const pad[PB_COUNT] = { "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Left stick click", "Right stick click",
         "LT", "RT", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Move stick up", "Move stick down", "Move stick left",
         "Move stick right", "Move stick, gentle tilt", "Look stick up", "Look stick down", "Look stick left", "Look stick right" };
+    static const char *const ps[12] = { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "Share / Create", "Options", "L3", "R3", "L2", "R2" };
     out[0] = 0;
     if (in == IN_NONE) return;
     if (in >= IN_OTHER) { if (in - IN_OTHER < g_nt) snprintf(out, len, "%s", g_t[in - IN_OTHER].name); return; }
     if (in == IN_WHEEL_UP) { snprintf(out, len, "Wheel up"); return; }
     if (in == IN_WHEEL_DOWN) { snprintf(out, len, "Wheel down"); return; }
+    if (g_ps && in >= IN_PAD && in < IN_PAD + 12) { snprintf(out, len, "%s", ps[in - IN_PAD]); return; }
     if (in >= IN_PAD) { snprintf(out, len, "%s", pad[in - IN_PAD]); return; }
     if (in >= IN_MOUSE) { snprintf(out, len, "%s", mouse[in - IN_MOUSE]); return; }
     for (int i = 0; i < N_KEY_NAMES; i++) if (k_key_names[i].dik == in) { snprintf(out, len, "%s", k_key_names[i].name); return; }
@@ -400,6 +410,12 @@ void bindings_load(const TextFile *mainf, const TextFile *def, const char *padla
     if (pad_on) bindings_pad_on(padlayout);
 }
 
+void bindings_also(const TextFile *t)
+{
+    free(g_also); g_also = NULL; g_nalso = g_calso = 0;
+    if (t) parse_file(t, &g_also, &g_nalso, &g_calso);
+}
+
 int bindings_dirty(void) { return g_dirty; }
 int bindings_pending(void) { return g_pend; }
 
@@ -529,6 +545,7 @@ static int apply(TextFile *f, int dry)
             for (int k = 0; k < f->n && !there; k++) if (parse_line(f->line[k], &o) && same_trig(&o, &g_def[i])) there = 1;
             if (there) continue;
             Trig c = g_def[i]; c.n = 0;
+            for (int k = 0; k < g_nalso; k++) if (same_trig(&g_also[k], &c)) snprintf(c.name, sizeof c.name, "%s", g_also[k].name);    /* spelling: see get_trig */
             n++; if (!dry) { char b[256]; compose(&c, b, sizeof b); add_to_block(f, c.dev, b); }
         }
     }

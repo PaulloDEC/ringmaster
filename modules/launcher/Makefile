@@ -15,8 +15,8 @@ all: $(OUT)/Ringmaster.exe
 $(OUT)/res.o: ringmaster.rc ringmaster.manifest icon/ringmaster.ico art/banner.bmp | $(OUT)
 	$(WINDRES) ringmaster.rc -O coff -o $@
 
-SRC := launcher.c settings.c bindings.c ../dinput/padlogic.c
-$(OUT)/Ringmaster.exe: $(SRC) settings.h bindings.h textfile.h ../dinput/padlogic.h ../dinput/keynames.h $(OUT)/res.o | $(OUT)
+SRC := launcher.c settings.c bindings.c ../dinput/padlogic.c ../dinput/padsrc.c ../dinput/dspad.c
+$(OUT)/Ringmaster.exe: $(SRC) settings.h bindings.h textfile.h ../dinput/padlogic.h ../dinput/padsrc.h ../dinput/dspad.h ../dinput/keynames.h $(OUT)/res.o | $(OUT)
 	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(OUT)/res.o $(LIBS)
 
 $(OUT):

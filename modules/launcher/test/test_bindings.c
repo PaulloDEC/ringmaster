@@ -156,6 +156,20 @@ int main(int argc, char **argv)
     CHECK(bindings_extra(fwd, x, 8) == 1 && x[0] == 0x17, "third key reported");
     bindings_set(fwd, 0, IN_NONE); CHECK(bindings_get(fwd, 0) == 0xC8 && bindings_get(fwd, 1) == 0x17, "columns move up");
 
+    /* 10b. spelling: autoexec.cfg says "W", the profile hasn't got the key. "##17" there wouldn't replace "W" */
+    { char prof[8192]; snprintf(prof, sizeof prof, "%s", AE); char *w = strstr(prof, "rangebind \"##keyboard\" \"W\""), *e = strchr(w, '\n') + 1; memmove(w, e, strlen(e) + 1);
+      char dc[8192]; snprintf(dc, sizeof dc, "%srangebind \"##keyboard\" \"##17\" 0 0 \"UseHawkEyes\"\r\n", DC); char *b = strstr(dc, "bind \"##keyboard\" \"W\""); memset(b, ' ', (size_t)(strchr(b, '\r') - b));
+      char ae[8192]; snprintf(ae, sizeof ae, "%s", AE); fresh(ae, dc, prof, 0); }
+    save(); s = get("profiles/Tester.cfg");
+    CHECK(strstr(s, "\"W\" 0.000000 0.000000 \"\"") && !strstr(s, "\"##17\""), "cleared under the name it has:\n%s", s);
+    bindings_set(use, 1, 0x11); save(); s = get("profiles/Tester.cfg");
+    CHECK(strstr(s, "\"W\" 0.000000 0.000000 \"Use\"") && !strstr(s, "\"##17\"") && !strstr(get("autoexec.cfg"), "\"##17\""), "and set under it");
+
+    /* 10c. the game's own default.cfg has joystick lines of its own: not ours, never copied */
+    { char dc[8192]; snprintf(dc, sizeof dc, "%senabledevice \"##joystick\"\r\nrangebind \"##joystick\" \"##x-axis\" 0.0 0.0 \"AxisLeftRight\" 0.1 1.0 \"StrafeRight\" -0.1 -1.0 \"StrafeLeft\"\r\nrangescale \"##joystick\" \"##x-axis\" 1.0 -1.0 1.0\r\n", DC); fresh(AE, dc, NULL, 1); }
+    save(); s = get("autoexec.cfg");
+    CHECK(!strstr(s, "\"##x-axis\" 0.000000 0.000000 \"AxisLeft") && count(s, "\"##x-axis\"") == 2 && strstr(s, "\"Pad RT\""), "old joystick lines left where they are");
+
     /* 11. switching the controller on in the window and saving in one go */
     fresh(AE, DC, NULL, 0);
     for (int i = 0; i < g_nsettings; i++) if (g_settings[i].src == SRC_PROXY && !strcmp(g_settings[i].key, "Enabled")) strcpy(g_settings[i].cur, "1");

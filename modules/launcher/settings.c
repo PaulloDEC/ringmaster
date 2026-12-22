@@ -152,7 +152,7 @@ Setting g_settings[] = {
     A(TAB_CONTROLS, "Mouse", "Invert mouse", NULL, "c_MouseInvert", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Mouse", "Mouse look", NULL, "c_MouseLook", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Movement", "Always walk", NULL, "c_AlwaysWalk", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
-    C(TAB_CONTROLS, "Controller", "Use a controller", "Xbox-type controllers, the Steam Deck, and anything Steam presents as one. "
+    C(TAB_CONTROLS, "Controller", "Use a controller", "Xbox-type, PS4 and PS5 controllers, the Steam Deck, and anything Steam presents as an Xbox one. "
       "It can be plugged in at any time. Its buttons are on the Bindings tab.", "Enabled", ST_CHECK, "1", ONOFF, 0, 0, 0),
     C(TAB_CONTROLS, "Controller", "Work the menus too", "D-pad or stick to move, A to choose, B to go back, Start for the menu, "
       "and A to skip a cutscene.", "MenuControl", ST_CHECK, "1", ONOFF, 0, 0, 0),
@@ -481,6 +481,7 @@ int settings_load(void)
     }
     char pad[1024], p[MAX_PATH]; path_of(p, sizeof p, src_file(SRC_SELF));
     GetPrivateProfileStringA("Controller", "Layout", "", pad, sizeof pad, p);
+    bindings_also(bindings_in_file(&g_pf) ? &g_ae : NULL);
     bindings_load(bindings_in_file(&g_pf) ? &g_pf : &g_ae, &g_dc, pad, controller_on());
     return g_ae.exists;
 }
