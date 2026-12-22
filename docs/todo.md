@@ -421,3 +421,9 @@ To confirm in the game:
 Later, if wanted:
 - PlayStation and other non-XInput controllers without Steam Input (SDL3 or raw HID)
 - horizontal wheel; rumble; button pictures instead of names
+
+## Paul, 22 Dec
+- Brightness and monitor choice (renderer test 88, launcher test 14): DONE, confirmed on the two-monitor PC.
+- Wanted: native PlayStation controllers (he has several generations, plus Xbox and Xbox-style pads). Next
+  once the test 89 controller basics are confirmed; feeds the same `pad_raw` as XInput (`pad.c`, and the
+  launcher's capture box).
