@@ -10,12 +10,12 @@ CFLAGS  := -O2 -Wall -Wextra -std=gnu11
 LDFLAGS := -shared -static-libgcc -s
 LIBS    := -lopengl32 -lgdi32 -luser32 -lwinmm
 
-SRC := ren_main.c blit16.c fakedd.c world3d.c perfmon.c ui.c thumb.c
+SRC := ren_main.c blit16.c fakedd.c world3d.c perfmon.c ui.c thumb.c offscreen.c
 OUT := build
 
 all: $(OUT)/d3d.ren
 
-$(OUT)/d3d.ren: $(SRC) blit16.h fakedd.h world3d.h ui.h thumb.h | $(OUT)
+$(OUT)/d3d.ren: $(SRC) blit16.h fakedd.h world3d.h ui.h thumb.h offscreen.h res3d.h rmgl.h perfmon.h | $(OUT)
 	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(LIBS)
 
 $(OUT):

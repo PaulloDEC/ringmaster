@@ -1,6 +1,6 @@
 # Resolution, supersampling and antialiasing: research (22 Dec 2026)
 
-Nothing built yet. Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
+**Part A built 22 Dec 2026: renderer test 99, launcher test 20, input proxy v20 (see the end).** Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
 (llvmpipe) and a small numeric test of shrinking filters.
 
 ## How it is now
@@ -69,3 +69,18 @@ A. Off-screen picture, 3D resolution, shrink / enlarge filters, launcher setting
 B. Antialiasing with cut-outs, launcher setting; graphics-card time on the monitor (GL_TIME_ELAPSED).
 Tests: extend `test/wine/world_test.c` (same picture at 100%, sizes, mirrors, cut-outs); `wideui_test` unchanged.
 Not measurable here: speed on a real card.
+
+## Decisions (Paul, 22 Dec)
+Fullscreen never changes the monitor's mode. Defaults: 100% with 2x antialiasing. Crisp pixels for low 3D resolutions as an option,
+to be removed if it has no good use.
+
+## Part A as built
+- `modules/renderer/offscreen.c`; `[Display] Resolution3D` = percent ("150") or lines ("480p"), size rule in `res3d.h` (shared with the
+  launcher); `Filter3D` 1 smooth / 2 crisp pixels, only for enlarging. At exactly the window's size there is no off-screen picture.
+- Views that are part of a menu page or panel (object lists not over the whole screen) are drawn at 100% at least: below 100% the level's
+  picture is put on the window first and the panel's view goes straight over it.
+- F10 monitor: 3D size, and the graphics card's time per frame (GL_TIME_ELAPSED, only while the monitor is on).
+- Input proxy: `[Proxy] DpiAware=1` declares DPI awareness in DllMain and logs what was the case before.
+- Tests: `test/wine/offscreen_test.c` (125 to 400% against exact averages: at most 1 of 255 off; crisp blocks; panels; refused sizes),
+  `world_test.exe fbo` (mirrors and the rest inside an off-screen picture), `wideui_test` at 100, 200, 50 and 480p.
+- Not run in the game or on a real graphics card yet.

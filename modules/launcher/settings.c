@@ -41,7 +41,7 @@ Setting g_settings[] = {
       "portrait monitor the picture is 4:3 and fills the width, with black above and below.",
       "Display", "Monitor", ST_MONITOR, "", NULL, 0, 0, 0),
     { TAB_DISPLAY, "Screen", "Window size",
-      "Only for windowed mode. Fullscreen always uses the monitor's full resolution; the HUD's size is set below.", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
+      "Only for windowed mode. Fullscreen always covers the monitor; the 3D view's own resolution is on the Graphics tab, the HUD's size below.", SRC_AUTOEXEC, NULL, "ScreenWidth", "ScreenHeight", ST_RES, NULL, NULL,
       0, 0, 0, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} },
     R(TAB_DISPLAY, "Menus and HUD", "HUD size", "Percent. 100 = the size at 1280 x 720. Larger numbers make the HUD, crosshair "
       "and pop-up messages bigger; 150 is as big as the original game at 640 x 480. The menus always fill the screen's height.",
@@ -83,6 +83,17 @@ Setting g_settings[] = {
       "Gamma", ST_COMBO, "1.0",
       "2.0=0 (darkest)|1.8=10|1.6=20|1.4=30|1.2=40|1.0=50 (normal)|0.8=60|0.6=70|0.4=80|0.2=90|0.05=100 (brightest)",
       0, 0, 0),
+    R(TAB_GRAPHICS, "Picture", "3D resolution", "The size the 3D view is drawn at. Menus, HUD and text always keep the screen's "
+      "full resolution. Above 100%: drawn larger and averaged down, for smoother edges and finer detail; 200% is four times "
+      "the work for the graphics card. Below 100%: lighter for slow machines. The sizes in lines (480p...) are for an "
+      "old-school look. Takes effect the next time the game starts.",
+      "Display", "Resolution3D", ST_COMBO, "100",
+      "400=400%|300=300%|200=200%|175=175%|150=150%|125=125%|100=100%, the screen's own|85=85%|75=75%|67=67%|50=50%|"
+      "720p=720 lines|480p=480 lines|360p=360 lines|240p=240 lines", 0, 0, F_3DSIZE),
+    R(TAB_GRAPHICS, "Picture", "Low-resolution scaling", "How the 3D view is enlarged when its resolution is below the screen's. "
+      "Smooth: soft, no visible pixels. Crisp pixels: every pixel becomes a clean square block, as on an old monitor. "
+      "No effect at 100% and above.",
+      "Display", "Filter3D", ST_COMBO, "1", "1=Smooth|2=Crisp pixels", 0, 0, 0),
     LATER(TAB_GRAPHICS, "Picture", "Anti-aliasing", "Smooths jagged edges."),
     R(TAB_GRAPHICS, "Picture", "Texture filtering", "How the game's textures are smoothed. Nearest: blocky "
       "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
@@ -91,7 +102,6 @@ Setting g_settings[] = {
       "Display", "TextureFilter", ST_COMBO, "2",
       "0=Nearest|1=Bilinear (original)|2=Trilinear|3=Anisotropic 2x|4=Anisotropic 4x|5=Anisotropic 8x|6=Anisotropic 16x",
       0, 0, 0),
-    LATER(TAB_GRAPHICS, "Picture", "3D render scale", "Draw the 3D view below or above the monitor's resolution."),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The game's overall detail level.",
       "c_GlobalDetail", ST_COMBO, "2.0", "0.0=Low|1.0=Medium|2.0=High", 0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Particles", NULL, "c_DetailParticles", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),

@@ -23,6 +23,8 @@
 #include <stdarg.h>
 #include "blit16.h"
 #include "fakedd.h"
+#include "offscreen.h"
+#include "rmgl.h"
 #include "ui.h"
 #include "thumb.h"
 #include "world3d.h"
@@ -37,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 98 (mirrors: reflection or sky as the original)"
+#define REN_VERSION "Ringmaster renderer test 99 (3D resolution)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -280,7 +282,7 @@ static void gl_teardown(void)
         g_tex = 0;
         if (g_bgtex) glDeleteTextures(1, &g_bgtex);
         g_bgtex = 0;
-        w3d_gl_lost(); pm_gl_lost(); gamma_gl_lost(); shot_gl_lost();
+        w3d_gl_lost(); pm_gl_lost(); gamma_gl_lost(); shot_gl_lost(); os_gl_lost();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(g_glrc);
         g_glrc = NULL;
@@ -868,6 +870,20 @@ static int ui_program(int k)
     return g_ui_state[k] > 0;
 }
 
+/* for offscreen.c (rmgl.h) */
+GLuint rm_make_program(const char *fs, const char *what) { return make_program(fs, what); }
+GLint rm_uniform(GLuint p, const char *n) { return g_gul(p, n); }
+void rm_use_program(GLuint p) { glUseProgram_(p); }
+void rm_uniform1f(GLint l, float v) { glUniform1f_(l, v); }
+int rm_ui_filter(int k, int w, int h, float scale)
+{
+    if (!ui_program(k)) return 0;
+    const float v[7] = { (float)w, (float)h, 0, 0, (float)w, (float)h, scale };
+    glUseProgram_(g_ui_prog[k]);
+    for (int i = 0; i < 7; i++) glUniform1f_(g_ui_loc[k][i], v[i]);
+    return 1;
+}
+
 /* The context is about to go: its program and texture go with it (resolution change, restart). */
 static void gamma_gl_lost(void)
 {
@@ -1015,6 +1031,8 @@ static void present(void)
     else if (g_drawn2d) g_movie_on = 0;
     g_drawn2d = 0;
 
+    os_end(ww, wh);              /* the 3D view, if it has its own resolution */
+
     UiRect src, dst;
     ui_view(ww, wh, &src, &dst);
     {
@@ -1071,7 +1089,9 @@ static void present(void)
                   "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)");
         }
     }
+    { int sw, sh; os_last(&sw, &sh); pm_3d_size(sw, sh); }
     pm_draw(now_ms(), ww, wh, dst.x + dst.w);     /* after the screenshot: never in it */
+    pm_gpu_end();
     double t1 = now_ms();
     frame_cap_wait();          /* counted in WAIT on the monitor, with vsync */
     SwapBuffers(g_hdc);
@@ -1081,6 +1101,8 @@ static void present(void)
     g_f3d = 0;
     perf_frame_done();
 
+    os_new_frame();
+    pm_gpu_begin();
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
     glViewport(0, 0, ww, wh);
     glClearColor(0, 0, 0, 1);
@@ -1199,6 +1221,11 @@ static int __cdecl r_Init(RenderInit *in)
             logf_("frame cap: Ringmaster %d%s; engine MaxFPS %s%s", g_frame_cap, g_frame_cap ? " fps" : " (off)",
                   mf ? mf : "(not readable)",
                   g_frame_cap && mf && atof(mf) != 0 ? " - set MaxFPS 0 so the engine's cap doesn't add its own late frames" : "");
+        }
+        {
+            char spec[32];
+            GetPrivateProfileStringA("Display", "Resolution3D", "100", spec, sizeof spec, ini);
+            os_init(spec, (int)GetPrivateProfileIntA("Display", "Filter3D", 1, ini), logf_);
         }
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);
@@ -1335,12 +1362,14 @@ static int __cdecl r_RenderScene(void *desc)
         }
         int x1 = vr[0], y1 = vr[1], x2 = vr[2], y2 = vr[3];
         if (x2 <= x1 || y2 <= y1) { x1 = 0; y1 = 0; x2 = gw; y2 = gh; }
+        int rw, rh;             /* the size to draw at: the window's, or [Display] Resolution3D */
         {   /* object-list scenes: 2D behind them. Not for the first-person weapon (a full-screen
                object list over a level), which follows the level's own view every frame. */
             const uint8_t *d8 = (const uint8_t *)desc;
             int full = x1 <= 0 && y1 <= 0 && x2 >= gw && y2 >= gh;
-            if (*(const uint32_t *)d8 == 2 && !(full && *(void *const *)(d8 + 0x34)))
-                draw_2d_under(x1, y1, x2, y2, cr.right - cr.left, cr.bottom - cr.top);
+            int part = *(const uint32_t *)d8 == 2 && !(full && *(void *const *)(d8 + 0x34));
+            os_begin(cr.right - cr.left, cr.bottom - cr.top, part, &rw, &rh);
+            if (part) draw_2d_under(x1, y1, x2, y2, rw, rh);
         }
         fill16(g_screen, g_w * 2, g_w, g_h, x1, y1, x2, y2, KEY565);
         double t0 = now_ms();
@@ -1348,7 +1377,7 @@ static int __cdecl r_RenderScene(void *desc)
             const uint8_t *d8 = (const uint8_t *)desc;
             if (*(const uint32_t *)d8 == 1 && *(void *const *)(d8 + 0x34)) { pm_camera((const float *)(d8 + 0xd0), (const float *)(d8 + 0xc4)); g_level_frame = 1; }
         }
-        w3d_render_scene(desc, gw, gh, cr.right - cr.left, cr.bottom - cr.top);
+        w3d_render_scene(desc, gw, gh, rw, rh);
         memcpy(vr, keep, sizeof keep);
         g_drawn2d = 1;
         double d3 = now_ms() - t0;

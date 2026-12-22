@@ -448,4 +448,5 @@ Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening li
 - lights on doors and platforms, shadows from dynamic lights (CastShadows).
 
 ## Resolution, supersampling, antialiasing (research done 22 Dec 2026)
-Plan in docs/resolution-plan.md; waiting for Paul's choices (defaults, square-pixel option).
+docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling) is in renderer test 99, waiting for Paul's test.
+Next: part B, antialiasing (default 2x) with cut-out textures.

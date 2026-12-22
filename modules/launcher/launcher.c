@@ -7,11 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "settings.h"
+#include "../renderer/res3d.h"
 #include "bindings.h"
 #include "../dinput/padlogic.h"
 #include "../dinput/padsrc.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 19)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 20)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_SETTING0 = 1000 };
@@ -149,6 +150,22 @@ static void mon_set_res_default(void)
     if (m) settings_set_monitor_default(m->r.right - m->r.left, m->r.bottom - m->r.top);
 }
 
+/* the window the game will have, as set now: the monitor, or the chosen window size */
+static void game_window_size(int *w, int *h)
+{
+    int windowed = 0, rw = 0, rh = 0;
+    for (int k = 0; k < g_nsettings; k++) {
+        const Setting *s = &g_settings[k];
+        if (s->type == ST_RES) { rw = atoi(s->cur); rh = atoi(s->cur2); }
+        else if (s->src == SRC_AUTOEXEC && s->key && !strcmp(s->key, "Windowed")) windowed = atoi(s->cur) == 1;
+    }
+    const MonInfo *m = mon_find(mon_current_dev());
+    if (!m) m = mon_primary();
+    if (windowed && rw > 0 && rh > 0) { *w = rw; *h = rh; }
+    else if (m) { *w = m->r.right - m->r.left; *h = m->r.bottom - m->r.top; }
+    else { *w = 1920; *h = 1080; }
+}
+
 static void fill_combo(int i)
 {
     Setting *s = &g_settings[i];
@@ -211,6 +228,11 @@ static void fill_combo(int i)
         char items[16][160]; int n = split(s->choices, items, 16), any = 0;
         for (int k = 0; k < n; k++) {
             char v[RM_VAL], l[160]; choice_value(items[k], v, sizeof v, l, sizeof l);
+            if (s->flags & F_3DSIZE) {
+                int ww, wh, rw, rh; size_t n0 = strlen(l);
+                game_window_size(&ww, &wh); res3d_size(v, ww, wh, &rw, &rh);
+                snprintf(l + n0, sizeof l - n0, " (%d x %d)", rw, rh);
+            }
             int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
             SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)k);
             if (!(s->flags & F_LATER) && val_equal(v, s->cur)) { sel = idx; any = 1; }
@@ -875,6 +897,8 @@ static void on_setting(int i, int code)
     default: return;
     }
     if (s->src == SRC_PROXY && !strcmp(s->key, "Enabled") && controller_on()) bindings_pad_on(NULL);
+    if (s->tab == TAB_DISPLAY && (s->type == ST_RES || s->type == ST_MONITOR || !strcmp(s->key, "Windowed")))
+        for (int r = 0; r < g_nsettings; r++) if (g_settings[r].flags & F_3DSIZE) fill_combo(r);     /* the sizes changed */
     update_label(i);
     update_status();
 }

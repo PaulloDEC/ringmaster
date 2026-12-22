@@ -115,7 +115,16 @@ int main(int argc, char **argv)
     wglMakeCurrent(dc, wglCreateContext(dc));
     w3d_init(rs, tlog, 0, 0);
     if (argc > 5 && !strcmp(argv[1], "snap")) return snap(argc, argv);
-    if (argc > 1) { glGenBuffers_ = NULL; printf("(no vertex buffers)\n"); }
+    if (argc > 1 && !strcmp(argv[1], "fbo")) {      /* everything into an off-screen picture, as with [Display] Resolution3D */
+#define F(r, n, a) r (APIENTRY *n) a = (void *)wglGetProcAddress(#n)
+        F(void, glGenFramebuffers, (GLsizei, GLuint *)); F(void, glBindFramebuffer, (GLenum, GLuint)); F(void, glGenRenderbuffers, (GLsizei, GLuint *));
+        F(void, glBindRenderbuffer, (GLenum, GLuint)); F(void, glRenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei));
+        F(void, glFramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)); F(GLenum, glCheckFramebufferStatus, (GLenum));
+        GLuint fb, rb[2]; glGenFramebuffers(1, &fb); glGenRenderbuffers(2, rb); glBindFramebuffer(0x8D40, fb);
+        glBindRenderbuffer(0x8D41, rb[0]); glRenderbufferStorage(0x8D41, GL_RGBA8, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x8CE0, 0x8D41, rb[0]);
+        glBindRenderbuffer(0x8D41, rb[1]); glRenderbufferStorage(0x8D41, 0x88F0, 512, 512); glFramebufferRenderbuffer(0x8D40, 0x821A, 0x8D41, rb[1]);
+        printf("(off-screen picture, status %x)\n", glCheckFramebufferStatus(0x8D40));
+    } else if (argc > 1) { glGenBuffers_ = NULL; printf("(no vertex buffers)\n"); }
     const uint8_t R[3] = { 200, 0, 0 }, G[3] = { 0, 200, 0 }, B[3] = { 0, 0, 200 }, W[3] = { 200, 200, 200 };
     mktex(0, R, G); mktex(1, B, B); mktex(2, W, W); mktex(3, W, W);
     lmap[0] = lmap[1] = 4; for (int i = 0; i < 16; i++) ((uint16_t *)(lmap + 2))[i] = 0xffff;

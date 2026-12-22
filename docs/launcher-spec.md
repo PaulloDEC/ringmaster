@@ -50,9 +50,10 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 | Control | Choices | Stored as | Default |
 |---|---|---|---|
 | Brightness *(later)* | slider | autoexec `Gamma` | 1.0 |
-| Anti-aliasing *(later)* | Off / 2x / 4x / 8x | ringmaster_ren.ini | Off |
+| Anti-aliasing *(later)* | Off / 2x / 4x / 8x | ringmaster_ren.ini | 2x |
 | Texture filtering | Nearest / Bilinear (original) / Trilinear / Anisotropic 2x, 4x, 8x, 16x | ringmaster_ren.ini `[Display] TextureFilter` 0-6 | Trilinear (2) |
-| 3D render scale *(later)* | 50-200 % | ringmaster_ren.ini | 100 % |
+| 3D resolution | 50-400 % or 240-720 lines, each with its size in pixels | ringmaster_ren.ini `Resolution3D` | 100 |
+| Low-resolution scaling | Smooth / Crisp pixels | ringmaster_ren.ini `Filter3D` 1 / 2 | Smooth |
 | Detail level | Low / Medium / High (the game's Global Detail) | autoexec `c_GlobalDetail` | High (2) |
 | Particles, special effects, weapon effects, head bob, screen flashes | on / off each | autoexec `c_Detail...` | on |
 | Water ripples | on / off | autoexec `c_DetailPolyGrids` | on (note: water not drawn yet) |

@@ -325,6 +325,28 @@ HRESULT WINAPI DllCanUnloadNow(void)
     return f ? f() : S_FALSE;
 }
 
+/* Windows display scaling. client.exe never says it can handle it, so on a scaled screen Windows
+   may report a smaller monitor and stretch the game's window: blurry, whatever the resolution.
+   It has to be said before the process makes its first window; client.exe imports this DLL, so
+   DllMain is early enough. Fails harmlessly when something (a manifest, the exe's Compatibility
+   settings) has already decided. */
+static void dpi_aware(void)
+{
+    typedef BOOL (WINAPI *PFN_Ctx)(HANDLE);
+    typedef BOOL (WINAPI *PFN_Old)(void);
+    HMODULE u = GetModuleHandleA("user32.dll");
+    PFN_Ctx ctx = u ? (PFN_Ctx)(void *)GetProcAddress(u, "SetProcessDpiAwarenessContext") : NULL;
+    PFN_Old old = u ? (PFN_Old)(void *)GetProcAddress(u, "SetProcessDPIAware") : NULL;
+    PFN_Old is = u ? (PFN_Old)(void *)GetProcAddress(u, "IsProcessDPIAware") : NULL;
+    int before = is ? is() : -1;
+    const char *how = "not available";
+    if (ctx && ctx((HANDLE)-4)) how = "per monitor (v2)";
+    else if (ctx && ctx((HANDLE)-3)) how = "per monitor";
+    else if (old && old()) how = "system";
+    else if (old) how = "already decided";
+    logf_("display scaling: %s; the process %s aware before, %s now", how, before > 0 ? "was" : "wasn't", is && is() ? "is" : "isn't");
+}
+
 /* ---------------------------------------------------------- DllMain */
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
@@ -346,8 +368,9 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         if (g_drainLogMax < 0) g_drainLogMax = 0;
         if (GetPrivateProfileIntA("Proxy", "Log", 1, ini)) g_log = fopen(logp, "w");
         char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
-        logf_("kpc_dinput proxy v19 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
+        logf_("kpc_dinput proxy v20 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
               exe, g_mode, g_coalesce, g_mouseRaw, g_drainLogMax);
+        if (GetPrivateProfileIntA("Proxy", "DpiAware", 1, ini)) dpi_aware();
         pad_load_settings(ini);
         if (GetPrivateProfileIntA("Proxy", "PreciseTimer", 1, ini))
             logf_("precise frame clock: %s", pt_install() ? "installed (GetTickCount -> 1 ms timer)" : "FAILED (import not found)");

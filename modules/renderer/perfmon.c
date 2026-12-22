@@ -229,7 +229,7 @@ static const char *const FONT[][7] = {
     { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },   /* Z */
 };
 
-#define LINES 9
+#define LINES 10
 #define COLS 32
 #define CW 6                  /* glyph cell, pixels (5 + 1 gap) */
 #define CH 9                  /* line height */
@@ -237,7 +237,8 @@ static const char *const FONT[][7] = {
 #define TH (LINES * CH + 3)
 static uint32_t g_pix[TW * TH];
 static GLuint g_tex;
-void pm_gl_lost(void) { g_tex = 0; }
+static void gpu_lost(void);
+void pm_gl_lost(void) { g_tex = 0; gpu_lost(); }
 static uint32_t g_line_col[LINES];
 
 static void put_text(int line, const char *s, uint32_t col)
@@ -291,6 +292,45 @@ static int mouse_rates(double now, double *moving, double *reports)
     return have;
 }
 
+/* ---- the graphics card's own time for a frame (GL timer queries), and the 3D view's size */
+static int g_3dw, g_3dh;
+void pm_3d_size(int w, int h) { g_3dw = w; g_3dh = h; }
+typedef void (APIENTRY *PFN_GenQ)(GLsizei, GLuint *);
+typedef void (APIENTRY *PFN_BeginQ)(GLenum, GLuint);
+typedef void (APIENTRY *PFN_EndQ)(GLenum);
+typedef void (APIENTRY *PFN_GetQi)(GLuint, GLenum, GLuint *);
+typedef void (APIENTRY *PFN_GetQ64)(GLuint, GLenum, uint64_t *);
+static PFN_GenQ q_gen; static PFN_BeginQ q_begin; static PFN_EndQ q_end; static PFN_GetQi q_geti; static PFN_GetQ64 q_get64;
+#define NQ 6
+static GLuint g_q[NQ]; static unsigned g_qi, g_qread; static int g_qstate, g_qopen;    /* 0 not looked, 1 ready, -1 none */
+static double g_gpu_ms = -1;
+void pm_gpu_begin(void)
+{
+    if (!g_pm_on) { g_gpu_ms = -1; return; }
+    if (!g_qstate) {
+        q_gen = (PFN_GenQ)(void *)wglGetProcAddress("glGenQueries"); q_begin = (PFN_BeginQ)(void *)wglGetProcAddress("glBeginQuery");
+        q_end = (PFN_EndQ)(void *)wglGetProcAddress("glEndQuery"); q_geti = (PFN_GetQi)(void *)wglGetProcAddress("glGetQueryObjectuiv");
+        q_get64 = (PFN_GetQ64)(void *)wglGetProcAddress("glGetQueryObjectui64v");
+        g_qstate = q_gen && q_begin && q_end && q_geti && q_get64 ? 1 : -1;
+        if (g_qstate > 0) q_gen(NQ, g_q);
+        g_qi = g_qread = 0;
+    }
+    if (g_qstate < 0) return;
+    while (g_qread < g_qi) {                    /* results arrive a frame or more later */
+        GLuint ok = 0; uint64_t ns = 0;
+        q_geti(g_q[g_qread % NQ], 0x8867 /* available */, &ok);
+        if (!ok) break;
+        q_get64(g_q[g_qread % NQ], 0x8866 /* result */, &ns);
+        g_qread++;
+        double ms = ns / 1e6;
+        g_gpu_ms = g_gpu_ms < 0 ? ms : g_gpu_ms * 0.95 + ms * 0.05;
+    }
+    if (g_qi - g_qread >= NQ) return;
+    q_begin(0x88BF /* GL_TIME_ELAPSED */, g_q[g_qi % NQ]); g_qopen = 1;
+}
+static void gpu_lost(void) { g_qstate = 0; g_qopen = 0; g_gpu_ms = -1; }
+void pm_gpu_end(void) { if (g_qopen) { q_end(0x88BF); g_qopen = 0; g_qi++; } }
+
 static void build_text(double now)
 {
     PmStats s, l;
@@ -303,7 +343,11 @@ static void build_text(double now)
     snprintf(b[2], 64, "JITTER %4.2f MS  HITCHES %u", s.jitter, hit);
     snprintf(b[3], 64, "BUSY %5.2f MS  (MAX %4.0f FPS)", s.busy, s.busy > 0.05 ? 1000.0 / s.busy : 0.0);
     snprintf(b[4], 64, "GAME %4.1f  3D %4.1f  2D %4.1f", s.game, s.t3d, s.t2d);
-    snprintf(b[5], 64, "WAIT %4.1f MS (DISPLAY/GPU)", s.wait);
+    if (g_gpu_ms >= 0) snprintf(b[5], 64, "WAIT %4.1f  GRAPHICS CARD %4.1f", s.wait, g_gpu_ms);
+    else snprintf(b[5], 64, "WAIT %4.1f MS (DISPLAY/GPU)", s.wait);
+    if (g_3dw > 0) snprintf(b[9], 64, "3D SIZE %d X %d", g_3dw, g_3dh);
+    else snprintf(b[9], 64, "3D SIZE: NO LEVEL YET");
+    g_line_col[9] = WHITE;
     double cr_ = 0, cs_ = 0, cut = 0, cum = 0;
     int moving = camera_stats(now, 1000.0, &cr_, &cs_, &cut, &cum);
     if (moving) snprintf(b[6], 64, "CAMERA %3.0f/S  STILL %2.0f%%", cr_, cs_);
