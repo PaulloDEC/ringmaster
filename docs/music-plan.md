@@ -1,6 +1,6 @@
-# Replacing DirectMusic (research, 23 Dec 2026)
+# Ringmaster's music player (researched and built 23 Dec 2026)
 
-Question (Paul): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Nothing is built into Ringmaster yet.
+Question (Paul): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Built the same day, `modules/music`, proxy v25.
 
 ## Where the music code is
 There is no music module to replace. `cshell.dll` talks to Windows' DirectMusic directly (class at `0x201c8e00`, about 60 short functions,
@@ -22,7 +22,7 @@ stop; volume; pause and resume; groove level (from one place). Compiled in but n
 | Controllers | pitch bend, volume, modulation, channel pressure. 99.9% are single steps, not ramps |
 | Sample banks | 16, DLS level 1: 122 instruments, 744 samples, nearly all 16-bit mono at up to 22 kHz, 3 in ADPCM |
 
-## The test (`tools/music_probe`)
+## The test (first test, since replaced by `modules/music/test/render.c`)
 A player of 164 lines, written from scratch, reads the game's files and writes a WAV. Eight pieces tried: all played, 4 notes in about 6,700 outside every
 key range, 28 voices at most, over 100 times faster than real time. Not judged yet against the original by ear.
 Over all files 99.4% of the chord notes land in a key range with the chord's root at 0. Other roots score nearly as well, so the root is NOT proven by this.
@@ -33,12 +33,22 @@ Over all files 99.4% of the chord notes land in a key range with the chord's roo
    that logs the notes DirectMusic plays.
 2. **boss1** uses five General MIDI instruments from Windows' own bank (`gm.dls`, Roland; can't be shipped). On Windows the file is there; on the Deck a free
    replacement or leaving them out. `song5-8` asks for three instruments its bank doesn't have (82 notes).
-3. Several banks share one id (5 ids for 16 files), so they must be found by folder, not by id.
+3. Several banks share one id (5 ids for 16 files), so they must be foun## How it is built (`modules/music`)
+- `musicfile.c` reads banks, styles and templates. `player.c` picks patterns and variations and makes the sound (own synthesiser, 44.1 kHz). Both plain C, no Windows.
+- `dmusic.c` takes DirectMusic's place: the game's import of `CoCreateInstance` is pointed at us, and for the performance, loader and composer it gets our objects,
+  with the same function tables. No byte of the game's code is changed, its playlist, saves and scripts go on as before. (The first plan was to replace
+  the game's own small functions; this needs fewer assumptions.) Sound goes out by waveOut on a thread of its own; the device is open only while music plays.
+- `[Sound] MusicPlayer`: 0 automatic (ours under Wine, DirectMusic on Windows), 1 ours, 2 DirectMusic. Launcher: Sound tab, "Music player".
+- `gm/brass.dls`: boss 1's missing instruments, cut from FluidR3 GM (MIT) by `tools/make_gm_bank.py`; Windows' `gm.dls` is used instead where there is one.
+- Found while building: of a part's 32 variations only the ones with a chord flag set are in use (bits below 28; `0x20000000` alone = switched off). The banks connect
+  nothing to the LFO: no vibrato. Notes without a sample are drum hits the authors gave none, not ours to fix.
 
-## Where to cut in
-Preferred: at the game's own small functions (load, compose, start, stop, volume, pause), like the other cshell fixes in the proxy. The playlist above stays the game's,
-so saves, level scripts and the console keep working. The alternative, posing as DirectMusic's COM objects, is more code for no gain.
-Sound output on a thread of its own, separate from Miles.
+Tests: `make test` in modules/dinput (made-up style: switches, stops, pauses to the sample, damaged files). `test/render.c` with the real Music folder: 46 styles, all
+of the right length, none clipped, about 160 times faster than real time. `test/drive_game.c`: in the real game under Wine, loads song 2 and boss 1 and steps through intensity,
+volume, pause and stop by the game's own functions. In about 45 starts of the game the script twice failed to get past the movies, both before the device was opened late; cause not found.
+
+Not settled without a recording from Windows: overall loudness (`HEADROOM`), whether a pattern may come twice in a row, reverb (DirectMusic may add some), what
+channel 11 of boss1-4 plays (no instrument set; silent here), curves of volume and envelopes (as the DLS standard has them).
 
 ## Not our own code
 - GothicKit/dmusic (MIT licence, C, about 6,500 lines with its synthesiser, still maintained, made for Gothic): plays styles, has no composer from templates (we don't
@@ -46,6 +56,5 @@ Sound output on a thread of its own, separate from Miles.
 - Microsoft's DLLs by `protontricks <id> directmusic`: works for other games, among them No One Lives Forever, also LithTech. A step each player has to do by hand, and not ours to ship.
   Whether this game plays that way is not tested (needs `MusicUnderWine=1`).
 
-## Steps
-1. Player module with an offline test (every style, no lost notes). 2. Reference from Windows, adjust. 3. Hook into the game, behind a setting: on by default on the
-Deck, optional on Windows (there it could later replace DirectMusic too). 4. boss1's instruments.
+## Next
+Compare with Paul's recordings, adjust. When it matches: ours by default on Windows too, DirectMusic kept as a choice.

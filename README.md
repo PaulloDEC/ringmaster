@@ -58,7 +58,7 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 
 - Only the US release is supported. Ringmaster checks before it changes anything, and leaves other versions alone.
 - Multiplayer isn't something we've worked on or tested. Its files are all still there if you'd like to experiment.
-- The game runs on the Steam Deck, but without music: the game plays its music through an old part of Windows that Proton hasn't finished. It's still being tested there.
+- The game runs on the Steam Deck, music included, but it's still being tested there. The original plays its music through an old part of Windows that Proton hasn't finished, so Ringmaster brings its own music player, which reads the game's own music files.
 
 Found a bug? Please [open an issue](../../issues). A screenshot and `ringmaster_ren.log` from the game folder help a lot.
 
@@ -129,4 +129,4 @@ This is an unofficial fan project. It isn't affiliated with or endorsed by KISS,
 
 ## Licence
 
-Ringmaster's own code is under the [MIT licence](LICENSE). The font in the launcher on Linux is [Selawik](modules/launcher/font/LICENSE.txt), by Microsoft, under the SIL Open Font License. The MIT licence doesn't cover the game or its official update, or the decompiled excerpts in `docs/decomp/`, which are there for reference.
+Ringmaster's own code is under the [MIT licence](LICENSE). The font in the launcher on Linux is [Selawik](modules/launcher/font/LICENSE.txt), by Microsoft, under the SIL Open Font License. Four brass and lead instruments in the music player (`modules/music/gm`) are cut from [FluidR3 GM](modules/music/gm/LICENSE.txt) by Frank Wen, MIT licence. The MIT licence doesn't cover the game or its official update, or the decompiled excerpts in `docs/decomp/`, which are there for reference.

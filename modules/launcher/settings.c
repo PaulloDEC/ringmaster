@@ -173,10 +173,10 @@ Setting g_settings[] = {
       "SmoothPanning", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Music", NULL, "c_DisableMusic", ST_CHECK, "0", "0|1", 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Music volume", "0-100", "c_MusicVol", ST_NUMBER, "50", NULL, 0, 100, 0),
-    S(TAB_SOUND, "Music and movies", "Music quality", "The music is played live by Windows' synthesizer. The original leaves it at 22 kHz; 44 kHz can sound clearer.",
+    S(TAB_SOUND, "Music and movies", "Music quality", "The music is played live by a synthesizer. The original leaves it at 22 kHz; 44 kHz can sound clearer.",
       "MusicRate", ST_COMBO, "44100", "44100=High (44 kHz)|0=Original (22 kHz)", 0, 0, 0),
-    S(TAB_SOUND, "Music and movies", "Music on Steam Deck", "Only matters on the Steam Deck and Linux. Proton can't play this game's music yet, and trying crashes the game, so "
-      "it is left out there. Tick this to try again with a newer Proton.", "MusicUnderWine", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    S(TAB_SOUND, "Music and movies", "Music player", "Windows' own is the original way. Ringmaster's plays the same music files without it, and is new. Automatic: Windows' on a PC, "
+      "Ringmaster's on the Steam Deck and Linux, where the original way crashes the game.", "MusicPlayer", ST_COMBO, "0", "0=Automatic|1=Ringmaster's|2=Windows' own (DirectMusic)", 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
 
     /* ---- Controls */

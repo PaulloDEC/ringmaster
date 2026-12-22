@@ -3,6 +3,7 @@
 #include "pad.h"
 #include "precisetime.h"
 #include "uiscale.h"
+#include "../music/dmusic.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -170,7 +171,7 @@ int gamefix_nomusic(BYTE *cs)
     static const BYTE old[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D, 0xF8 }, fix[] = { 0x31, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
     return put_code(cs + 0xCE646, old, fix, sizeof old);
 }
-static int g_nomusic;
+static int g_nomusic, g_player;
 
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
@@ -182,11 +183,15 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
-    if (m && is_cshell((const BYTE *)m) && g_nomusic)
-        logf_("[music] Wine or Proton can't play this game's music: %s", gamefix_nomusic((BYTE *)m) ? "music left out" : "not applied (already done, or other code there)");
+    if (m && is_cshell((const BYTE *)m) && g_player) {
+        g_player = music_install(m, g_rate ? g_rate : 22050, logf_);
+        logf_("[music] Ringmaster's own player: %s", g_player ? "in DirectMusic's place" : "not applied");
+    }
+    if (m && is_cshell((const BYTE *)m) && g_nomusic && !g_player)
+        logf_("[music] Wine or Proton can't play this game's music by DirectMusic: %s", gamefix_nomusic((BYTE *)m) ? "music left out" : "not applied (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_ui)
         logf_("[ui] menu and HUD hooks: %s", uiscale_cshell((BYTE *)m) ? "in place" : "left out (already done, or other code there)");
-    if (m && is_cshell((const BYTE *)m) && g_rate)
+    if (m && is_cshell((const BYTE *)m) && g_rate && !g_player)
         logf_("[music] game code loaded: synthesizer request %s", gamefix_cshell((BYTE *)m, g_rate) ? "changed" : "left alone (already done, or other code there)");
     SetLastError(err);
     return m;
@@ -199,7 +204,8 @@ void gamefix_install(const char *ini)
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");
     if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
         logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
-    { HMODULE nt = GetModuleHandleA("ntdll.dll"); g_nomusic = nt && GetProcAddress(nt, "wine_get_version") && !GetPrivateProfileIntA("Sound", "MusicUnderWine", 0, ini); }
+    { HMODULE nt = GetModuleHandleA("ntdll.dll"); int wine = nt && GetProcAddress(nt, "wine_get_version"), want = (int)GetPrivateProfileIntA("Sound", "MusicPlayer", 0, ini);
+      g_player = want == 1 || (want != 2 && wine); g_nomusic = wine && want != 2; }
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;
