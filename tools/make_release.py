@@ -1,238 +1,104 @@
 #!/usr/bin/env python3
 """
-make_release.py - build the player package: the official US 1.13 update files plus Ringmaster,
-as one zip to extract over a US 1.0 (or 1.13) install, with install / backup / revert notes.
+make_release.py - build the Ringmaster.exe players download: launcher, installer and every file it installs.
 
-    python tools/make_release.py --game <folder with the 1.13 files> \
-        --ringmaster <ringmaster_testNN.zip from tools/make_package.sh> --out <release.zip> \
-        [--version "0.1 (fan test 1)"]
+    python tools/make_release.py --official <folder or patch_bundler zip with the 1.13 files> \
+        --out <Ringmaster.exe> [--version 0.2]
 
---game can be a patched game folder: only the files the 1.13 update adds or changes are taken
-from it, and each must match the 1.13 hash in patcher/manifests/us_1.0_to_1.13.json exactly
-(CLIENT.EXE may also already carry the frame-time fix). Anything else stops the build, so a
-locally edited default.cfg or a test build never ends up in a release.
+Run after `make` in modules/renderer, modules/dinput and modules/launcher. The official files are checked
+against patcher/manifests/us_1.0_to_1.13.json; anything else stops the build. They are never stored in the
+repository, so releases are built where those files are (not by GitHub Actions).
 
+The files go in a pack behind the program (read by modules/launcher/install.c):
+  "RMPACK01" u32 count u32 build char version[32]
+  count x { char path[64]; u32 kind, size, packed, off; u8 sha[32], sha10[32], alt[32] }
+  the data, each file raw deflate
+  "RMPKEND1" u64 start of the pack u32 its length u32 build
 Python 3 standard library only.
 """
-import argparse
-import datetime
-import hashlib
-import io
-import json
-import sys
-import zipfile
+import argparse, hashlib, json, struct, subprocess, sys, zipfile, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFEST = ROOT / "patcher" / "manifests" / "us_1.0_to_1.13.json"
-
-# Left out of the release: the GameSpy Arcade installer the 1.13 update bundled.
-EXCLUDE = {"aphexinstallfull10b5.exe"}
-
+MAN = ROOT / "patcher" / "manifests"
+OFFICIAL, RINGMASTER, INI, BASE = 1, 2, 3, 4
+EXCLUDE = {"aphexinstallfull10b5.exe"}          # the GameSpy Arcade installer: that service is gone
+NONE = bytes(32)
 # binpatches/client_frame_time.md
-CLIENT_113 = "16131ccf2f80a7569a347f8311158b38bab816e6d08a0c1d9a6e861df472f156"
 CLIENT_FIXED = "fefa58486ed15311bcf67fcd387a5e1dfdaa54a25cac6e7c94995f0e6248f287"
 CLIENT_PATCH = [(0x664ba, bytes.fromhex("c078d301"), bytes.fromhex("f474d301")),
                 (0x664cf, bytes.fromhex("c078d301"), bytes.fromhex("f474d301"))]
-
-RINGMASTER_FILES = ["d3d.ren", "ringmaster_ren.ini", "dinput.dll", "dinput_proxy.ini", "Ringmaster.exe"]
-# must sit next to CLIENT.EXE (it checks)
-EXTRA_FILES = [("tools/start_original_renderer.bat", "start_original_renderer.bat")]
+OURS = [("d3d.ren", RINGMASTER, "modules/renderer/build/d3d.ren"), ("dinput.dll", RINGMASTER, "modules/dinput/build/dinput.dll"),
+        ("ringmaster_ren.ini", INI, "modules/renderer/ringmaster_ren.ini"), ("dinput_proxy.ini", INI, "modules/dinput/build/dinput_proxy.ini")]
 
 
-def sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+def sha(d): return hashlib.sha256(d).digest()
 
 
-def find_case_insensitive(folder: Path, rel: str) -> Path | None:
-    cur = folder
-    for part in rel.split("/"):
-        if not cur.is_dir():
-            return None
-        match = [p for p in cur.iterdir() if p.name.lower() == part.lower()]
-        if not match:
-            return None
-        cur = match[0]
-    return cur if cur.is_file() else None
+def official_files(src: Path):
+    """{sha256 hex: data} of everything in a folder or zip"""
+    if src.is_dir():
+        return {hashlib.sha256(d).hexdigest(): d for d in (p.read_bytes() for p in src.rglob("*") if p.is_file() and p.stat().st_size < 64 << 20)}
+    with zipfile.ZipFile(src) as z:
+        return {hashlib.sha256(d).hexdigest(): d for d in (z.read(n) for n in z.namelist() if not n.endswith("/"))}
 
 
-def patch_client(data: bytes) -> bytes:
-    b = bytearray(data)
-    for off, old, new in CLIENT_PATCH:
-        if b[off:off + 4] != old:
-            raise SystemExit(f"CLIENT.EXE: unexpected bytes at {off:#x}; not patching")
-        b[off:off + 4] = new
-    out = bytes(b)
-    if sha256(out) != CLIENT_FIXED:
-        raise SystemExit("CLIENT.EXE: patched result has the wrong hash")
-    return out
+def build_pack(official: Path, build: int, version: str, rez_sha=None):
+    ten = json.load(open(MAN / "us_1.0_full_install.json")); sizes = {k.lower(): v for k, v in json.load(open(MAN / "us_1.0_sizes.json")).items()}
+    upd = json.load(open(MAN / "us_1.0_to_1.13.json")); have = official_files(official)
+    old = {k: bytes.fromhex(v["sha256"]) for k, v in ten.items()}
+    files, missing = [], []
+    alt_ren = NONE
+    for e in upd["added"] + upd["modified"]:
+        low = e["path"].lower(); new = bytes.fromhex(e["sha256"])
+        if low in EXCLUDE: continue
+        if low == "d3d.ren": alt_ren = new; continue          # Ringmaster's own goes in its place
+        d = have.get(e["sha256"])
+        if d is None: missing.append(e["path"]); continue
+        alt = NONE
+        if low == "client.exe":
+            b = bytearray(d)
+            for off, a, z in CLIENT_PATCH:
+                assert b[off:off + 4] == a
+                b[off:off + 4] = z
+            alt, d = new, bytes(b)
+            assert hashlib.sha256(d).hexdigest() == CLIENT_FIXED
+        files.append((e["path"], OFFICIAL, d, sha(d), old.get(low, NONE), alt))
+    if missing: sys.exit("official 1.13 files not found: " + ", ".join(missing))
+    for path, kind, src in OURS:
+        d = (ROOT / src).read_bytes()
+        files.append((path, kind, d, sha(d), old.get(path, NONE), alt_ren if path == "d3d.ren" else NONE))
+    changed = {e["path"].lower() for e in upd["modified"]}
+    for low, v in ten.items():
+        if low in changed: continue
+        h = bytes.fromhex(v["sha256"])
+        if low == "psycho.rez" and rez_sha: h = rez_sha
+        files.append((v["path"], BASE, None, h, h, NONE))
+    table, data = b"", b""; start = 48 + 176 * len(files)
+    for path, kind, d, h, h10, alt in files:
+        p = path.replace("/", "\\").encode(); assert len(p) < 64
+        z = b""
+        if d is not None:
+            c = zlib.compressobj(9, zlib.DEFLATED, -15, 9); z = c.compress(d) + c.flush()
+        table += struct.pack("<64sIIII32s32s32s", p, kind, len(d) if d is not None else sizes[path.lower()], len(z), start + len(data), h, h10, alt)
+        data += z
+    return struct.pack("<8sII32s", b"RMPACK01", len(files), build, version.encode()) + table + data
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", required=True, type=Path, help="folder holding the official 1.13 files")
-    ap.add_argument("--ringmaster", required=True, type=Path, help="Ringmaster package zip (tools/make_package.sh)")
-    ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--version", default="0.1", help="release name shown in the notes")
-    ap.add_argument("--manifest", type=Path, default=MANIFEST, help=argparse.SUPPRESS)   # tests only
-    args = ap.parse_args()
-
-    man = json.loads(args.manifest.read_text())
-    added = [e for e in man["added"] if e["path"].lower() not in EXCLUDE]
-    modified = [e for e in man["modified"]]
-
-    files: list[tuple[str, bytes]] = []       # (name in zip, data)
-    problems = []
-
-    # --- official 1.13 files
-    for entry in added + modified:
-        rel = entry["path"]
-        if rel.lower() == "d3d.ren":
-            continue                          # replaced by Ringmaster's; the original goes in as d3d_original.ren
-        p = find_case_insensitive(args.game, rel)
-        if not p:
-            problems.append(f"missing: {rel}")
-            continue
-        data = p.read_bytes()
-        h = sha256(data)
-        name = p.relative_to(args.game).as_posix()
-        if rel.lower() == "client.exe":
-            if h == CLIENT_113:
-                data = patch_client(data)
-            elif h != CLIENT_FIXED:
-                problems.append(f"{name}: neither the 1.13 file nor 1.13 with the frame-time fix")
-                continue
-        elif h != entry["sha256"]:
-            problems.append(f"{name}: not the official 1.13 file (hash {h[:12]}..., want {entry['sha256'][:12]}...)")
-            continue
-        files.append((name, data))
-
-    d3d = next(e for e in modified if e["path"].lower() == "d3d.ren")
-    p = find_case_insensitive(args.game, "d3d_original.ren") or find_case_insensitive(args.game, "d3d.ren")
-    if p and sha256(p.read_bytes()) == d3d["sha256"]:
-        files.append(("d3d_original.ren", p.read_bytes()))
-    else:
-        problems.append("the original 1.13 d3d.ren (as d3d_original.ren or d3d.ren) not found")
-
-    # --- Ringmaster
-    with zipfile.ZipFile(args.ringmaster) as z:
-        names = {n.lower(): n for n in z.namelist()}
-        for f in RINGMASTER_FILES:
-            if f.lower() not in names:
-                problems.append(f"Ringmaster package lacks {f}")
-                continue
-            files.append((f, z.read(names[f.lower()])))
-        versions = z.read(names["versions.txt"]).decode("utf-8", "replace") if "versions.txt" in names else ""
-    for src, dst in EXTRA_FILES:
-        files.append((dst, (ROOT / src).read_bytes()))
-
-    if problems:
-        print("Release not built:")
-        for p in problems:
-            print("  -", p)
-        return 1
-
-    # --- notes
-    replaced = sorted([e["path"] for e in modified], key=str.lower)
-    new = sorted([e["path"] for e in added], key=str.lower) + ["d3d_original.ren", "dinput.dll", "dinput_proxy.ini",
-                                                              "ringmaster_ren.ini", "Ringmaster.exe",
-                                                              "start_original_renderer.bat", "Ringmaster README.txt",
-                                                              "Ringmaster files.txt"]
-    today = datetime.date.today().isoformat()
-    readme = README.format(version=args.version, date=today,
-                           backup="\n".join("    " + r.replace("/", "\\") for r in replaced),
-                           new="\n".join("    " + n.replace("/", "\\") for n in new))
-    files.append(("Ringmaster README.txt", readme.replace("\n", "\r\n").encode()))
-    listing = [f"Ringmaster {args.version} - files in this package ({today})", "",
-               "SHA-256                                                           file"]
-    for name, data in sorted(files, key=lambda f: f[0].lower()):
-        listing.append(f"{sha256(data)}  {name}")
-    listing += ["", "Components:", versions.strip()]
-    files.append(("Ringmaster files.txt", "\r\n".join(listing).encode()))
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(args.out, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, data in files:
-            z.writestr(name, data)
-    print(f"built {args.out} ({len(files)} files)")
-    return 0
+def attach(exe: bytes, pack: bytes, build: int) -> bytes:
+    assert exe[-24:-16] != b"RMPKEND1"
+    return exe + pack + struct.pack("<8sQII", b"RMPKEND1", len(exe), len(pack), build)
 
 
-README = """RINGMASTER {version} for KISS Psycho Circus: The Nightmare Child
-======================================================================
-Package built {date}. Test release for experienced players: please report anything that looks or
-behaves differently from the original game.
+def main():
+    a = argparse.ArgumentParser(); a.add_argument("--official", type=Path, required=True); a.add_argument("--out", type=Path, required=True)
+    a.add_argument("--version", default="0.2"); a.add_argument("--build", type=int); a = a.parse_args()
+    build = a.build or int(subprocess.check_output(["git", "-C", str(ROOT), "rev-list", "--count", "HEAD"]))
+    pack = build_pack(a.official, build, a.version)
+    exe = attach((ROOT / "modules/launcher/build/Ringmaster.exe").read_bytes(), pack, build)
+    a.out.parent.mkdir(parents=True, exist_ok=True); a.out.write_bytes(exe)
+    print(f"built {a.out}: {len(exe) / 1e6:.1f} MB, build {build}, SHA-256 {hashlib.sha256(exe).hexdigest()}")
 
-Ringmaster brings the game up to the official 1.13 update and adds a new renderer (OpenGL, any
-resolution, widescreen, high frame rates), an input fix (no startup crash, smooth mouse), a
-launcher (Ringmaster.exe) and fixes for bugs that appear on modern PCs, such as cutscenes running
-fast above 100 fps.
-
-WHAT YOU NEED
-- KISS Psycho Circus, US version 1.0 (from the CD) or 1.13, fully installed.
-  Other language versions are not supported yet.
-- Windows 10 or 11.
-
-1. BACK UP FIRST
-----------------
-Close the game. In your game folder (the one with CLIENT.EXE), make a folder called
-"Backup before Ringmaster" and COPY these files into it - this package replaces them:
-
-{backup}
-
-Also copy these, if you have them (your settings and saved games):
-
-    autoexec.cfg
-    profiles\\ (folder)
-    save\\ (folder: your saved games)
-
-Simplest of all, if you have the space: copy the whole game folder somewhere safe.
-
-2. INSTALL
-----------
-Extract everything in this zip into the game folder, next to CLIENT.EXE, and allow it to
-replace the existing files.
-
-3. PLAY
--------
-Start Ringmaster.exe (from now on, use it instead of the game's own launcher or psycho.exe).
-- Play starts the game. Settings are on the tabs; hover over any setting to see what it does.
-- Open the Check tab once: it lists anything in your setup that works against Ringmaster
-  (left-over settings from the old launcher, an engine frame cap, and so on), each fixable with
-  one click. Nothing is written until you press Save or Play.
-- The game may show the original's resolution setting; Ringmaster always draws the 3D view at
-  your monitor's full resolution. Menus and HUD follow the "Menu and HUD resolution" setting.
-- Ringmaster.exe backs up the files it changes into "Ringmaster backups\\" before every change.
-
-REPORTING PROBLEMS
-------------------
-Please include:
-- what you saw and where (level, what you were doing), with a screenshot if you can;
-- ringmaster_ren.log and dinput_proxy.log from the game folder (written every run);
-- "Ringmaster files.txt" from this package, or the Renderer and Input proxy lines from the
-  launcher's Check tab, so we know which version you have.
-To compare with the original renderer, run start_original_renderer.bat in the game folder (it
-swaps the original 1.13 d3d.ren in for that run and puts Ringmaster's back afterwards; the
-original renderer still crashes on alt-tab).
-
-4. UNINSTALL (BACK TO YOUR OLD VERSION)
----------------------------------------
-Close the game, then in the game folder:
-a) Delete these files, which the package added:
-
-{new}
-
-   Also delete these if present (written by Ringmaster): ringmaster_ren.log, dinput_proxy.log,
-   ringmaster.ini, ringmaster_snapshot*.bin and the "Ringmaster backups" folder (or keep it: it
-   holds copies of your settings files).
-b) Copy everything from "Backup before Ringmaster" back into the game folder, replacing files.
-
-If you were on 1.13 before installing, keep step (a) to the Ringmaster files only
-(d3d_original.ren onward in the list) and restore your backed-up files as in step (b).
-
-Games saved after installing may not load in version 1.0; your backed-up save\\ folder keeps the
-ones from before.
-"""
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
