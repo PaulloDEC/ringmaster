@@ -56,6 +56,7 @@ check(tree(d)["autoexec.cfg"] == before["autoexec.cfg"] and tree(d)["save/paul/1
 bk = d / "Ringmaster backups/Before Ringmaster/Settings and saves"; check((bk / "save/Paul/1/a.sav").exists() and (bk / "profiles/Paul.cfg").exists() and (bk / "autoexec.cfg").exists(), "and backed up")
 (d / "save/Paul/1/b.sav").write_text("new save"); (d / "autoexec.cfg").write_text("changed"); (d / "ringmaster_ren.log").write_text("x")
 r = run("undo", d); t = tree(d); t.pop("ringmaster.exe", None); b2 = dict(before); b2["save/paul/1/b.sav"] = hashlib.sha256(b"new save").hexdigest(); check(r.startswith("undo 1") and t == b2, "undone: every file as before, new saved game kept " + str([k for k in set(t) | set(b2) if t.get(k) != b2.get(k)]))
+n = game10("neverrun", False); run("apply", n); (n / "autoexec.cfg").write_text("made by setup"); run("undo", n); check(not (n / "autoexec.cfg").exists(), "a game that had never run: no autoexec.cfg afterwards either")
 check("undo 0 There" in run("undo", d), "nothing to undo twice"); r = run("apply", d); check(r.startswith("apply 1") and not good(d), "and it can be installed again")
 
 # ---- a failure at every step

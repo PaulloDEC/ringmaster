@@ -11,18 +11,19 @@
 #include "bindings.h"
 #include "../dinput/padlogic.h"
 #include "../dinput/padsrc.h"
+#include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 22)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 23)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
-       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_SETTING0 = 1000 };
+       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_SETTING0 = 1000 };
 
 static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Bindings", "Game", "Check", "Testing" };
 
 static HINSTANCE g_inst;
 static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct, g_status, g_tip;
 static HWND g_blist, g_bnote, g_bchange, g_bclear, g_bkeys, g_bpad;
-static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_check_note;
+static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_remove, g_check_note;
 static HFONT g_font, g_font_bold;
 static UINT g_dpi = 96;
 static int g_page_scroll[TAB_COUNT], g_page_height[TAB_COUNT], g_wheel_rest[TAB_COUNT];
@@ -593,10 +594,10 @@ static void layout_page(int tab)
     if (tab == TAB_CHECK) {
         /* the buttons flow left to right and wrap onto a second row when the page is narrow */
         int bh = S(26), gap = S(6);
-        HWND bs[] = { g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups };
-        int bw[] = { S(150), S(130), S(230), S(130), S(150) };
-        int bx[5], brow[5], rows = 1, x = m;
-        for (int k = 0; k < 5; k++) {
+        HWND bs[] = { g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_remove };
+        int bw[] = { S(150), S(130), S(230), S(130), S(150), S(150) };
+        int bx[6], brow[6], rows = 1, x = m;
+        for (int k = 0; k < 6; k++) {
             if (x > m && x + bw[k] > W - m) { rows++; x = m; }
             bx[k] = x; brow[k] = rows - 1; x += bw[k] + gap;
         }
@@ -604,7 +605,7 @@ static void layout_page(int tab)
         HDWP dw = BeginDeferWindowPos(8);
         dw = DeferWindowPos(dw, g_check_note, NULL, m, m, W - 2 * m, S(36), SWP_NOZORDER | SWP_NOACTIVATE);
         dw = DeferWindowPos(dw, g_list, NULL, m, m + S(40), W - 2 * m, y0 - m - (m + S(40)), SWP_NOZORDER | SWP_NOACTIVATE);
-        for (int k = 0; k < 5; k++)
+        for (int k = 0; k < 6; k++)
             dw = DeferWindowPos(dw, bs[k], NULL, bx[k], y0 + brow[k] * (bh + gap), bw[k], bh, SWP_NOZORDER | SWP_NOACTIVATE);
         EndDeferWindowPos(dw);
         int cw[] = { S(70), S(230), S(120), S(110), S(130), S(400) };
@@ -1087,6 +1088,7 @@ static void create_controls(void)
     g_reset_all = CreateWindowExA(0, "BUTTON", "Reset everything to Ringmaster defaults", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_RESET_ALL, g_inst, NULL);
     g_open_game = CreateWindowExA(0, "BUTTON", "Open game folder", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_OPEN_GAME, g_inst, NULL);
     g_open_backups = CreateWindowExA(0, "BUTTON", "Open backups folder", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_OPEN_BACKUPS, g_inst, NULL);
+    g_remove = CreateWindowExA(0, "BUTTON", "Remove Ringmaster...", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, cp, (HMENU)ID_REMOVE, g_inst, NULL);
 
     g_play = CreateWindowExA(0, "BUTTON", "Play", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 10, 10, g_main, (HMENU)ID_PLAY, g_inst, NULL);
     g_save = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, g_main, (HMENU)ID_SAVE, g_inst, NULL);
@@ -1241,6 +1243,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             bindings_reset_pad(); show_bindings(); update_status(); return 0;
         case ID_OPEN_GAME: open_folder(NULL); return 0;
         case ID_OPEN_BACKUPS: open_folder("Ringmaster backups"); return 0;
+        case ID_REMOVE: if (setup_remove(h)) DestroyWindow(h); return 0;
         }
         return 0;
     }
@@ -1284,8 +1287,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     (void)prev;
     g_inst = inst;
     GetModuleFileNameA(NULL, g_game, sizeof g_game);
+    char exe[MAX_PATH]; snprintf(exe, sizeof exe, "%s", g_game);
     char *slash = strrchr(g_game, '\\');
     if (slash) *slash = 0;
+    if (!setup_run(inst, cmd, exe)) return 0;
 
     settings_set_monitor_default(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     settings_load();

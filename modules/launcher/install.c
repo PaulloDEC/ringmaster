@@ -405,7 +405,9 @@ int inst_undo(const char *dir, char *err, int errlen)
     static const char *own[] = { "ringmaster_ren.ini", "dinput_proxy.ini", "ringmaster.ini", "ringmaster_ren.log", "dinput_proxy.log" };
     for (int i = 0; i < 5; i++) { join(p, dir, own[i]); DeleteFileA(p); }
     join(p, bk, "Settings and saves\\autoexec.cfg"); join(q, dir, "autoexec.cfg");
-    if (exists(p)) { unlock(q); CopyFileA(p, q, FALSE); }
+    char now[PLEN]; join(now, bk, "Settings and saves\\autoexec.cfg with Ringmaster"); make_dirs(now);     /* kept, in case */
+    unlock(q); MoveFileExA(q, now, MOVEFILE_REPLACE_EXISTING);
+    if (exists(p)) CopyFileA(p, q, FALSE);                                /* none there: the game had never run */
     SYSTEMTIME st; GetLocalTime(&st);                                    /* kept under another name: it also holds the old saved games */
     snprintf(q, sizeof q, "%s\\Ringmaster backups\\Undone %04d-%02d-%02d %02d%02d%02d", dir, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     if (!MoveFileA(bk, q)) { join(p, bk, "undo.txt"); DeleteFileA(p); }

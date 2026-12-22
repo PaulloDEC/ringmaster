@@ -525,6 +525,19 @@ int controller_on(void)
 
 /* bindings to bring up to date even though the player changed nothing: the first controller layout,
    one the game lost, or cleared default keys (bindings.c, apply) */
+int settings_new_autoexec(void)
+{
+    TextFile t; memset(&t, 0, sizeof t); tf_load(&t, "autoexec.cfg");
+    if (t.exists) { tf_free(&t); return 0; }
+    for (int i = 0; i < g_nsettings; i++) {
+        const Setting *s = &g_settings[i];
+        if (s->src != SRC_AUTOEXEC || s->type == ST_NOTE || (s->flags & F_LATER)) continue;
+        tf_set(&t, s->key, setting_default(s));
+        if (s->key2) tf_set(&t, s->key2, setting_default2(s));
+    }
+    t.crlf = 1; int ok = tf_save(&t, "autoexec.cfg"); tf_free(&t);
+    return ok;
+}
 int settings_upkeep(void)
 {
     if (!g_ae.exists && !g_dc.exists) return 0;

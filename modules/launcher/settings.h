@@ -63,6 +63,7 @@ extern char g_game[260];
 const char *src_file(Src s);                 /* file name for a source */
 void settings_set_monitor_default(int w, int h);
 int  settings_load(void);                    /* read all files; returns 0 if autoexec.cfg is missing */
+int  settings_new_autoexec(void);            /* a game that never ran has no autoexec.cfg: make one with every default */
 int  settings_dirty(void);                   /* unsaved changes? */
 int  settings_save(char *err, int errlen);   /* back up and write changed values; 1 on success */
 int  controller_on(void);
