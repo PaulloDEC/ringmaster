@@ -1,7 +1,7 @@
 /* Draws a small made-up level through world3d.c in a real OpenGL window and checks pixels:
    surfaces whose texture coordinates or texture change after the mesh was made (Pan, Rotate,
-   Warble; sprite surfaces), darkening lights, particle systems. No game files needed.
-     i686-w64-mingw32-gcc -O1 -Wall -I../.. -o world_test.exe world_test.c ../../ui.c -lopengl32 -lgdi32 -luser32
+   Warble; sprite surfaces), darkening lights, particle systems, one-sided surfaces, mirrors. No game files needed.
+     i686-w64-mingw32-gcc -O1 -Wall -I../.. -Wl,--image-base,0x70000000 -o world_test.exe world_test.c ../../ui.c -lopengl32 -lgdi32 -luser32
    then run under Wine (or Windows) with a display; any argument = without vertex buffers. */
 #include "../../world3d.c"
 #include <stdio.h>
@@ -60,8 +60,52 @@ static void frame(void)
     draw_bsp(world, bsp, &a, &b);
 }
 
+/* world_test.exe snap <snapshot> <level BSP> <mirror BSP> <x y z> ...: asks the renderer what a mirror in
+   a game snapshot (tools/snapshot.py) shows from each position, looking at the mirror */
+static int snap(int argc, char **argv)
+{
+    FILE *f = fopen(argv[2], "rb"); uint32_t h[4]; char mg[8]; unsigned bad = 0, n = 0;
+    if (!f || fread(mg, 1, 8, f) != 8) return 1;
+    while (fread(h, 1, 16, f) == 16 && h[1]) {
+        /* reserve the 64 KB blocks the region touches, commit its pages */
+        for (uint32_t a = h[0] & ~0xffffu; a < h[0] + h[1]; a += 0x10000) VirtualAlloc((void *)(uintptr_t)a, 0x10000, MEM_RESERVE, PAGE_READWRITE);
+        int ok = 1;
+        for (uint32_t a = h[0]; a < h[0] + h[1]; a += 0x1000) if (!VirtualAlloc((void *)(uintptr_t)a, 0x1000, MEM_COMMIT, PAGE_READWRITE)) ok = 0;
+        n++;
+        if (ok) { if (fread((void *)(uintptr_t)h[0], 1, h[1], f) != h[1]) return 1; }
+        else { bad++; fseek(f, h[1], SEEK_CUR); }
+    }
+    printf("%u regions, %u not placed\n", n, bad);
+    ok_ptr_flush();
+    const uint8_t *lev = (const uint8_t *)(uintptr_t)strtoul(argv[3], 0, 16), *mb = (const uint8_t *)(uintptr_t)strtoul(argv[4], 0, 16);
+    const MirrorCache *c = mirror_scan(mb);
+    if (!c || !c->n) { printf("no mirror there\n"); return 1; }
+    Mirror m = { 0 }; m.poly = (*(uint8_t *const *const *)(mb + 0x4c))[c->idx[0]];
+    float mid[3] = { 0 }; unsigned nv = *(const uint16_t *)(m.poly + 0x44); int sky = 0, tot = 0;
+    for (unsigned k = 0; k < nv; k++) for (int j = 0; j < 3; j++) mid[j] += (*(const float *const *)(m.poly + 0x48 + 24 * k))[j] / nv;
+    *(float *)(desc + 0xb8) = 1.5707963f; *(float *)(desc + 0xbc) = 1.287f; *(float *)(desc + 0xc0) = 5000;
+    for (int i = 5; i + 2 < argc; i += 3) {
+        float e[3] = { atof(argv[i]), atof(argv[i + 1]), atof(argv[i + 2]) }, d[3];
+        for (int j = 0; j < 3; j++) d[j] = mid[j] - e[j];
+        float yaw = atan2f(d[0], d[2]) / 2, pit = -atan2f(d[1], sqrtf(d[0] * d[0] + d[2] * d[2])) / 2;
+        memcpy(desc + 0xc4, e, 12);
+        float *q = (float *)(desc + 0xd0);
+        q[0] = cosf(yaw) * sinf(pit); q[1] = sinf(yaw) * cosf(pit); q[2] = -sinf(yaw) * sinf(pit); q[3] = cosf(yaw) * cosf(pit);
+        set_camera(desc, 4.0f / 3.0f);
+        int r = mirror_shows_sky(&m, lev);
+        float mv[16], w[64][3], G[4] = { 9, 9, -9, -9 }; glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        for (unsigned k = 0; k < nv; k++) memcpy(w[k], *(const float *const *)(m.poly + 0x48 + 24 * k), 12);
+        int seen = screen_rect((const float (*)[3])w, nv, mv, G);
+        printf("  from %.0f %.0f %.0f: %s, %d sky surfaces in reach%s\n", e[0], e[1], e[2], r ? "sky" : "reflection", g_vsky.n, seen ? "" : " (mirror not in view)");
+        sky += r; tot++;
+    }
+    printf("sky from %d of %d positions\n", sky, tot);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IONBF, 0);
     WNDCLASSA wc = { 0 }; wc.lpfnWndProc = DefWindowProcA; wc.lpszClassName = "wt"; RegisterClassA(&wc);
     HWND w = CreateWindowA("wt", "wt", WS_POPUP | WS_VISIBLE, 0, 0, 512, 512, NULL, NULL, NULL, NULL);
     HDC dc = GetDC(w);
@@ -70,6 +114,7 @@ int main(int argc, char **argv)
     SetPixelFormat(dc, ChoosePixelFormat(dc, &pf), &pf);
     wglMakeCurrent(dc, wglCreateContext(dc));
     w3d_init(rs, tlog, 0, 0);
+    if (argc > 5 && !strcmp(argv[1], "snap")) return snap(argc, argv);
     if (argc > 1) { glGenBuffers_ = NULL; printf("(no vertex buffers)\n"); }
     const uint8_t R[3] = { 200, 0, 0 }, G[3] = { 0, 200, 0 }, B[3] = { 0, 0, 200 }, W[3] = { 200, 200, 200 };
     mktex(0, R, G); mktex(1, B, B); mktex(2, W, W); mktex(3, W, W);
@@ -124,6 +169,43 @@ int main(int argc, char **argv)
     at(40 * q, -50 * q); check("second particle", is(0, 0, 200));
     at((40 + 5) * q, -30 * q); check("half side is 6", is(200, 0, 0));
     at((40 + 7) * q, -30 * q); check("and no more", is(0, 0, 0));
+
+    /* one-sided surfaces: turn surface 0 round (swap two corners) */
+    for (int f = 0; f < 2; f++) { frame(); }
+    lm_free(); g_lm.world = NULL;
+    uint8_t t24[24]; memcpy(t24, poly[0] + 0x48 + 24, 24); memcpy(poly[0] + 0x48 + 24, poly[0] + 0x48 + 72, 24); memcpy(poly[0] + 0x48 + 72, t24, 24);
+    frame(); at(-50, 50); check("a surface seen from behind is not drawn", is(0, 0, 0)); at(50, 50); check("one seen from the front is", is(200, 0, 0));
+
+    /* a mirror (surface 1, moved to the middle) and, behind the camera, a blue wall facing it (surface 2);
+       surface 3 is a sky surface round the mirror. No sky pieces: the sky itself is not under test. */
+    mkpoly(0, 500, 500, 2); mkpoly(1, 0, 0, 3); mkpoly(2, 0, 0, 1); mkpoly(3, 0, 0, 2);
+    *(uint16_t *)(surf[1] + 0x58) = 0x7ffe; *(uint16_t *)(surf[1] + 0x5a) = 0;
+    static const float bk[4][3] = { { 60, 60, -50 }, { -60, 60, -50 }, { -60, -60, -50 }, { 60, -60, -50 } };
+    static const float sk[4][3] = { { -60, 60, 150 }, { 60, 60, 150 }, { 60, -60, 150 }, { -60, -60, 150 } };
+    memcpy(pts[2], bk, sizeof bk); memcpy(pts[3], sk, sizeof sk);
+    *(uint32_t *)(surf[3] + 0x4c) = 0x10;
+    static float pln[4] = { 0, 0, -1, -150 }; *(float **)(surf[3] + 0x48) = pln;
+    g_cur_desc = desc; g_mirrors_on = 1;
+    for (int sky = 0; sky < 3; sky++) {
+        if (sky == 2) for (int k = 0; k < 4; k++) pts[3][k][0] = sk[k][0] + 60;       /* half over the mirror */
+        lm_free(); mirror_forget();
+        *(uint32_t *)(surf[3] + 0x4c) = sky ? 0x10 : 0x14;
+        frame(); g_nmirrors = 0; mirror_collect(bsp, NULL); check("mirror found", g_nmirrors == 1);
+        draw_mirrors(world, bsp);
+        at(0, 0);
+        if (sky == 1) check("inside the sky rectangle: not the room", !is(0, 0, 200));
+        else check(sky ? "half inside: still the room" : "no sky surface in reach: reflects the wall behind the camera", is(0, 0, 200));
+    }
+    /* the "rotate" kind: the reflection turns, the glass doesn't */
+    pts[2][0][0] = pts[2][3][0] = 5;           /* the wall's edge near the middle */
+    *(uint32_t *)(surf[3] + 0x4c) = 0x14; *(uint16_t *)(surf[1] + 0x5a) = 2;
+    lm_free(); mirror_forget(); *(float *)(desc + 0x68) = 0.5f;
+    frame(); mirror_collect(bsp, NULL); draw_mirrors(world, bsp); at(15, 0); int before = px[2]; at(-15, 0); int left = px[2];
+    for (int k = 0; k < 15; k++) { frame(); mirror_collect(bsp, NULL); draw_mirrors(world, bsp); }     /* 8 s: half a turn */
+    at(15, 0); int after = px[2]; at(-15, 0);
+    printf("  blue right / left: %d / %d, half a turn later %d / %d\n", before, left, after, px[2]);
+    check("a rotating mirror has turned half round", before != left && after == left && px[2] == before);
+    at(0, 25); check("nothing outside the glass", is(0, 0, 0));
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

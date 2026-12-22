@@ -414,8 +414,8 @@ look at cshell's splat code ("BloodSplat Ticks", c_AllowBlood).
 - Portal (18 Dec, user's screenshot of the original): the fortune teller's portal shows the level's
   own sky (purple, stars, moving clouds) as through a window. Test 47 treats Mirror surfaces with
   no modifiers (+0x5a == 0) as sky windows: the sky pieces are painted inside the stencil from the
-  sky camera, no depth clears. This rule is inferred from the two examples so far, not yet traced
-  in the original's code.
+  sky camera, no depth clears. This rule was wrong for ordinary levels; the real one is in findings.md,
+  "Mirrors: reflection or sky" (test 98).
 - 18 Dec run (test 46): splat sprites ARE created in Ringmaster: flags 0xd, on the floor (y 0),
   colour 255 255 255 229, scale 0.11-0.50. But the same few addresses reappear with new positions
   every 20-30 ms, i.e. each splat is removed almost at once and the memory reused, so none stays

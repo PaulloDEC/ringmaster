@@ -814,13 +814,6 @@ bytes per vertex), and further on the points (12 bytes).
   R2M0, R4M0. Lights with weak channels subtract those too.
 
 **Used, open**
-- Mirror surfaces: 27 levels, three kinds: no argument (portals), Overlay (7 levels), rotate (R2M2C, R3M3C, R4M2C). The original's
-  code (`0x10011b10`) reflects the scene for all three; only Overlay adds the glass texture, and rotate turns the reflected
-  view about the mirror's normal by 0.3927 rad/s. Its mirror view reuses the main view's list of visible polygons
-  (`0x10176924` bit 0 cleared): all polygons in reach where the level has visibility data, else only those the main camera sees.
-  Ringmaster shows the sky in the no-argument ones, from Paul's screenshot of the intro (R1M0), where a
-  plain reflection of the level's geometry would show the tent instead. Why is not explained. Needs a comparison in another level.
-- Surface flag 0x400000 = left out of mirror views (`0x10036df0`): 88 surfaces in 7 levels. Ringmaster draws them.
 - CastShadows is set on every dynamic light: model shadows from them are not looked into.
 
 **Not used by any level**
@@ -830,3 +823,33 @@ bytes per vertex), and further on the points (12 bytes).
   need (0x8000) is only on invisible sky surfaces (R2M1B, R4M1B) and on six in R4M4A, where PanSky is off. So nothing
   shows, on the level or on models (`0x10011110`). SetSoftSky does nothing in d3d.ren.
 - SkyPanning is 0 everywhere.
+
+## Mirrors: reflection or sky (22 Dec 2026, renderer test 98)
+
+Paul, with a screenshot of the original: the mirrors that end ordinary levels reflect the room and the player; the one in the
+fortune teller cutscenes shows the sky. Tests 47 to 97 showed sky in every mirror without an argument. The original has no such
+distinction. What happens:
+
+1. It finds the visible polygons (`0x10036db0`), then draws each mirror's reflected view (`0x10011b10`) from that same list.
+2. Then the main view's sky (`0x1002deb0`), with the depth test off, over **one rectangle around every visible sky surface**
+   (`0x1002db10`: surfaces with flag 0x10 in the leaves the visibility data gives, clipped to the view, not tested for being
+   hidden or facing away). Then the level. Whatever part of a mirror lies in the rectangle is painted over with sky.
+
+The tent is open to the sky, so there the rectangle is the whole view. Checked with the level files' visibility data for every
+mirror in the game, from cutscene cameras and from up to 870 views in front of each:
+- whole glass in the rectangle: R1M0 and R2M0 always, R4M0 from every camera (97% of the other views);
+- R3M0: 2 of 12 cameras; R1M1B, R1M4C, R3M3C, R3M4B: partly, in a few oblique views;
+- all others: never. So R1M4C, R2M4C, R3M4B and R4M4B, which have a copy of the tent, reflect it.
+
+Ringmaster (`mirror_shows_sky`): sky when the whole glass is in the rectangle, else the reflection, with the reflected sky behind
+it. The original's square patch of sky in partly covered mirrors is left out on purpose.
+Also from the original: "rotate" mirrors (R2M2C, R3M3C, R4M2C) turn at 0.3927 rad/s; the glass texture only on Overlay mirrors
+(`0x100135f0`); surface flag 0x400000 = not drawn in mirror views (88 surfaces in 7 levels, `0x10036df0`).
+
+**Level surfaces are one-sided**: drawn only with the camera in front of their plane (`0x10036df0` level, `0x10030900` solid world
+models; not see-through ones, `0x10030db0`). Ringmaster drew both sides until test 97. Every polygon's winding agrees with its
+plane in nine snapshots, so GL face culling does it; reversed in mirrors.
+
+Visibility data in memory: see `visible_sky` in world3d.c. In the level file: per leaf u16 count of lists (0xffff = same as leaf u16),
+each {u16 portal, u16 size, bits}, then u16 count and node numbers (u32) of its polygons, u32. The bits follow the node tree
+with the empty stretches skipped (a node without a leaf and with only one side leading to leaves).

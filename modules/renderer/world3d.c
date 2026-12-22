@@ -244,7 +244,7 @@ void w3d_unbind_texture(void *shared)
 #define MAX_BSPS 1024
 typedef struct { uint16_t page, x, y, w, h; } LmSlot;
 typedef struct { float x, y, z, u, v, lu, lv; uint8_t c[4]; } Vtx;          /* 32 bytes */
-typedef struct { void *shared; int lm; int first, count, polys; } Batch;
+typedef struct { void *shared; int lm; int first, count, polys, nomirror; } Batch;
 /* One polygon of a cached mesh, as it was when the mesh was made (see mesh_animate). */
 typedef struct { const uint8_t *poly, *surf; void *shared; float uv[6]; int lm; uint32_t first; uint16_t nv; uint8_t moving; } PolyRec;
 typedef struct { int built; GLuint vbo; Vtx *mem; Batch *b; int nb;
@@ -532,12 +532,13 @@ static void set_lightmap_env(void)
 
 /* ---- fast path: each BSP is turned once into triangles grouped by texture and
    lightmap page, kept in a vertex buffer, and drawn with one call per group. */
-typedef struct { uintptr_t shared; int lm; uint32_t idx; } PolyKey;
+typedef struct { uintptr_t shared; int lm, nomirror; uint32_t idx; } PolyKey;
 static int cmp_key(const void *a, const void *b)
 {
     const PolyKey *x = a, *y = b;
     if (x->shared != y->shared) return x->shared < y->shared ? -1 : 1;
     if (x->lm != y->lm) return x->lm < y->lm ? -1 : 1;
+    if (x->nomirror != y->nomirror) return x->nomirror - y->nomirror;
     return x->idx < y->idx ? -1 : (x->idx > y->idx);
 }
 
@@ -561,6 +562,7 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
         keys[nk].shared = (uintptr_t)(surf ? *(void **)(surf + 0x44) : NULL);
         keys[nk].lm = (ls && ls->w && !(sflags & 0x20)) ? ls->page : -1;   /* 0x20 = full bright */
         keys[nk].idx = i;
+        keys[nk].nomirror = (sflags & 0x400000) != 0;     /* the original leaves these out of mirror views (0x10036df0) */
         nk++; ntri += nv - 2;
     }
     qsort(keys, nk, sizeof *keys, cmp_key);
@@ -571,7 +573,9 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
     int nb = 0; size_t nvtx = 0;
     float ig = 1.0f / g_lm.grid, ip = 1.0f / LM_PAGE;
     for (uint32_t k = 0; k < nk; k++) {
-        if (!nb || bt[nb - 1].shared != (void *)keys[k].shared || bt[nb - 1].lm != keys[k].lm) {
+        if (!nb || bt[nb - 1].shared != (void *)keys[k].shared || bt[nb - 1].lm != keys[k].lm ||
+            bt[nb - 1].nomirror != keys[k].nomirror) {
+            bt[nb].nomirror = keys[k].nomirror;
             bt[nb].shared = (void *)keys[k].shared; bt[nb].lm = keys[k].lm;
             bt[nb].first = (int)nvtx; bt[nb].count = 0; bt[nb].polys = 0;
             nb++;
@@ -635,6 +639,9 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
    when it was made, so until test 96 they all stood still, except in the sky, which is drawn from
    the live data. Here a sixteenth of the polygons is compared with the live data each frame, and
    any that changed is taken out of the fixed mesh for good and rebuilt every frame instead. */
+static int g_in_mirror;             /* drawing a mirror's reflected view */
+static const float *g_sky_mirror;   /* the mirror's matrix while its sky is drawn (GL order) ... */
+static float g_sky_mirror_eye[3];   /* ... and its camera's position */
 static unsigned g_frame_stamp;
 static int rec_changed(const PolyRec *r)
 {
@@ -685,7 +692,7 @@ static void mesh_animate(Mesh *m)
         if (shared && !ok_ptr(shared, 0x14)) shared = NULL;
         if (shared && !*(Tex **)((uint8_t *)shared + 0x10)) w3d_bind_texture(shared, 0);     /* a frame not shown before */
         if (!nb || m->mb[nb - 1].shared != shared || m->mb[nb - 1].lm != r->lm) {
-            m->mb[nb].shared = shared; m->mb[nb].lm = r->lm;
+            m->mb[nb].shared = shared; m->mb[nb].lm = r->lm; m->mb[nb].nomirror = 0;
             m->mb[nb].first = nvtx; m->mb[nb].count = 0; m->mb[nb].polys = 0;
             nb++;
         }
@@ -731,6 +738,7 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
     GLuint bound = (GLuint)-1; int lm_bound = -2;
     for (int i = 0; i < m->nb; i++) {
         const Batch *b = &m->b[i];
+        if (b->nomirror && g_in_mirror) continue;
         Tex *t = b->shared ? *(Tex **)((uint8_t *)b->shared + 0x10) : NULL;
         GLuint id = t ? t->id : 0;
         if (id != bound) {
@@ -765,6 +773,18 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
     glColor4f(1, 1, 1, 1);
 }
 
+/* Level surfaces are one-sided: the original draws a polygon only when the camera is in front of
+   its plane (0x10036df0 for the level, 0x10030900 for solid world models; not for see-through
+   ones, 0x10030db0). Every polygon's winding agrees with its plane (68,000 polygons in nine
+   snapshots), so GL can do that test. The view flips handedness, and a mirror flips it back. */
+static void face_cull(int on)
+{
+    if (!on) { glDisable(GL_CULL_FACE); return; }
+    glFrontFace(g_in_mirror ? GL_CCW : GL_CW);
+    glCullFace(GL_BACK);
+    glEnable(GL_CULL_FACE);
+}
+
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static const float *g_cull_eye;      /* set while drawing the sky: object-space eye position */
 int g_sky_sharp = 1;                 /* [Renderer] SkySharp */
@@ -784,6 +804,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         if (bl->mesh.b) {
             set_lightmap_env();
             mesh_animate(&bl->mesh);
+            face_cull(1);
             draw_mesh(&bl->mesh, drawn, lit);
             if (bl->mesh.nmv && bl->mesh.mvtx) {
                 Mesh mv; memset(&mv, 0, sizeof mv);
@@ -791,6 +812,7 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
                 draw_mesh(&mv, drawn, lit);
                 *drawn -= bl->mesh.nmv;             /* counted in the fixed mesh too */
             }
+            face_cull(0);
             return;
         }
     }
@@ -1150,6 +1172,7 @@ static unsigned dlights_world(const uint8_t *bsp)
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
     glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -1.0f);
+    face_cull(1);
     fog_apply(0, 1);                              /* fog to black: the added light fades out with distance */
     glActiveTex(GL_TEXTURE1_);
     glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, g_falloff_tex);
@@ -1223,6 +1246,7 @@ static unsigned dlights_world(const uint8_t *bsp)
     }
     glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_);
     glEnable(GL_TEXTURE_2D);
+    face_cull(0);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDisable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_TRUE);
@@ -2628,7 +2652,8 @@ static MirrorCache g_mcache[64]; static int g_nmcache;
 typedef struct { const uint8_t *poly; float xf[16]; int has_xf; } Mirror;
 static Mirror g_mirrors[8]; static int g_nmirrors;
 
-static void mirror_forget(void) { g_nmcache = 0; }
+static void vsky_forget(void);
+static void mirror_forget(void) { g_nmcache = 0; vsky_forget(); }
 
 static const MirrorCache *mirror_scan(const uint8_t *bsp)
 {
@@ -2689,10 +2714,160 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
 static unsigned draw_sprites(void);
 static void fog_apply(int sky, int black);
 
+/* The sky surfaces the original has in its list of visible polygons: those of the BSP leaves its
+   visibility data gives for the camera's leaf (0x100198c0 finds the leaf, 0x10037730 walks the
+   data), or, outside any leaf, all that face the camera (0x100362f0). BSP: +0x44 root node,
+   +0x48 root of the visibility tree (entries +0x0c node, +0x10 / +0x14 children), +0x40 size of
+   the data (0 = none), +0x5c portals (36 bytes each, +6 bit 0 = open). Leaf: +0x10 lists {u16
+   portal, u16 size, bits}, +0x20 polygons, +0x24 count, +0x2c lists. Checked against nine
+   snapshots and, with the level files, for every mirror in the game. */
+#define MAX_SKYPOLY 1024
+static struct { const uint8_t *bsp, *leaf; const uint8_t *p[MAX_SKYPOLY]; int n; } g_vsky;
+static void vsky_forget(void) { g_vsky.bsp = NULL; g_vsky.n = 0; }
+typedef struct { const uint8_t *bits; uint32_t pos, end; int budget; } VisBits;
+static int vis_bit(VisBits *b)
+{
+    if (b->pos >= b->end) { b->budget = 0; return 0; }
+    int v = b->bits[b->pos >> 3] >> (b->pos & 7) & 1; b->pos++; return v;
+}
+static void vsky_add(const uint8_t *p)
+{
+    if (!p || !ok_ptr(p, 0x48) || g_vsky.n >= MAX_SKYPOLY) return;
+    const uint8_t *sf = *(const uint8_t *const *)(p + 0x14);
+    if (!sf || !ok_ptr(sf, 0x60)) return;
+    if ((*(const uint32_t *)(sf + 0x4c) & (0x10 | 0x4)) != 0x10) return;
+    for (int i = 0; i < g_vsky.n; i++) if (g_vsky.p[i] == p) return;
+    g_vsky.p[g_vsky.n++] = p;
+}
+static void vis_walk(const uint8_t *w, VisBits *b)
+{
+    while (b->budget-- > 0 && ok_ptr(w, 0x18)) {
+        const uint8_t *nd = *(const uint8_t *const *)(w + 0x0c), *a = *(const uint8_t *const *)(w + 0x10),
+                      *c = *(const uint8_t *const *)(w + 0x14);
+        if (!ok_ptr(nd, 0x34) || !ok_ptr(a, 0x18) || !ok_ptr(c, 0x18)) return;
+        const uint8_t *na = *(const uint8_t *const *)(a + 0x0c), *nc = *(const uint8_t *const *)(c + 0x0c);
+        const uint8_t *leaf = *(const uint8_t *const *)(nd + 0x10);
+        if (!ok_ptr(na, 4) || !ok_ptr(nc, 4)) return;
+        if (leaf && vis_bit(b) && ok_ptr(leaf, 0x30)) {
+            const uint8_t *const *pl = *(const uint8_t *const *const *)(leaf + 0x20);
+            unsigned np = *(const uint16_t *)(leaf + 0x24);
+            if (np && ok_ptr(pl, np * 4)) for (unsigned i = 0; i < np; i++) vsky_add(pl[i]);
+        }
+        if ((*na & 8) && vis_bit(b)) vis_walk(a, b);
+        if (!(*nc & 8) || !vis_bit(b)) return;
+        w = c;
+    }
+}
+static void visible_sky(const uint8_t *bsp, const float *cam)
+{
+    const uint8_t *nd = *(const uint8_t *const *)(bsp + 0x44), *leaf = NULL;
+    for (int g = 0; g < 10000 && ok_ptr(nd, 0x34) && !(*nd & 3); g++) {
+        if (*(const uint8_t *const *)(nd + 0x10)) leaf = *(const uint8_t *const *)(nd + 0x10);
+        const float *pl = *(const float *const *)(nd + 8);
+        if (!ok_ptr(pl, 16)) break;
+        nd = *(const uint8_t *const *)(nd + (cam[0] * pl[0] + cam[1] * pl[1] + cam[2] * pl[2] - pl[3] < -0.0001f ? 0x2c : 0x30));
+    }
+    if (!*(const uint32_t *)(bsp + 0x40) || (leaf && !ok_ptr(leaf, 0x30))) leaf = NULL;
+    if (leaf && g_vsky.bsp == bsp && g_vsky.leaf == leaf) return;
+    g_vsky.bsp = bsp; g_vsky.leaf = leaf; g_vsky.n = 0;
+    if (leaf) {
+        unsigned nl = *(const uint16_t *)(leaf + 0x2c);
+        const uint8_t *e = *(const uint8_t *const *)(leaf + 0x10), *po = *(const uint8_t *const *)(bsp + 0x5c);
+        if (nl && !ok_ptr(e, nl * 8)) return;
+        for (unsigned i = 0; i < nl; i++, e += 8) {
+            const uint8_t *q = po + 0x24 * *(const uint16_t *)e, *bits = *(const uint8_t *const *)(e + 4);
+            unsigned sz = *(const uint16_t *)(e + 2);
+            if (i && (!ok_ptr(q, 0x24) || !(q[6] & 1))) continue;
+            if (!sz || !ok_ptr(bits, sz)) continue;
+            VisBits b = { bits, 0, sz * 8, 200000 };
+            vis_walk(*(const uint8_t *const *)(bsp + 0x48), &b);
+        }
+        return;
+    }
+    uint32_t np = *(const uint32_t *)(bsp + 0x50);
+    uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    for (uint32_t i = 0; i < np; i++) {
+        const uint8_t *p = polys[i];
+        const uint8_t *sf = p ? *(const uint8_t *const *)(p + 0x14) : NULL;
+        if (!sf || !(*(const uint32_t *)(sf + 0x4c) & 0x10)) continue;
+        const float *pl = *(const float *const *)(sf + 0x48);
+        if (ok_ptr(pl, 16) && cam[0] * pl[0] + cam[1] * pl[1] + cam[2] * pl[2] - pl[3] > 0.001f) vsky_add(p);
+    }
+}
+
+/* a polygon's rectangle on screen (-1..1), clipped to the view; 0 = out of view */
+static int screen_rect(const float (*w)[3], unsigned n, const float *mv, float R[4])
+{
+    float a[80][3], b[80][3]; unsigned na = 0;
+    if (n > 64) n = 64;
+    for (unsigned i = 0; i < n; i++, na++)
+        for (int k = 0; k < 3; k++) a[na][k] = mv[k] * w[i][0] + mv[4 + k] * w[i][1] + mv[8 + k] * w[i][2] + mv[12 + k];
+    for (int f = 0; f < 5; f++) {
+        unsigned nb = 0;
+        for (unsigned i = 0; i < na; i++) {
+            const float *p = a[(i + na - 1) % na], *q = a[i];
+#define SIDE(v) (f == 0 ? -(v)[2] - g_proj_near : f == 1 ? -(v)[2] * g_proj_tx + (v)[0] : f == 2 ? -(v)[2] * g_proj_tx - (v)[0] : \
+                 f == 3 ? -(v)[2] * g_proj_ty + (v)[1] : -(v)[2] * g_proj_ty - (v)[1])
+            float dp = SIDE(p), dq = SIDE(q);
+#undef SIDE
+            if ((dp >= 0) != (dq >= 0) && nb < 80) { float t = dp / (dp - dq); for (int k = 0; k < 3; k++) b[nb][k] = p[k] + (q[k] - p[k]) * t; nb++; }
+            if (dq >= 0 && nb < 80) memcpy(b[nb++], q, 12);
+        }
+        na = nb; memcpy(a, b, nb * 12);
+        if (!na) return 0;
+    }
+    for (unsigned i = 0; i < na; i++) {
+        float x = a[i][0] / (-a[i][2] * g_proj_tx), y = a[i][1] / (-a[i][2] * g_proj_ty);
+        if (x < R[0]) R[0] = x;
+        if (y < R[1]) R[1] = y;
+        if (x > R[2]) R[2] = x;
+        if (y > R[3]) R[3] = y;
+    }
+    return 1;
+}
+
+/* Does the original end up with sky in this mirror? It draws the reflected views first, then the
+   main view's sky, depth off, over one rectangle round every visible sky surface (0x1002db10,
+   0x1002deb0), and the level after that. Where the rectangle covers a mirror, the reflection is
+   painted over and the mirror looks like a window on the sky: the fortune teller's tent (R1M0,
+   R2M0, R4M0), whose roof is open to the sky. The mirrors at the end of the ordinary levels
+   have no sky surface in reach and reflect the room (Paul's screenshot of the original, 22 Dec).
+   A partly covered mirror (rare, and never a level-end one straight on) keeps its reflection here;
+   the original would show a square patch of sky in it. */
+static int mirror_shows_sky(const Mirror *m, const uint8_t *bsp)
+{
+    float mv[16], G[4] = { 9, 9, -9, -9 }, S[4] = { 9, 9, -9, -9 }, w[64][3];
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    unsigned nv = *(const uint16_t *)(m->poly + 0x44);
+    if (nv > 64) return 0;
+    for (unsigned k = 0; k < nv; k++) mirror_vert(m, *(const float *const *)(m->poly + 0x48 + 24 * k), w[k]);
+    if (!screen_rect((const float (*)[3])w, nv, mv, G)) return 0;
+    visible_sky(bsp, g_cam_pos);
+    for (int i = 0; i < g_vsky.n; i++) {
+        const uint8_t *p = g_vsky.p[i];
+        nv = *(const uint16_t *)(p + 0x44);
+        if (nv < 3 || nv > 64 || !ok_ptr(p, 0x48 + 24 * nv)) continue;
+        for (unsigned k = 0; k < nv; k++) memcpy(w[k], *(const float *const *)(p + 0x48 + 24 * k), 12);
+        screen_rect((const float (*)[3])w, nv, mv, S);
+    }
+    const float e = 0.004f;
+    return S[0] <= G[0] + e && S[1] <= G[1] + e && S[2] >= G[2] - e && S[3] >= G[3] - e;
+}
+
+static void mat_mul(float *o, const float *a, const float *b)      /* GL order: o = a x b */
+{
+    for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++)
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+}
+
 static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
 {
     int nm = g_nmirrors; g_nmirrors = 0;
     if (!nm) return;
+    /* the "rotate" mirrors (R2M2C, R3M3C, R4M2C) turn at 22.5 degrees a second (0x10011b10, +0xc0) */
+    static float turn;
+    float dt = g_cur_desc ? *(const float *)(g_cur_desc + 0x68) : 0;
+    if (dt > 0 && dt < 1) turn = fmodf(turn + dt * 0.3926991f, 6.2831853f);
     GLint sb = 0; glGetIntegerv(GL_STENCIL_BITS, &sb);
     if (sb <= 0) { static int warned; if (!warned++) g_log("mirrors: no stencil buffer; mirrors not drawn"); return; }
     for (int i = 0; i < nm; i++) {
@@ -2732,12 +2907,19 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         glDepthRange(0, 1); glDepthFunc(GL_LEQUAL);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
-        /* Portal: a Mirror surface with no modifiers (e.g. the fortune teller's portal, intro)
-           shows the level's sky as through a window (user's reference screenshot); mirrors with
-           modifiers (OVERLAY etc.) reflect. */
         const uint8_t *msf = *(const uint8_t *const *)(p + 0x14);
-        int portal = msf && ok_ptr(msf, 0x5c) && *(const uint16_t *)(msf + 0x5a) == 0;
-        if (portal && g_cur_desc) {
+        unsigned mod = msf && ok_ptr(msf, 0x5c) ? *(const uint16_t *)(msf + 0x5a) : 0;
+        int portal = g_cur_desc && mirror_shows_sky(m, bsp);
+        {
+            static struct { const uint8_t *p; int sky; } said[16]; static int ns;
+            int k = 0; while (k < ns && (said[k].p != p || said[k].sky != portal)) k++;
+            if (k == ns && ns < 16) {
+                said[ns].p = p; said[ns++].sky = portal;
+                g_log("mirror at %.0f %.0f %.0f (modifiers %x) from %.0f %.0f %.0f: %s (%d sky surfaces in reach)", v0[0], v0[1], v0[2], mod,
+                      g_cam_pos[0], g_cam_pos[1], g_cam_pos[2], portal ? "sky" : "reflection", g_vsky.n);
+            }
+        }
+        if (portal) {
             g_sky_window = 1;
             draw_sky(g_cur_desc, world, g_cur_aspect);
             g_sky_window = 0;
@@ -2750,6 +2932,27 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
             -2 * n[0] * n[1],    1 - 2 * n[1] * n[1],  -2 * n[2] * n[1],     0,
             -2 * n[0] * n[2],    -2 * n[1] * n[2],     1 - 2 * n[2] * n[2],  0,
             2 * d * n[0],        2 * d * n[1],         2 * d * n[2],         1 };
+        if (mod & 0x2) {        /* the camera turned about the mirror's normal, then reflected */
+            float c = cosf(turn), q = -sinf(turn), t = 1 - c, T[16] = { 0 }, M[16];
+            const float *e = g_cam_pos;
+            for (int k = 0; k < 3; k++) for (int r = 0; r < 3; r++) T[k * 4 + r] = t * n[k] * n[r] + (k == r ? c : 0);
+            T[4] -= n[2] * q; T[8] += n[1] * q; T[1] += n[2] * q; T[9] -= n[0] * q; T[2] -= n[1] * q; T[6] += n[0] * q;
+            for (int r = 0; r < 3; r++) T[12 + r] = e[r] - (T[r] * e[0] + T[4 + r] * e[1] + T[8 + r] * e[2]);
+            T[15] = 1;
+            mat_mul(M, T, R); memcpy(R, M, sizeof R);
+        }
+        /* what the reflected view looks out on: black, then the sky if any is in reach */
+        glDisable(GL_TEXTURE_2D); glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glColor4f(0, 0, 0, 1);
+        mirror_poly_gl(m);
+        if (g_cur_desc && g_vsky.n) {
+            float L[16]; memcpy(L, R, sizeof L); L[12] = L[13] = L[14] = 0;
+            for (int k = 0; k < 3; k++) g_sky_mirror_eye[k] = g_cam_pos[k] - 2 * side * n[k];
+            g_sky_mirror = L; g_sky_window = 1;
+            draw_sky(g_cur_desc, world, g_cur_aspect);
+            g_sky_mirror = NULL; g_sky_window = 0;
+        }
+        glColor4f(1, 1, 1, 1); glEnable(GL_TEXTURE_2D);
+        glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE); glDisable(GL_BLEND);
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
         glMultMatrixf(R);
@@ -2772,12 +2975,12 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         glDisable(GL_CLIP_PLANE0);
         glPopMatrix();
 
-        /* 4: the mirror's own texture over the reflection (if it has alpha) */
+        /* 4: the mirror's own texture over the reflection, for "Overlay" mirrors only (0x100135f0) */
         void *shared = NULL; Tex *t = NULL;
         const uint8_t *sf = *(const uint8_t *const *)(p + 0x14);
         if (sf && ok_ptr(sf, 0x48)) shared = *(void *const *)(sf + 0x44);
         if (shared && ok_ptr(shared, 0x14)) t = *(Tex **)((uint8_t *)shared + 0x10);
-        if (t && t->alpha) {
+        if (t && t->alpha && (mod & 0x1)) {
             glDisable(GL_DEPTH_TEST); glDisable(GL_ALPHA_TEST);
             glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, t->id);
@@ -3394,7 +3597,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
        against the far backdrop as the player moves: the sky's parallax. */
     {
         const float *p0 = (const float *)(desc + 0x88), *p1 = (const float *)(desc + 0x94);
-        const float *cam = (const float *)(desc + 0xc4);
+        const float *cam = g_sky_mirror ? g_sky_mirror_eye : (const float *)(desc + 0xc4);
         const uint8_t *mb = world ? *(const uint8_t *const *)(world + 8) : NULL;
         if (g_sky_parallax && mb && ok_ptr(mb, 0xf8)) {
             const float *wmn = (const float *)(mb + 0xe0), *wmx = (const float *)(mb + 0xec);
@@ -3411,6 +3614,12 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
     memcpy(d2, desc, sizeof d2);
     memcpy(d2 + 0xc4, c, 12);
     set_camera(d2, aspect);
+    if (g_sky_mirror) {     /* turned as the mirror's view is, about the sky camera */
+        const float *m = g_sky_mirror; float r[16];
+        memcpy(r, m, sizeof r);
+        for (int k = 0; k < 3; k++) r[12 + k] = c[k] - (m[k] * c[0] + m[4 + k] * c[1] + m[8 + k] * c[2]);
+        glMultMatrixf(r);
+    }
     fog_apply(1, 0);
     unsigned drawn = 0, lit = 0, count = 0;
     GLboolean at = glIsEnabled(GL_ALPHA_TEST);

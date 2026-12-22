@@ -37,7 +37,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 97 (moving surfaces, confetti, darkening lights)"
+#define REN_VERSION "Ringmaster renderer test 98 (mirrors: reflection or sky as the original)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

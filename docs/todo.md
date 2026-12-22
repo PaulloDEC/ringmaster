@@ -442,6 +442,6 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
 Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening lights. Tested on a made-up level
 (`modules/renderer/test/wine/world_test.c`), not yet in the game. Left:
 - Paul to look at test 97: R1M3A water, R3M4A steps, R1M4A / R1M4B confetti, R4M3A lava.
-- portals: compare one level-end portal (e.g. R1M1B) and one rotating one (R2M2C, R3M3C, R4M2C) with the original;
-- surface flag 0x400000 (not in mirrors);
+- mirrors: done in test 98 (findings.md, "Mirrors: reflection or sky"). Paul to check a level-end mirror (R1M1B), the intro's
+  tent, a rotating one (R2M2C), and that no wall or door is missing now that level surfaces are one-sided;
 - lights on doors and platforms, shadows from dynamic lights (CastShadows).
