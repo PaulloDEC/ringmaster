@@ -442,6 +442,10 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
 Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening lights. Tested on a made-up level
 (`modules/renderer/test/wine/world_test.c`), not yet in the game. Left:
 - Paul to look at test 97: R1M3A water, R3M4A steps, R1M4A / R1M4B confetti, R4M3A lava.
+- 22 Dec: Paul saw no new problems with test 98; the intro's sky mirror (Starbearer) and the first level's end mirror are right.
 - mirrors: done in test 98 (findings.md, "Mirrors: reflection or sky"). Paul to check a level-end mirror (R1M1B), the intro's
   tent, a rotating one (R2M2C), and that no wall or door is missing now that level surfaces are one-sided;
 - lights on doors and platforms, shadows from dynamic lights (CastShadows).
+
+## Resolution, supersampling, antialiasing (research done 22 Dec 2026)
+Plan in docs/resolution-plan.md; waiting for Paul's choices (defaults, square-pixel option).

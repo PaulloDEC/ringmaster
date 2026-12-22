@@ -1,0 +1,71 @@
+# Resolution, supersampling and antialiasing: research (22 Dec 2026)
+
+Nothing built yet. Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
+(llvmpipe) and a small numeric test of shrinking filters.
+
+## How it is now
+- Fullscreen = borderless window over the monitor; the 3D view is drawn straight into the window at its size. Windowed = the game's
+  ScreenWidth x ScreenHeight. No multisampling. The 2D layer (menus, HUD, movies) is separate and laid over at the end.
+- Order in a frame: each RenderScene (level, first-person weapon list, portraits; with `draw_2d_under` first for object lists) ->
+  `present`: 2D layer -> `shot_keep` (thumbnail) -> gamma -> F12 -> monitor -> swap -> clear for the next frame.
+- The 3D code takes the size as arguments (`w3d_render_scene(desc, gw, gh, ww, wh)`) and reads nothing from the window.
+  Sizes in pixels: only line width (`g_line_px`, from the view height). Lens flares, sprites and offsets follow the view.
+
+## Design
+1. An off-screen picture (framebuffer object): colour RGBA8 + depth/stencil D24S8 at scale x window size, N samples. All RenderScene
+   drawing and `draw_2d_under` go there. At the start of `present`: resolve (`glBlitFramebuffer`), then draw it into the window
+   through a scaling shader; the 2D layer and everything after stay at the window's own resolution, so HUD and text stay sharp.
+2. 3D views in part of a menu page (portraits, character select) use at least 100%, or their background art would be blurrier than
+   the page around it.
+3. Shrinking: average exactly the area each screen pixel covers. RMS error against a 256-sample reference (0-255):
+
+   | Scale | one bilinear tap | area average | Lanczos-2 |
+   |---|---|---|---|
+   | none | 17.0 | | |
+   | 125% | 11.3 | 10.1 | 10.8 |
+   | 150% | 9.8 | 8.8 | 8.5 |
+   | 200% | 6.3 | 6.3 | 5.5 |
+   | 300% | 17.2 | 3.7 | 4.0 |
+   | 400% | 10.0 | 1.7 | 3.0 |
+
+   A plain stretch (one tap) skips pixels above 200%. Synthetic pattern; only the order matters.
+4. Enlarging: the sharp filter the 2D layer already has (Catmull-Rom, limited to neighbouring colours), and optionally square pixels.
+   AMD's FSR 1 (MIT) is a possible later addition; it expects an antialiased picture, before the UI is drawn. Its official
+   shaders need GLSL 4.50, so it would be a port.
+5. Multisampling 2x / 4x / 8x in the off-screen picture, not through the pixel format: a window's pixel format can be set only once, and
+   the format route can't be combined with a scale. Prototype: fixed-function drawing, alpha test and stencil (mirrors) work in
+   it; `GL_STENCIL_BITS` still reports 8. A driver may give more samples than asked.
+6. Cut-out textures (alpha test) are not smoothed inside by multisampling. Prototype, smoothed pixels on a grate: 255 plain, 1289 with
+   `glMinSampleShading(1)`, 1827 with alpha-to-coverage. Take sample shading (GL 4.0 / ARB_sample_shading), only for textures that
+   really have see-through texels: many wall textures have an alpha mask that marks shine, and alpha-to-coverage would make those
+   half see-through (28,773 surfaces in the levels use textures with a mask). Needs a flag set at upload.
+7. Fall back a step at a time when the driver refuses (`glCheckFramebufferStatus`, GL_MAX_SAMPLES, GL_MAX_TEXTURE_SIZE), down to today's
+   direct drawing, with a log line.
+
+Memory of the off-screen picture (MB, estimate: 8 bytes per sample + 4 per pixel for the resolve):
+
+| Screen | 100% | 100% 4x | 100% 8x | 200% | 200% 4x | 200% 8x |
+|---|---|---|---|---|---|---|
+| 3840x2160 | 63 | 285 | 538 | 253 | 1139 | 2152 |
+| 3440x1440 | 38 | 170 | 321 | 151 | 680 | 1285 |
+| 1920x1080 | 16 | 71 | 134 | 63 | 285 | 538 |
+| 1280x800 | 8 | 35 | 66 | 31 | 141 | 266 |
+
+## Changing the monitor's real mode
+Not recommended. It brings back exclusive-style switching (the alt-tab faults of tests 56 to 62), can move other windows and
+leaves the desktop changed after a crash. A borderless window with a scaled picture gives the same choice of 3D size.
+
+## Windows display scaling
+Neither client.exe (no manifest entry) nor Ringmaster's DLLs declare DPI awareness. By default Windows then reports a scaled-down monitor
+and stretches the window. Paul's log (RTX 3080 Ti, 4K) shows 3840x2160, so something there already makes the game aware; other PCs may
+not have that. Fix: declare it in dinput.dll's DllMain (client.exe imports it, so it runs before any window exists, as Microsoft requires).
+SetProcessDpiAwarenessContext, else SetProcessDPIAware; log which.
+
+## In-game resolution menu
+Lists `GetSupportedModes`; in fullscreen the choice changes nothing visible, only restarts the renderer. Leave.
+
+## Order of work
+A. Off-screen picture, 3D resolution, shrink / enlarge filters, launcher setting, DPI awareness; frame monitor shows the 3D size.
+B. Antialiasing with cut-outs, launcher setting; graphics-card time on the monitor (GL_TIME_ELAPSED).
+Tests: extend `test/wine/world_test.c` (same picture at 100%, sizes, mirrors, cut-outs); `wideui_test` unchanged.
+Not measurable here: speed on a real card.
