@@ -199,10 +199,11 @@ int main(int argc, char **argv)
         *(int *)scene = 2; *(R *)(scene + 0xA8) = (R){ 100, 100, 200, 300 }; f[0xB8 / 4] = .8f; f[0xBC / 4] = 1.6f; f[0xC0 / 4] = 5000; f[0xDC / 4] = 1;
         *(void ***)(scene + 0xE0) = objs; *(int *)(scene + 0xE4) = 1;
         line[118] = 8; *(int *)(line + 40) = 0x40; memset(line + 56, 255, 4); *(void **)(line + 0x1F4) = seg; *(void **)(seg + 0xAC) = line + 0x148;
-        *(int *)seg = 1; float *v = (float *)(seg + 4); static const float at[4][2] = { { -30, 80 }, { 30, 80 }, { -30, -80 }, { 30, -80 } };
+        *(int *)seg = 1; float *v = (float *)(seg + 4); static BYTE world[0x200]; static void *lvl[1] = { world }; *(void **)(scene + 0x34) = lvl;
+        float qx = 100 * tanf(.4f), qy = 100 * tanf(.8f), at[4][2] = { { -qx, qy }, { qx, qy }, { -qx, -qy }, { qx, -qy } };     /* as large as the view, as the game makes it */
         for (int i = 0; i < 4; i++) { v[i * 10] = at[i][0]; v[i * 10 + 1] = at[i][1]; v[i * 10 + 2] = 100; v[i * 10 + 9] = 1; }
         RSF(0x9c, FScene)(scene); present("panel.bmp"); double s = (double)sh / gh;
-        CHECK(px((int)(150 * s), (int)(200 * s)) == 0 && px((int)(103 * s), (int)(200 * s)) == 0xFF00, "panel backdrop: black in front of what was there (%06x, beside it %06x)", (unsigned)px((int)(150 * s), (int)(200 * s)), (unsigned)px((int)(103 * s), (int)(200 * s)));
+        CHECK(px((int)(150 * s), (int)(200 * s)) == 0 && px((int)(102 * s), (int)(200 * s)) == 0 && px((int)(198 * s), (int)(200 * s)) == 0 && px((int)(150 * s), (int)(102 * s)) == 0 && px((int)(150 * s), (int)(298 * s)) == 0, "panel backdrop: black to all four edges (%06x, %06x)", (unsigned)px((int)(150 * s), (int)(200 * s)), (unsigned)px((int)(103 * s), (int)(200 * s)));
     }
     /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
     {

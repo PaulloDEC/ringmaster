@@ -461,7 +461,9 @@ static void set_camera(const uint8_t *desc, float aspect)
     if (!(farz > 10.0f && farz < 1e7f)) farz = 10000.0f;
     float nearz = 2.0f;
     float tx = tanf(fovx * 0.5f), ty = tanf(fovy * 0.5f);
-    if (!g_cam_fullwidth && g_vp_w * 3 != g_vp_h * 4 && g_portrait_zoom > 100 && g_portrait_zoom <= 200) {
+    const uint8_t *zctx = *(const uint8_t *const *)(desc + 0x34);
+    int in_level = zctx && ok_ptr(zctx, 4) && *(const uint8_t *const *)zctx;   /* the information panel: its backdrop fits its view exactly */
+    if (!g_cam_fullwidth && !in_level && g_vp_w * 3 != g_vp_h * 4 && g_portrait_zoom > 100 && g_portrait_zoom <= 200) {
         /* [Display] PortraitZoomOut (percent): a view in part of the screen (the intermission's
            player portrait) is widened by this much in both directions. The game's own angles
            crop the player's head and feet at 16:9. Not when the screen it is part of is 4:3, as

@@ -702,7 +702,8 @@ drew only the models of such scenes, so the level showed through. The original s
 handler. Now also line systems, canvases and sprites, in the original's order (`list_effects`): for "really close" objects
 (flag 0x40) line systems come before see-through models (`DrawClosePass` 0x1002b9a0), so the ball stands in front of the
 backdrop. The same applies to character select, the intermission and the first-person weapon's list. Still left out there:
-particle systems and polygrids.
+particle systems and polygrids. The backdrop fits its view exactly (`0x200a75a0`: view size at distance 150), so
+`PortraitZoomOut` must not touch this scene: it left a 9% gap and a small ball in tests before 93.
 
 ## Save-game thumbnails (22 Dec 2026, renderer test 91)
 
