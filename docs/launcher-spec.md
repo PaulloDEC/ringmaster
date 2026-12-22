@@ -37,7 +37,7 @@ shows a small marker.
 | Window size (windowed only) | list from Windows' modes (+ common sizes) | autoexec `ScreenWidth`, `ScreenHeight` | the monitor's resolution |
 | HUD size | 50-150 % (100 = as at 1280 x 720) | ringmaster_ren.ini `HudSize` | 100 |
 | HUD on ultrawide screens | Near the middle / At the edges | ringmaster_ren.ini `HudMiddle` 1 / 0 | Near the middle |
-| Menu and HUD sharpness | Sharp / Soft / Square pixels | ringmaster_ren.ini `UiFilter` 1 / 0 / 2 | Sharp |
+| Menu and HUD scaling | Smooth / Crisp pixels | ringmaster_ren.ini `UiFilter` 1 / 2 | Smooth |
 | Widescreen view | Fill the screen (Hor+) / Original | ringmaster_ren.ini `HorPlus` 1 / 0 | Fill |
 | Field of view | 70-120 (4:3 horizontal degrees) | autoexec `c_FOV` | 90 |
 | VSync | On / Off / Driver decides | ringmaster_ren.ini `VSync` 1 / 0 / -1 | On |

@@ -383,7 +383,7 @@ fire dogs' legs (test 79), frame cap (test 81).
   (settings-audit.md section 10, launcher-spec.md). Texture filtering was taken off this list on
   21 Dec: renderer test 87 / launcher test 12. Parked so nothing breaks before
   the first fan release.
-- **Un-parked and built 22 Dec, waiting for Paul's test: see the end of this file.** Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
+- **Un-parked and built 22 Dec, mostly confirmed: see the end of this file.** Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
   findings.md, "Bindings, the mouse wheel and the controls menu"). Planned order:
   1. Wheel and side buttons: config lines via the engine's ranged `rangebind`; the proxy hands
      the wheel over one notch per press. First test: wheel bound to next / previous weapon.
@@ -432,6 +432,7 @@ Not recommended: replacing Miles, EAX, headphone 3D, recorded music.
 Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no further sound / music work.
 
 ## HUD and menus (built 22 Dec: renderer test 89, proxy v17, launcher test 18; waiting for Paul's test)
-- Confirm in the game: HUD on ultrawide and 4K, menus and character select in 4:3, movies, cutscenes on ultrawide,
-  intermission portrait framing, target marker with auto-aim, the F1 popup, alt-tab in menus.
+- Confirmed on ultrawide by Paul (test 92): HUD, menus, character select, movies, loading, alt-tab.
+- Still to confirm: 4K, intermission portrait framing, target marker with auto-aim; test 93: F1 popup from the real
+  edge, no blink at character select, no wrongly shaped frame after skipping the intro.
 - Later, if wanted: multiplayer text and score table without sideways stretch; cutscenes filling ultrawide.

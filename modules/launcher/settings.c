@@ -49,9 +49,9 @@ Setting g_settings[] = {
     R(TAB_DISPLAY, "Menus and HUD", "HUD on ultrawide screens", "Where the score, time and other side panels go on screens wider than "
       "16:9. Near the middle: where they'd be on a 16:9 screen. At the edges: the far left and right.",
       "Display", "HudMiddle", ST_COMBO, "1", "1=Near the middle|0=At the screen's edges", 0, 0, 0),
-    R(TAB_DISPLAY, "Menus and HUD", "Menu and HUD sharpness", "How the game's 2D artwork is enlarged to today's resolutions. Soft is how "
-      "it looked in earlier Ringmaster versions.",
-      "Display", "UiFilter", ST_COMBO, "1", "1=Sharp|0=Soft|2=Square pixels", 0, 0, 0),
+    R(TAB_DISPLAY, "Menus and HUD", "Menu and HUD scaling", "How the game's low-resolution 2D artwork is enlarged. Smooth: rounded edges, no visible "
+      "pixels. Crisp pixels: every pixel of the artwork becomes a clean, hard-edged block.",
+      "Display", "UiFilter", ST_COMBO, "1", "1=Smooth|2=Crisp pixels", 0, 0, 0),
     R(TAB_DISPLAY, "View", "Widescreen view", "Fill: keep the 4:3 vertical view and show more at the sides. "
       "Original: the game's own field of view (crops the top and bottom on wide screens).",
       "Display", "HorPlus", ST_COMBO, "1", "1=Fill the screen (Hor+)|0=Original", 0, 0, 0),

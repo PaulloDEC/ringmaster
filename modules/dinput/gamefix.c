@@ -72,12 +72,41 @@ int gamefix_cshell(BYTE *cs, int rate)
     return put_code(at, old, fix, N);
 }
 
+/* ---- character select. One second after it opens, its draw function (cshell 0x20008b90) starts the
+ * lights' fade and returns without drawing that frame. The original's back buffer still held an earlier
+ * picture; ours starts black, so the 3D scene blinked. Same fade, then on to the normal drawing. */
+int gamefix_charselect(BYTE *cs)
+{
+    static const BYTE was[] = {
+        0x8B, 0xB6, 0x88, 0, 0, 0, 0x83, 0x7E, 0x08, 0x01, 0x75, 0x29, 0xD9, 0x46, 0x10, 0xD8, 0x76, 0x0C,
+        0xC7, 0x46, 0x0C, 0, 0, 0xC0, 0x3F, 0xC7, 0x46, 0x08, 0, 0, 0, 0, 0x5F, 0xD8, 0x0D, 0, 0, 0, 0,
+        0xD9, 0x5E, 0x10, 0x5E, 0x5B, 0x81, 0xC4, 0xB4, 0x01, 0, 0, 0xC2, 0x04, 0,
+        0xC7, 0x46, 0x10, 0, 0, 0, 0, 0xC7, 0x46, 0x0C, 0, 0, 0xC0, 0x3F, 0xC7, 0x46, 0x08, 0, 0, 0, 0,
+        0x5F, 0x5E, 0x5B, 0x81, 0xC4, 0xB4, 0x01, 0, 0, 0xC2, 0x04, 0 };
+    static const BYTE now[] = {
+        0x8B, 0x86, 0x88, 0, 0, 0,              /* mov eax, [esi+0x88]   the light; esi stays the page */
+        0x83, 0x78, 0x08, 0x01, 0x75, 0x11,     /* fading? */
+        0xD9, 0x40, 0x10, 0xD8, 0x70, 0x0C, 0xD8, 0x0D, 0, 0, 0, 0, 0xD9, 0x58, 0x10, 0xEB, 0x07,    /* how far x 1.5 */
+        0xC7, 0x40, 0x10, 0, 0, 0, 0,           /* no: from the start */
+        0xC7, 0x40, 0x0C, 0, 0, 0xC0, 0x3F, 0xC7, 0x40, 0x08, 0, 0, 0, 0,
+        0xEB, 0 };                              /* on to 0x20008c24 */
+    enum { N = sizeof was };
+    _Static_assert(sizeof was == 0x56, "0x20008bce..0x20008c23");
+    BYTE old[N], fix[N]; BYTE *half = cs + 0xFD244;      /* 1.5 */
+    memcpy(old, was, N); memcpy(old + 35, &half, 4);
+    memset(fix, 0x90, N); memcpy(fix, now, sizeof now); memcpy(fix + 20, &half, 4);
+    fix[sizeof now - 1] = (BYTE)(N - sizeof now);
+    return put_code(cs + 0x8BCE, old, fix, N);
+}
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
 {
     HMODULE m = g_load(name);
     DWORD err = GetLastError();
+    if (m && is_cshell((const BYTE *)m))
+        logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_ui)
         logf_("[ui] menu and HUD hooks: %s", uiscale_cshell((BYTE *)m) ? "in place" : "left out (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m) && g_rate)
@@ -95,7 +124,7 @@ void gamefix_install(const char *ini)
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;
     g_ui = GetPrivateProfileIntA("Proxy", "MenuHudHooks", 1, ini) != 0;      /* what they do is set in ringmaster_ren.ini */
-    if (g_rate || g_ui) {
+    {
         g_load = (void *)iat_replace("kernel32.dll", "LoadLibraryA", (void *)my_LoadLibraryA);
         logf_("[music] synthesizer rate %d Hz: %s", g_rate, g_load ? "ready" : "not applied (import not found)");
     }

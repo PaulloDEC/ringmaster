@@ -97,6 +97,7 @@ static void note_movie(FakeSurf *d, FakeSurf *src, int x1, int y1, int x2, int y
     g_movie_new = 1;
     g_movie[0] = x1; g_movie[1] = y1; g_movie[2] = x2; g_movie[3] = y2; g_movie[4] = sw; g_movie[5] = sh;
 }
+void fakedd_drop_movie(void) { g_movie_new = 0; }
 int fakedd_take_movie(int out[6]) { int n = g_movie_new; g_movie_new = 0; if (n) memcpy(out, g_movie, sizeof g_movie); return n; }
 
 static HRESULT WINAPI s_Blt(FakeSurf *d, RECT *dr, FakeSurf *src, RECT *sr, DWORD flags, uint8_t *fx)

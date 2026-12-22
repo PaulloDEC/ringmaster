@@ -122,7 +122,11 @@ static uint32_t THISCALL_ h_book_close(void *t)                { uint32_t r = o_
 static uint32_t THISCALL_ h_screen_open(void *t, int type)     { g_opening = type; sync(); g_opening = -1; return o_screen_open(t, type); }
 static uint32_t THISCALL_ h_frame(void *t)                     { sync(); return o_frame(t); }
 
-/* On very wide screens the panels that belong at the sides stay within a 16:9 middle part. */
+/* On very wide screens the panels that belong at the sides stay within a 16:9 middle part.
+ * Panels at an edge can slide (0x200a0420: +0x68 = pixels still to go, of the width at +0x48). They have to
+ * come from the real edge of the screen. The information panel also waits there with 29% showing (0x200a56c0);
+ * up to that point it moves as in the original, and the rest of the way takes it to its place. */
+#define PEEK 0.71
 static int margin(void) { return g_mode == UI_PLAY && r_margin ? r_margin() : 0; }
 static uint32_t THISCALL_ h_panel_pos(void *t, int *x, int *y)
 {
@@ -132,8 +136,12 @@ static uint32_t THISCALL_ h_panel_pos(void *t, int *x, int *y)
         if (w <= 2 * m) return r;
         if (anchor & 0x10) *x = m + (int)((double)*x * (w - 2 * m) / w + 0.5);        /* in proportion to the width */
         else if (anchor & 0x40) ;                                                    /* the group in the middle */
-        else if (anchor & 8) *x -= m;                                                 /* right edge */
-        else *x += m;
+        else {
+            double width = *(int *)((BYTE *)t + 0x48), togo = *(float *)((BYTE *)t + 0x68), in = 1;
+            if (width > 0) { in = 1 - (togo < 0 ? -togo : togo) / width / PEEK; if (in < 0) in = 0; }
+            int d = (int)(m * in + 0.5);
+            *x += anchor & 8 ? -d : d;                                                /* right edge, left edge */
+        }
     }
     return r;
 }

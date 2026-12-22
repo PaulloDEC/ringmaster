@@ -694,6 +694,13 @@ Built 22 Dec (proxy v16, launcher test 17), in memory only (`modules/dinput/game
 own request unless Windows answers exactly S_OK. Checked by running the real cshell.dll's music start-up
 in 32-bit Wine: before, 22050 Hz; after, 44100 Hz.
 
+## Character select blink (22 Dec 2026, proxy v18)
+
+One second after the screen opens (page +0x8d8 = opening time + 1), its draw function `0x20008b90` starts the lights'
+1.5 s fade and returns without drawing that frame (`0x20008ba6`-`0x20008c21`). In the original the back buffer still held
+an earlier picture; Ringmaster's starts black, so the 3D scene vanished for one frame. `gamefix_charselect` replaces
+that piece (`0x20008bce`, 86 bytes) with the same fade set-up that carries on to the normal drawing.
+
 ## HUD and menus (22 Dec 2026)
 
 **HUD panels** (cshell `0x2009ff00` base class; eleven kinds: health, ammo, armor, weapons, inventory,
@@ -742,6 +749,11 @@ sideways); not yet seen in the game.
 - Target marker: the camera field of view the crosshair code asks for (engine table +0x2d4) is answered with the
   picture's real one.
 - Enlarging: Catmull-Rom limited to the neighbouring colours (`UiFilter` 1), premultiplied so there is no dark rim.
+- Sliding panels (`0x200a0420`): +0x68 = pixels still to go, of the width +0x48; the information panel waits with 29%
+  showing (`0x200a56c0`). On ultrawide it moves at the real edge up to there, then on to its place (proxy v18).
+- A page drawn over a movie frame in the same frame ends the movie view (renderer test 90): the likely cause of the
+  one wrongly shaped frame when the last intro movie is skipped.
+- Confirmed by Paul on 3440 x 1440 (22 Dec): HUD, menus, character select, movies, loading, alt-tab.
 - Known limit: multiplayer's text screen (kind 3) and score table (kind 4) still stretch sideways over the game.
 - Checked with the real cshell.dll in Wine (`modules/dinput/test/wine/wideui_test.c`) for seven screen shapes. The
   whole game has not been run here.

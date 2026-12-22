@@ -28,6 +28,17 @@ int main(int argc, char **argv)
     CoInitialize(NULL);
     HMODULE plain = LoadLibraryExA(argv[2], NULL, DONT_RESOLVE_DLL_REFERENCES); CHECK(plain && is_cshell((BYTE *)plain), "cshell.dll recognised"); if (plain) FreeLibrary(plain);
     BYTE *cs = (BYTE *)LoadLibraryA(argv[2]);
+    if (cs) {                                                                /* the changed piece of character select, run on its own */
+        typedef struct { DWORD a[2]; int on; float len, at; } Light; static BYTE page[0x100];
+        CHECK(gamefix_charselect(cs) == 1, "character select changed"); CHECK(gamefix_charselect(cs) == 0, "not twice");
+        BYTE *run = VirtualAlloc(NULL, 256, MEM_COMMIT, PAGE_EXECUTE_READWRITE); memcpy(run, cs + 0x8BCE, 0x56); run[0x56] = 0xC3;
+        for (int on = 0; on < 2; on++) {
+            Light l = { { 0, 0 }, on, 2.0f, 1.0f }; *(Light **)(page + 0x88) = &l; void *si = page;
+            __asm__ volatile("call *%1" : "+S"(si) : "r"(run) : "eax", "memory", "cc");
+            CHECK(si == page && l.on == 0 && l.len == 1.5f && l.at == (on ? 0.75f : 0.0f), "fade set up (%d): %g of %g", on, l.at, l.len);
+        }
+        CHECK(cs[0x8C24] == 0x80 && cs[0x8C25] == 0xBE, "normal drawing follows");
+    }
     CHECK(cs != NULL, "cshell.dll loaded for real at %p (error %lu)", cs, cs ? 0 : GetLastError());
     if (cs) {
         { DWORD o; VirtualProtect(cs + 0xDAB00, 1, PAGE_EXECUTE_READWRITE, &o); cs[0xDAB00] = 0xC3; }     /* its log function needs the engine */

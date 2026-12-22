@@ -103,6 +103,18 @@ int main(int argc, char **argv)
         if (P[i].anchor == 0x20) { im = image(150, 90, P[i].c); put(im, x - 150, y - 45, 150, 90); } else put(im, x, y, P[i].w, P[i].h);
     }
     present("play.bmp");
+    {   /* the information panel's slide: 255 wide, in from the right */
+        BYTE pan[0x80] = { 0 }; int x, y, last = 0, ok = 1, peek = 0; *(BYTE **)(pan + 0x28) = scr; *(int *)(pan + 0x48) = 255;
+        ((void (THISCALL_FN *)(void *, int, int, uint32_t))(cs + 0xA0090))(pan, 0x27F, 0x160, 0x20);
+        for (int go = 255; go >= 0; go--) {
+            *(float *)(pan + 0x68) = (float)go; ((void (THISCALL_FN *)(void *, int *, int *))(cs + 0xA0110))(pan, &x, &y);
+            int edge = x + go; if (go == 255 && edge != gw - 1 + 255) ok = 0;
+            if (go == 182) peek = edge - (gw - 1);
+            if (go < 255 && edge > last) ok = 0;
+            last = edge;
+        }
+        CHECK(ok && last == gw - 1 - margin && peek >= 180 && peek <= 182, "information panel: from the screen's edge (waits %d outside) to %d, never back", peek, last);
+    }
     float fx, fy; (*(void (__cdecl **)(void *, float *, float *))(lt + 0x2D4))(NULL, &fx, &fy);
     CHECK(fabsf(tanf(fy / 2) - .75f) < .001f && fabsf(tanf(fx / 2) - .75f * gw / gh) < .001f, "the marker's field of view: %.1f x %.1f degrees", fx * 57.296, fy * 57.296);
 
@@ -115,6 +127,7 @@ int main(int argc, char **argv)
     void *pic = image(640, 480, 0x1234); FILE *f = fopen("menu.raw", "rb"); if (f) { fread(RSF(0xc0, FLock)(pic), 2, 640 * 480, f); fclose(f); }
     put(image(gw, gh, 0x07E0), 0, 0, gw, gh); put(pic, 0, 0, 640, 480);          /* green outside: must not show */
     present("menu.bmp");
+    static uint8_t menurow[4096 * 4]; memcpy(menurow, shot + (size_t)sw * 4 * (sh / 2), (size_t)sw * 4);
     int stray = 0, lit = 0; for (int i = 0; i < sw * sh; i++) { uint32_t p = ((uint32_t *)shot)[i] & 0xFFFFFF; if (((p >> 8) & 255) > 200 && (p >> 16) < 60 && (p & 255) < 60) stray++; if (p) lit++; }
     CHECK(stray == 0, "nothing from outside the menu's part (%d)", stray); CHECK(lit > sh * sh / 20, "the menu shows");
     int bar = (sw - sh * 4 / 3) / 2, top = sw * 3 < sh * 4 - 40 ? (sh - sw * 3 / 4) / 2 : 0; if (bar > 4) CHECK(px(bar - 3, sh / 2) == 0 && px(sw - bar + 2, sh / 2) == 0, "black at both sides");
@@ -144,6 +157,8 @@ int main(int argc, char **argv)
             RSF(0x80, FClear)(NULL, 1);
             ((HRESULT (WINAPI *)(void *, DWORD, DWORD, void *, RECT *, DWORD))((void **)*bb)[7])(bb, (gw - 320) / 2, (gh - 240) / 2, su, NULL, 0); present("movie2.bmp");
             CHECK(px(sw / 2, top + 2) == 0xFF00 && (bar <= 4 || px(bar - 3, sh / 2) == 0), "centred movie: the same");
+            ((HRESULT (WINAPI *)(void *, RECT *, void *, RECT *, DWORD, void *))((void **)*bb)[5])(bb, &all, su, NULL, 0, NULL);
+            put(pic, 0, 0, 640, 480); present("skipped.bmp"); CHECK(!memcmp(shot + (size_t)sw * 4 * (sh / 2), menurow, (size_t)sw * 4), "menu over a skipped movie: right shape at once");
             RSF(0x80, FClear)(NULL, 1); put(pic, 0, 0, 640, 480); present(NULL); present("after.bmp"); CHECK(px(sw / 2, sh / 2) != 0xFF00, "movie over: the menu's part again");
         }
     }

@@ -36,7 +36,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 89 (menus and HUD for any screen shape)"
+#define REN_VERSION "Ringmaster renderer test 90 (menus and HUD for any screen shape)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -638,6 +638,13 @@ static void lut_build(void)
 /* ------------------------------------------------------------ the 2D screen on the monitor */
 static int g_movie_on, g_movie_rect[6];     /* a movie is showing: where, and its own size */
 static int g_drawn2d;                       /* the game drew something else since the last frame */
+/* A page drawn over a movie in the same frame (a skipped movie, then the menu) ends the movie: shown as
+   part of it, the menu had the wrong shape for one frame. */
+static void note_draw(int w, int h)
+{
+    g_drawn2d = 1;
+    if (w >= UI_MENU_W * 3 / 4 && h >= UI_MENU_H * 3 / 4) { fakedd_drop_movie(); g_movie_on = 0; }
+}
 
 static int ui_mode(void)
 {
@@ -1362,6 +1369,7 @@ static int __cdecl r_LockScreen(int l, int t, int r, int b, void **ptr, long *pi
     if (!g_screen || l < 0 || t < 0 || r > g_w || b > g_h || r <= l || b <= t) return 0;
     if (ptr) *ptr = (uint8_t *)g_screen + (size_t)t * g_w * 2 + l * 2;
     if (pitch) *pitch = g_w * 2;
+    note_draw(r - l, b - t);
     return 1;
 }
 static void __cdecl r_UnlockScreen(void) { }
@@ -1382,7 +1390,6 @@ static void __cdecl r_BlitToScreen(BlitRequest *q)
     CALL_LOG("BlitToScreen", "surf %p flags %u key %04x src %p dst %p", q ? q->surface : NULL,
              q ? q->flags : 0, q ? q->colour_key : 0, q ? (void *)q->src : NULL, q ? (void *)q->dst : NULL);
     if (!q || !q->surface || !g_screen) return;
-    g_drawn2d = 1;
     Surface *s = q->surface;
     LTRect sr = { 0, 0, s->w, s->h }, dr = { 0, 0, s->w, s->h };
     if (q->src) sr = *q->src;
@@ -1394,6 +1401,7 @@ static void __cdecl r_BlitToScreen(BlitRequest *q)
     blit16x(s->px, s->pitch, s->w, s->h, sr.x1, sr.y1, sr.x2, sr.y2,
             g_screen, g_w * 2, g_w, g_h, dr.x1, dr.y1, dr.x2, dr.y2,
             (q->flags & 1) != 0, q->colour_key, blend, (int)(a * 256.0f + 0.5f));
+    note_draw(dr.x2 - dr.x1, dr.y2 - dr.y1);
 }
 
 static void __cdecl r_MakeScreenShot(const char *f) { CALL_LOG("MakeScreenShot", "'%s'", f ? f : ""); }
