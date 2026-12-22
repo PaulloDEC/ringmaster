@@ -391,7 +391,7 @@ fire dogs' legs (test 79), frame cap (test 81).
   (settings-audit.md section 10, launcher-spec.md). Texture filtering was taken off this list on
   21 Dec: renderer test 87 / launcher test 12. Parked so nothing breaks before
   the first fan release.
-- Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
+- **Un-parked and built 22 Dec, waiting for Paul's test: see the end of this file.** Fuller keyboard and mouse bindings, with a bindings editor in the launcher (research in
   findings.md, "Bindings, the mouse wheel and the controls menu"). Planned order:
   1. Wheel and side buttons: config lines via the engine's ranged `rangebind`; the proxy hands
      the wheel over one notch per press. First test: wheel bound to next / previous weapon.
@@ -404,3 +404,20 @@ fire dogs' legs (test 79), frame cap (test 81).
   4. Optional: horizontal wheel (needs proxy-made objects).
   Controller support (XInput / SDL3 as the engine's one joystick) stays on the input
   module's plan (modules/dinput/README.md).
+
+## Controller support and bindings editor (22 Dec): input proxy v14, launcher test 15, TO BE CONFIRMED
+
+Built: controller as the engine's one joystick, menus and cutscenes by controller, wheel and side
+buttons, Bindings tab, controller settings on the Controls tab. Details in findings.md,
+"Controllers and bindings".
+
+To confirm in the game:
+- look stick: right way up, speed the same at different frame rates
+- menus, cutscene skip and movies by controller
+- wheel on next / previous weapon: one weapon per notch
+- bindings survive the game's own save, a new profile, and a visit to its own controls menu
+- whether profiles hold key bindings (the launcher writes both files if so)
+
+Later, if wanted:
+- PlayStation and other non-XInput controllers without Steam Input (SDL3 or raw HID)
+- horizontal wheel; rumble; button pictures instead of names

@@ -17,7 +17,8 @@
  *   2 = (default) never call the system EnumDevices at all. Report exactly
  *       one system keyboard and one system mouse, which is what the engine
  *       uses for "##keyboard" / "##mouse" (it creates them via
- *       GUID_SysKeyboard / GUID_SysMouse).
+ *       GUID_SysKeyboard / GUID_SysMouse), plus Ringmaster's own controller
+ *       device (joydev.c) as its one "##joystick".
  *
  * Everything is logged to dinput_proxy.log next to CLIENT.EXE, flushed per
  * line so the log survives a crash or a forced End Task.
@@ -26,6 +27,8 @@
 #include "proxy.h"
 #include "precisetime.h"
 #include "screenfix.h"
+#include "pad.h"
+#include "joydev.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -154,6 +157,12 @@ static HRESULT WINAPI P_CreateDevice(IDirectInputA *This, REFGUID rguid,
     ProxyDI *p = (ProxyDI *)This; char g[64]; guid_str(rguid, g, sizeof g);
     const char *what = IsEqualGUID(rguid, &kGUID_SysKeyboard) ? " (SysKeyboard)" :
                        IsEqualGUID(rguid, &kGUID_SysMouse) ? " (SysMouse)" : "";
+    if (IsEqualGUID(rguid, &kGUID_RmPad)) {
+        if (!out) return E_POINTER;
+        *out = joydev_create();
+        logf_("CreateDevice(Ringmaster controller) -> %p", (void *)*out);
+        return *out ? DI_OK : DIERR_OUTOFMEMORY;
+    }
     logf_("CreateDevice(%s%s) ...", g, what);
     HRESULT hr = IDirectInput_CreateDevice(p->real, rguid, out, outer);
     logf_("CreateDevice(%s%s) -> hr=0x%08lX dev=%p", g, what, (unsigned long)hr,
@@ -228,8 +237,13 @@ static HRESULT WINAPI P_EnumDevices(IDirectInputA *This, DWORD type,
                 goto done;
         }
         if (type == 0 || type == DIDEVTYPE_KEYBOARD) {
-            synth_device(&ctx, &kGUID_SysKeyboard,
-                DIDEVTYPE_KEYBOARD | (DIDEVTYPEKEYBOARD_PCENH << 8), "Keyboard");
+            if (synth_device(&ctx, &kGUID_SysKeyboard,
+                    DIDEVTYPE_KEYBOARD | (DIDEVTYPEKEYBOARD_PCENH << 8), "Keyboard") == DIENUM_STOP)
+                goto done;
+        }
+        if (g_padEnabled && (type == 0 || type == DIDEVTYPE_JOYSTICK)) {
+            DIDEVICEINSTANCEA d; joydev_info(&d);
+            enum_tramp(&d, &ctx);
         }
     }
 done:
@@ -278,6 +292,7 @@ HRESULT WINAPI DirectInputCreateA(HINSTANCE hinst, DWORD ver,
     if (!p) { IDirectInput_Release(ri); return DIERR_OUTOFMEMORY; }
     p->lpVtbl = &g_vtbl; p->ref = 1; p->real = ri;
     *out = (LPDIRECTINPUTA)p;
+    if (g_mode == 2) pad_start(); else g_padEnabled = 0;   /* modes 0 and 1 are for testing */
     return hr;
 }
 
@@ -330,8 +345,9 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         if (g_drainLogMax < 0) g_drainLogMax = 0;
         if (GetPrivateProfileIntA("Proxy", "Log", 1, ini)) g_log = fopen(logp, "w");
         char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
-        logf_("kpc_dinput proxy v13 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
+        logf_("kpc_dinput proxy v14 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
               exe, g_mode, g_coalesce, g_mouseRaw, g_drainLogMax);
+        pad_load_settings(ini);
         if (GetPrivateProfileIntA("Proxy", "PreciseTimer", 1, ini))
             logf_("precise frame clock: %s", pt_install() ? "installed (GetTickCount -> 1 ms timer)" : "FAILED (import not found)");
         else

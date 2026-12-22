@@ -15,8 +15,9 @@ all: $(OUT)/Ringmaster.exe
 $(OUT)/res.o: ringmaster.rc ringmaster.manifest icon/ringmaster.ico art/banner.bmp | $(OUT)
 	$(WINDRES) ringmaster.rc -O coff -o $@
 
-$(OUT)/Ringmaster.exe: launcher.c settings.c settings.h $(OUT)/res.o | $(OUT)
-	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ launcher.c settings.c $(OUT)/res.o $(LIBS)
+SRC := launcher.c settings.c bindings.c ../dinput/padlogic.c
+$(OUT)/Ringmaster.exe: $(SRC) settings.h bindings.h textfile.h ../dinput/padlogic.h ../dinput/keynames.h $(OUT)/res.o | $(OUT)
+	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(OUT)/res.o $(LIBS)
 
 $(OUT):
 	mkdir -p $(OUT)
@@ -24,7 +25,9 @@ $(OUT):
 # native unit tests of the file handling (settings.c), on copies of test/data
 HOSTCC ?= gcc
 test: | $(OUT)
-	$(HOSTCC) -O1 -g -Wall -Wextra -Wno-format-truncation -std=gnu11 -o $(OUT)/test_settings test/test_settings.c settings.c -lm
+	$(HOSTCC) -O1 -g -Wall -Wextra -Wno-format-truncation -std=gnu11 -o $(OUT)/test_settings test/test_settings.c settings.c bindings.c ../dinput/padlogic.c -lm
+	$(HOSTCC) -O1 -g -Wall -Wextra -Wno-format-truncation -std=gnu11 -fsanitize=address,undefined -o $(OUT)/test_bindings test/test_bindings.c settings.c bindings.c ../dinput/padlogic.c -lm
+	ASAN_OPTIONS=detect_leaks=0 ./$(OUT)/test_bindings $(OUT)/bindgame
 	cp ../renderer/build/d3d.ren ../dinput/build/dinput.dll $(OUT)/ 2>/dev/null || true
 	./$(OUT)/test_settings $(TESTDATA) $(OUT)/testgame
 

@@ -7,16 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include "settings.h"
+#include "bindings.h"
+#include "../dinput/padlogic.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 14)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 15)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
-       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_SETTING0 = 1000 };
+       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_SETTING0 = 1000 };
 
-static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Game", "Check", "Testing" };
+static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Bindings", "Game", "Check", "Testing" };
 
 static HINSTANCE g_inst;
 static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct, g_status, g_tip;
+static HWND g_blist, g_bnote, g_bchange, g_bclear, g_bkeys, g_bpad;
 static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_check_note;
 static HFONT g_font, g_font_bold;
 static UINT g_dpi = 96;
@@ -285,6 +288,288 @@ static void refresh_checks(void)
     SetWindowTextA(g_check_note, note);
 }
 
+/* ------------------------------------------------------------ Bindings tab */
+static int g_brow[256], g_nbrow;       /* list row -> action, or -1 for a heading */
+static int g_bcol;                     /* the chosen cell's column: 0, 1 keyboard / mouse, 2 controller */
+
+static void cell_text(int a, int col, char *out, int len)
+{
+    input_name(bindings_get(a, col), out, len);
+    if (col == 1) {                    /* more keys than the two columns: listed after the second */
+        int x[8], n = bindings_extra(a, x, 8);
+        for (int k = 0; k < n; k++) {
+            char b[64]; input_name(x[k], b, sizeof b);
+            int l = (int)strlen(out); snprintf(out + l, (size_t)(len - l), ", %s", b);
+        }
+    }
+}
+
+static int bind_row(void) { return ListView_GetNextItem(g_blist, -1, LVNI_FOCUSED); }
+static int bind_action(void) { int r = bind_row(); return r >= 0 && r < g_nbrow ? g_brow[r] : -1; }
+
+static void bind_buttons(void)
+{
+    int a = bind_action();
+    EnableWindow(g_bchange, a >= 0);
+    EnableWindow(g_bclear, a >= 0 && bindings_get(a, g_bcol) != IN_NONE);
+    EnableWindow(g_bkeys, bindings_have_defaults());
+}
+
+/* fill the list, or just refresh its texts once it has its rows */
+static void show_bindings(void)
+{
+    SendMessageA(g_blist, WM_SETREDRAW, FALSE, 0);
+    if (!g_nbrow) {
+        const char *grp = NULL;
+        for (int a = 0; a < k_nactions && g_nbrow < 250; a++) {
+            LVITEMA it; memset(&it, 0, sizeof it); it.mask = LVIF_TEXT;
+            if (!grp || strcmp(grp, k_actions[a].group)) {
+                grp = k_actions[a].group;
+                it.iItem = g_nbrow; it.pszText = (char *)grp; ListView_InsertItem(g_blist, &it);
+                g_brow[g_nbrow++] = -1;
+            }
+            it.iItem = g_nbrow; it.pszText = (char *)k_actions[a].label; ListView_InsertItem(g_blist, &it);
+            g_brow[g_nbrow++] = a;
+        }
+        ListView_SetItemState(g_blist, 1, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
+    }
+    for (int r = 0; r < g_nbrow; r++) if (g_brow[r] >= 0)
+        for (int c = 0; c < BIND_COLS; c++) {
+            char now[256], t[256]; cell_text(g_brow[r], c, t, sizeof t);
+            now[0] = 0; ListView_GetItemText(g_blist, r, c + 1, now, sizeof now);
+            if (strcmp(now, t)) ListView_SetItemText(g_blist, r, c + 1, t);
+        }
+    SendMessageA(g_blist, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_blist, NULL, FALSE);
+    SetWindowTextA(g_bnote, controller_on()
+        ? "Double-click a box to change it, or choose it and press Space; Delete clears it. The look stick always looks, and Start always opens the menu."
+        : "Double-click a box to change it, or choose it and press Space; Delete clears it. The controller is switched off (Controls tab).");
+    bind_buttons();
+}
+
+/* ---- the "press a key" box: a small window with its own message loop, so that Tab, Enter, the
+   arrows and Alt arrive as keys instead of working the dialog */
+typedef struct { int pad, action, result, done; char hint[160]; int wheel; uint32_t prev; int primed; } Capture;
+static Capture g_cap;
+typedef struct { DWORD packet; pad_raw g; } XiState;
+typedef DWORD (WINAPI *PFN_XGet)(DWORD, XiState *);
+
+static PFN_XGet xinput(void)
+{
+    static PFN_XGet f; static int tried;
+    if (!tried) {
+        static const char *dll[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+        tried = 1;
+        for (int i = 0; i < 3 && !f; i++) { HMODULE m = LoadLibraryA(dll[i]); if (m) f = (PFN_XGet)(void *)GetProcAddress(m, "XInputGetState"); }
+    }
+    return f;
+}
+
+static void cap_finish(HWND h, int in) { g_cap.result = in; g_cap.done = 1; KillTimer(h, 1); }
+static void cap_hint(HWND h, const char *t) { snprintf(g_cap.hint, sizeof g_cap.hint, "%s", t); InvalidateRect(h, NULL, TRUE); }
+
+static LRESULT CALLBACK cap_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+        if (lp & 0x40000000) return 0;                       /* held since before the box opened */
+        if (wp == VK_ESCAPE) { cap_finish(h, IN_NONE); return 0; }
+        if (g_cap.pad) return 0;
+        int sc = (int)(lp >> 16) & 0xFF, dik = sc | ((lp & 0x01000000) ? 0x80 : 0);
+        if (wp == VK_PAUSE) dik = 0xC5;                      /* these two share a scan code with each other's */
+        else if (wp == VK_NUMLOCK) dik = 0x45;
+        else if (sc == 0x36) dik = 0x36;                     /* right shift, sometimes marked extended */
+        if (dik == 0x29) { cap_hint(h, "That key opens the game's console. Press another."); return 0; }
+        if (sc) cap_finish(h, dik);
+        return 0;
+    }
+    case WM_KEYUP: case WM_SYSKEYUP: case WM_CHAR: case WM_SYSCHAR: return 0;
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: if (g_cap.pad) cap_finish(h, IN_NONE); else cap_finish(h, IN_MOUSE); return 0;
+    case WM_RBUTTONDOWN: if (!g_cap.pad) cap_finish(h, IN_MOUSE + 1); return 0;
+    case WM_MBUTTONDOWN: if (!g_cap.pad) cap_finish(h, IN_MOUSE + 2); return 0;
+    case WM_XBUTTONDOWN: if (!g_cap.pad) cap_finish(h, IN_MOUSE + (HIWORD(wp) == XBUTTON1 ? 3 : 4)); return TRUE;
+    case WM_MOUSEWHEEL:
+        if (g_cap.pad) return 0;
+        g_cap.wheel += GET_WHEEL_DELTA_WPARAM(wp);
+        if (g_cap.wheel >= WHEEL_DELTA) cap_finish(h, IN_WHEEL_UP);
+        else if (g_cap.wheel <= -WHEEL_DELTA) cap_finish(h, IN_WHEEL_DOWN);
+        return 0;
+    case WM_TIMER: {
+        PFN_XGet f = xinput(); XiState s; int have = 0;
+        static DWORD idx; static ULONGLONG scan;
+        if (!f) { cap_hint(h, "This PC has no controller support (XInput)."); KillTimer(h, 1); return 0; }
+        memset(&s, 0, sizeof s);
+        if (f(idx, &s) == 0) have = 1;
+        else if (GetTickCount64() >= scan) {
+            scan = GetTickCount64() + 1000;
+            for (DWORD i = 0; i < 4 && !have; i++) if (f(i, &s) == 0) { idx = i; have = 1; }
+        }
+        static const char *none = "No controller found yet. Plug one in or switch it on.";
+        if (!have) { g_cap.primed = 0; if (strcmp(g_cap.hint, none)) cap_hint(h, none); return 0; }
+        if (!strcmp(g_cap.hint, none)) cap_hint(h, "");
+        pad_cfg c; pad_cfg_defaults(&c); c.walk = 0; c.dz_move = 0.6f; c.dz_look = 0.6f; c.trigger = 0.5f;
+        uint32_t b = pad_buttons(&c, &s.g, g_cap.prev), went = b & ~g_cap.prev;
+        g_cap.prev = b;
+        if (!g_cap.primed) { g_cap.primed = 1; return 0; }  /* what was held when the box opened doesn't count */
+        for (int k = 0; k < PB_COUNT; k++) if (went & PBIT(k)) {
+            if (k == PB_START) { cap_hint(h, "Start always opens the menu. Press another."); break; }
+            cap_finish(h, IN_PAD + k); break;
+        }
+        return 0;
+    }
+    case WM_CLOSE: cap_finish(h, IN_NONE); return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && !g_cap.done) cap_finish(h, IN_NONE); return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
+        RECT rc; GetClientRect(h, &rc); FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+        HGDIOBJ old = SelectObject(dc, g_font_bold);
+        RECT r = { S(12), S(16), rc.right - S(12), S(38) };
+        DrawTextA(dc, k_actions[g_cap.action].label, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, g_font);
+        r.top = S(42); r.bottom = S(64);
+        DrawTextA(dc, g_cap.pad ? "Press a button on the controller, or push a stick." : "Press a key or mouse button, or turn the wheel.", -1, &r, DT_CENTER | DT_SINGLELINE);
+        r.top = S(66); r.bottom = S(88);
+        DrawTextA(dc, g_cap.hint, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+        r.top = S(92); r.bottom = S(114);
+        DrawTextA(dc, "Esc: leave it as it is", -1, &r, DT_CENTER | DT_SINGLELINE);
+        SelectObject(dc, old); EndPaint(h, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcA(h, msg, wp, lp);
+}
+
+static int capture_input(int action, int pad)
+{
+    memset(&g_cap, 0, sizeof g_cap); g_cap.pad = pad; g_cap.action = action; g_cap.result = IN_NONE;
+    static int reg;
+    if (!reg) {
+        WNDCLASSA wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = cap_proc; wc.hInstance = g_inst; wc.lpszClassName = "RmCapture";
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&wc); reg = 1;
+    }
+    RECT m, r = { 0, 0, S(380), S(124) }; GetWindowRect(g_main, &m);
+    AdjustWindowRect(&r, WS_POPUP | WS_CAPTION, FALSE);
+    int w = r.right - r.left, hh = r.bottom - r.top;
+    HWND h = CreateWindowExA(0, "RmCapture", pad ? "Choose a controller button" : "Choose a key", WS_POPUP | WS_CAPTION,
+                             (m.left + m.right - w) / 2, (m.top + m.bottom - hh) / 2, w, hh, g_main, NULL, g_inst, NULL);
+    if (!h) return IN_NONE;
+    EnableWindow(g_main, FALSE);
+    ShowWindow(h, SW_SHOW); SetFocus(h); SetCapture(h);
+    if (pad) SetTimer(h, 1, 15, NULL);
+    MSG msg;
+    while (!g_cap.done && GetMessageA(&msg, NULL, 0, 0) > 0) DispatchMessageA(&msg);    /* no TranslateMessage: no characters wanted */
+    ReleaseCapture();
+    EnableWindow(g_main, TRUE);
+    DestroyWindow(h);
+    SetActiveWindow(g_main);
+    /* the rest of the press belongs to nobody: a button coming up, or a wheel still turning, which
+       would scroll the list */
+    for (ULONGLONG end = GetTickCount64() + 200; GetTickCount64() < end; Sleep(5))
+        while (PeekMessageA(&msg, NULL, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE) || PeekMessageA(&msg, NULL, WM_LBUTTONDOWN, WM_MOUSELAST, PM_REMOVE)) { }
+    return g_cap.result;
+}
+
+static void bind_change(void)
+{
+    int a = bind_action(), col = g_bcol;
+    if (a < 0) return;
+    int in = capture_input(a, col == 2);
+    SetFocus(g_blist);
+    if (in == IN_NONE || in == bindings_get(a, col)) return;
+    int own = bindings_owner(in, a);
+    if (own >= 0) {
+        char n[64], b[320]; input_name(in, n, sizeof n);
+        snprintf(b, sizeof b, "%s is already used for \"%s\".\n\nUse it for \"%s\" instead?", n, k_actions[own].label, k_actions[a].label);
+        if (MessageBoxA(g_main, b, "Ringmaster", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    }
+    bindings_set(a, col, in);
+    show_bindings(); update_status();
+}
+
+static void bind_clear(void)
+{
+    int a = bind_action();
+    if (a < 0 || bindings_get(a, g_bcol) == IN_NONE) return;
+    bindings_set(a, g_bcol, IN_NONE);
+    show_bindings(); update_status();
+}
+
+static LRESULT bind_notify(NMHDR *n)
+{
+    switch (n->code) {
+    case NM_CUSTOMDRAW: {
+        /* the row's own colours: the heading rows in bold, the chosen cell in the selection colour,
+           the rest of its row in a pale one */
+        NMLVCUSTOMDRAW *cd = (NMLVCUSTOMDRAW *)n;
+        int r = (int)cd->nmcd.dwItemSpec;
+        switch (cd->nmcd.dwDrawStage) {
+        case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
+        case CDDS_ITEMPREPAINT:
+            if (r < 0 || r >= g_nbrow) return CDRF_DODEFAULT;
+            cd->nmcd.uItemState &= ~(UINT)(CDIS_SELECTED | CDIS_FOCUS);
+            if (g_brow[r] < 0) {
+                SelectObject(cd->nmcd.hdc, g_font_bold);
+                cd->clrTextBk = GetSysColor(COLOR_BTNFACE); cd->clrText = GetSysColor(COLOR_WINDOWTEXT);
+                return CDRF_NEWFONT;
+            }
+            return CDRF_NOTIFYSUBITEMDRAW;
+        case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
+            int here = r == bind_row(), cell = here && cd->iSubItem == g_bcol + 1;
+            cd->nmcd.uItemState &= ~(UINT)(CDIS_SELECTED | CDIS_FOCUS);
+            cd->clrTextBk = GetSysColor(cell ? COLOR_HIGHLIGHT : COLOR_WINDOW);
+            cd->clrText = GetSysColor(cell ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
+            if (here && !cell) cd->clrTextBk = RGB(229, 241, 251);
+            if (here && !cell) cd->clrText = RGB(0, 0, 0);
+            return CDRF_NEWFONT;
+        }
+        }
+        return CDRF_DODEFAULT;
+    }
+    case NM_CLICK: case NM_DBLCLK: {
+        NMITEMACTIVATE *ia = (NMITEMACTIVATE *)n;
+        LVHITTESTINFO ht; memset(&ht, 0, sizeof ht); ht.pt = ia->ptAction;
+        ListView_SubItemHitTest(g_blist, &ht);
+        if (ht.iItem < 0) return 0;
+        if (ht.iSubItem > 0) g_bcol = ht.iSubItem - 1;
+        InvalidateRect(g_blist, NULL, FALSE); bind_buttons();
+        if (n->code == NM_DBLCLK && ht.iItem < g_nbrow && g_brow[ht.iItem] >= 0) PostMessageA(g_main, WM_COMMAND, ID_BCHANGE, 0);
+        return 0;
+    }
+    case LVN_ITEMCHANGED: InvalidateRect(g_blist, NULL, FALSE); bind_buttons(); return 0;
+    case LVN_KEYDOWN: {
+        int k = ((NMLVKEYDOWN *)n)->wVKey;
+        if (k == VK_LEFT && g_bcol > 0) g_bcol--;
+        else if (k == VK_RIGHT && g_bcol < BIND_COLS - 1) g_bcol++;
+        else if (k == VK_DELETE) { bind_clear(); return 0; }
+        else if (k == VK_SPACE || k == VK_F2) { PostMessageA(g_main, WM_COMMAND, ID_BCHANGE, 0); return 0; }
+        else return 0;
+        InvalidateRect(g_blist, NULL, FALSE); bind_buttons();
+        return 0;
+    }
+    }
+    return 0;
+}
+
+static void layout_bindings(void)
+{
+    RECT rc; GetClientRect(g_pages[TAB_BINDINGS], &rc);
+    int W = rc.right, m = S(10), bh = S(26), gap = S(6);
+    HWND bs[] = { g_bchange, g_bclear, g_bkeys, g_bpad };
+    int bw[] = { S(90), S(70), S(200), S(210) };
+    int y0 = rc.bottom - m - bh, x = m;
+    HDWP dw = BeginDeferWindowPos(8);
+    dw = DeferWindowPos(dw, g_bnote, NULL, m, m, W - 2 * m, S(34), SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_blist, NULL, m, m + S(40), W - 2 * m, y0 - m - (m + S(40)), SWP_NOZORDER | SWP_NOACTIVATE);
+    for (int k = 0; k < 4; k++) { dw = DeferWindowPos(dw, bs[k], NULL, x, y0, bw[k], bh, SWP_NOZORDER | SWP_NOACTIVATE); x += bw[k] + gap; }
+    EndDeferWindowPos(dw);
+    int lw = W - 2 * m - GetSystemMetrics(SM_CXVSCROLL) * (int)g_dpi / 96 - S(6), first = lw * 29 / 100, mid = lw * 23 / 100;
+    ListView_SetColumnWidth(g_blist, 0, first);
+    ListView_SetColumnWidth(g_blist, 1, mid); ListView_SetColumnWidth(g_blist, 2, mid);
+    ListView_SetColumnWidth(g_blist, 3, lw - first - 2 * mid);
+}
+
 /* ------------------------------------------------------------ layout */
 /* Positions are worked out here only when the page's size or the DPI changes. Scrolling never
    comes here: it moves the pixels and the controls together with ScrollWindowEx (page_scroll). */
@@ -292,6 +577,7 @@ static void layout_page(int tab)
 {
     HWND page = g_pages[tab];
     RECT rc; GetClientRect(page, &rc);
+    if (tab == TAB_BINDINGS) { layout_bindings(); return; }
     int W = rc.right, m = S(10), rowh = S(27), labw = S(210), ctlw = S(300), headh = S(24);
     if (tab == TAB_CHECK) {
         /* the buttons flow left to right and wrap onto a second row when the page is narrow */
@@ -386,7 +672,7 @@ static void page_show_control(HWND c)
     HWND page = GetParent(c);
     int tab = -1;
     for (int t = 0; t < TAB_COUNT; t++) if (g_pages[t] == page) tab = t;
-    if (tab < 0 || tab == TAB_CHECK) return;
+    if (tab < 0 || tab == TAB_CHECK || tab == TAB_BINDINGS) return;
     for (int i = 0; i < g_nsettings; i++) {
         if (g_ctl[i].ctl != c && g_ctl[i].label != c) continue;
         RECT rc; GetClientRect(page, &rc);
@@ -463,12 +749,12 @@ static void layout(void)
 }
 
 /* Size the window to its content and centre it on its monitor's work area: wide enough for the
-   bottom bar, tall enough that every settings tab except Graphics and Testing fits unscrolled. */
+   bottom bar, tall enough that every settings tab except the long ones (Graphics, Controls, Testing) fits unscrolled. */
 static void fit_window(void)
 {
     int need = 0;
     for (int t = 0; t < TAB_COUNT; t++) {
-        if (t == TAB_CHECK || t == TAB_GRAPHICS || t == TAB_TESTING) continue;
+        if (t == TAB_CHECK || t == TAB_BINDINGS || t == TAB_GRAPHICS || t == TAB_CONTROLS || t == TAB_TESTING) continue;
         if (g_page_height[t] > need) need = g_page_height[t];
     }
     int m = S(10), bh = S(28);
@@ -514,10 +800,11 @@ static int validate(void)
 static int do_save(void)
 {
     if (!validate()) return 0;
-    if (!settings_dirty()) return 1;
+    if (!settings_dirty() && !settings_upkeep()) return 1;
     char err[256] = "";
     if (!settings_save(err, sizeof err)) { MessageBoxA(g_main, err, "Ringmaster", MB_ICONERROR); return 0; }
     show_values();
+    show_bindings();
     refresh_checks();
     update_status();
     return 1;
@@ -598,6 +885,7 @@ static void on_setting(int i, int code)
         break;
     default: return;
     }
+    if (s->src == SRC_PROXY && !strcmp(s->key, "Enabled") && controller_on()) bindings_pad_on(NULL);
     update_label(i);
     update_status();
 }
@@ -607,7 +895,7 @@ static void page_paint(HWND h, int tab)
 {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(h, &ps);
-    if (tab != TAB_CHECK) {
+    if (tab != TAB_CHECK && tab != TAB_BINDINGS) {
         RECT rc; GetClientRect(h, &rc);
         int m = S(10), off = g_page_scroll[tab];
         HFONT old = (HFONT)SelectObject(dc, g_font_bold);
@@ -649,7 +937,7 @@ static LRESULT CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
     }
     case WM_MOUSEWHEEL: {
-        if (tab == TAB_CHECK) break;
+        if (tab == TAB_CHECK || tab == TAB_BINDINGS) break;
         /* in proportion to the wheel's movement (fine-grained wheels and touchpads send small
            steps): the Windows "lines per notch" setting, 20 pixels a line at 96 dpi */
         UINT lines = 3;
@@ -714,7 +1002,7 @@ static void create_controls(void)
            order (set once here); both clip their siblings, so neither paints over the other.
            WS_CLIPCHILDREN: the page never paints under its controls. */
         g_pages[t] = CreateWindowExA(WS_EX_CONTROLPARENT, "RmPage", "",
-                                     WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | (t == TAB_CHECK ? 0 : WS_VSCROLL),
+                                     WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | (t == TAB_CHECK || t == TAB_BINDINGS ? 0 : WS_VSCROLL),
                                      0, 0, 10, 10, g_main, NULL, g_inst, NULL);
         SetWindowLongPtrA(g_pages[t], GWLP_USERDATA, t);
         SetWindowPos(g_pages[t], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -755,6 +1043,21 @@ static void create_controls(void)
         char *keep = _strdup(tip);
         add_tip(g_ctl[i].label, keep); add_tip(g_ctl[i].ctl, keep);
     }
+
+    HWND bp = g_pages[TAB_BINDINGS];
+    g_bnote = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, bp, NULL, g_inst, NULL);
+    g_blist = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEWA, "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL | LVS_NOSORTHEADER,
+                              0, 0, 10, 10, bp, (HMENU)ID_BLIST, g_inst, NULL);
+    ListView_SetExtendedListViewStyle(g_blist, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
+    static const char *bcols[] = { "Action", "Keyboard / mouse", "Second key", "Controller" };
+    for (int k = 0; k < 4; k++) {
+        LVCOLUMNA c; memset(&c, 0, sizeof c); c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (char *)bcols[k]; c.cx = 100;
+        ListView_InsertColumn(g_blist, k, &c);
+    }
+    g_bchange = CreateWindowExA(0, "BUTTON", "Change...", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BCHANGE, g_inst, NULL);
+    g_bclear = CreateWindowExA(0, "BUTTON", "Clear", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BCLEAR, g_inst, NULL);
+    g_bkeys = CreateWindowExA(0, "BUTTON", "Keys: back to the game's own", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BKEYS, g_inst, NULL);
+    g_bpad = CreateWindowExA(0, "BUTTON", "Controller: back to the default", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10, bp, (HMENU)ID_BPAD, g_inst, NULL);
 
     HWND cp = g_pages[TAB_CHECK];
     g_check_note = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, cp, NULL, g_inst, NULL);
@@ -799,6 +1102,7 @@ static void select_tab(int t)
     if (g_cur_tab >= 0) ShowWindow(g_pages[g_cur_tab], SW_HIDE);
     g_cur_tab = t;
     if (t == TAB_CHECK) refresh_checks();
+    if (t == TAB_BINDINGS) show_bindings();
     self_set_int("LastTab", t);
 }
 
@@ -867,6 +1171,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_NOTIFY: {
         NMHDR *n = (NMHDR *)lp;
         if (n->idFrom == ID_TAB && n->code == TCN_SELCHANGE) select_tab(TabCtrl_GetCurSel(g_tab));
+        if (n->idFrom == ID_BLIST) return bind_notify(n);
         if (n->idFrom == ID_LIST && n->code == NM_DBLCLK) SendMessageA(h, WM_COMMAND, ID_FIX_SEL, 0);
         return 0;
     }
@@ -908,6 +1213,16 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             for (int r = 0; r < g_nrows; r++) if (g_rows[r].kind == 1) checks_fix(&g_rows[r]);
             show_values(); refresh_checks(); update_status();
             return 0;
+        case ID_BCHANGE: bind_change(); return 0;
+        case ID_BCLEAR: bind_clear(); return 0;
+        case ID_BKEYS:
+            if (MessageBoxA(h, "Put every keyboard and mouse binding back to the game's own (from default.cfg)?\n\nThe controller stays as it is. Nothing is written until you Save or Play.",
+                            "Ringmaster", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0;
+            bindings_reset_keys(); show_bindings(); update_status(); return 0;
+        case ID_BPAD:
+            if (MessageBoxA(h, "Put the controller's buttons back to Ringmaster's layout?\n\nKeyboard and mouse stay as they are. Nothing is written until you Save or Play.",
+                            "Ringmaster", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0;
+            bindings_reset_pad(); show_bindings(); update_status(); return 0;
         case ID_OPEN_GAME: open_folder(NULL); return 0;
         case ID_OPEN_BACKUPS: open_folder("Ringmaster backups"); return 0;
         }
@@ -964,6 +1279,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     if (has_arg(cmd, "-settings") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) direct = 0;
     if (direct) {
         char missing[64];
+        char err[256];
+        if (settings_upkeep()) settings_save(err, sizeof err);     /* e.g. the first controller layout; not worth stopping for */
         if (!missing_game_file(missing, sizeof missing) && launch_game(NULL)) return 0;
         /* otherwise fall through to the window, which explains */
     }

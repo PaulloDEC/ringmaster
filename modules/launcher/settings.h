@@ -5,7 +5,7 @@
 
 #define RM_VAL 96
 
-typedef enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_SOUND, TAB_CONTROLS, TAB_GAME, TAB_CHECK, TAB_TESTING, TAB_COUNT,
+typedef enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_SOUND, TAB_CONTROLS, TAB_BINDINGS, TAB_GAME, TAB_CHECK, TAB_TESTING, TAB_COUNT,
                TAB_HIDDEN = -1 } Tab;
 
 typedef enum {
@@ -64,6 +64,8 @@ void settings_set_monitor_default(int w, int h);
 int  settings_load(void);                    /* read all files; returns 0 if autoexec.cfg is missing */
 int  settings_dirty(void);                   /* unsaved changes? */
 int  settings_save(char *err, int errlen);   /* back up and write changed values; 1 on success */
+int  controller_on(void);
+int  settings_upkeep(void);                  /* bindings to bring up to date before the game starts (see settings.c) */
 void settings_new_session(void);             /* next save gets a new backup folder */
 int  val_equal(const char *a, const char *b);
 const char *setting_default(const Setting *s);

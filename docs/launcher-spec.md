@@ -77,8 +77,16 @@ and this setting sizes menus and HUD (until the HUD work changes that).
 | Invert mouse | autoexec `c_MouseInvert` | off |
 | Mouse look | autoexec `c_MouseLook` | on |
 | Always walk | autoexec `c_AlwaysWalk` | off |
-| Key bindings | not in the launcher: a note points to the game's own Controls menu | |
-| Controller *(later)* | controller support is still to do | |
+| Key bindings | on the Bindings tab (added 22 Dec) | |
+| Controller | on/off, menus, look speed (two), response, invert, swap sticks, dead zones (two), trigger point, gentle tilt | dinput_proxy.ini `[Controller]` |
+
+### Tab: Bindings (22 Dec)
+A table: action, keyboard / mouse, second key, controller. Double-click (or Space) and press the
+key, button, wheel direction or controller button; Delete clears. A key already in use is moved
+only after asking. The look stick, Start (menu) and the console key can't be bound. Buttons put
+the keys back to default.cfg's and the controller back to Ringmaster's layout. Written to
+autoexec.cfg, and to the player profile when that has bindings; the controller layout is also
+kept in ringmaster.ini `[Controller] Layout` and put back when the game drops it.
 
 ### Tab: Game
 
@@ -131,7 +139,6 @@ The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), 
 
 ## 4. Not in this version
 
-- Key binding editor (the game's own menu works).
 - Multiplayer settings.
 - Translations.
 

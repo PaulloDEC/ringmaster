@@ -1,0 +1,8 @@
+# Wine harness
+
+Runs the real proxy code (64-bit build) against a copy of the way the engine binds and reads
+devices, with a stand-in XInput (`fakexi.c`) and a stand-in cshell.dll (`cs.c`). Not part of
+`make test`: it needs Wine, Python 3 and a display.
+
+`run.sh <empty folder>` builds and runs it. The first lines list the devices; every check prints
+PASS or FAIL.

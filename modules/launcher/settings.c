@@ -10,6 +10,7 @@
 #include <string.h>
 #include <math.h>
 #include "settings.h"
+#include "bindings.h"
 
 char g_game[260];
 
@@ -19,6 +20,8 @@ char g_game[260];
     { tab, grp, label, help, SRC_REN, sec, key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define P(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
     { tab, grp, label, help, SRC_PROXY, "Proxy", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
+#define C(tab, grp, label, help, key, type, def, ch, mn, mx, fl) \
+    { tab, grp, label, help, SRC_PROXY, "Controller", key, NULL, type, def, ch, mn, mx, fl, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define LATER(tab, grp, label, help) \
     { tab, grp, label, help, SRC_NONE, NULL, NULL, NULL, ST_COMBO, "", "=Coming in a later Ringmaster version", 0, 0, F_LATER, {0}, {0}, 0, {0}, {0}, 0, 0, {0}, {0}, {0}, {0} }
 #define NOTE(tab, grp, label) \
@@ -149,8 +152,25 @@ Setting g_settings[] = {
     A(TAB_CONTROLS, "Mouse", "Invert mouse", NULL, "c_MouseInvert", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Mouse", "Mouse look", NULL, "c_MouseLook", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Movement", "Always walk", NULL, "c_AlwaysWalk", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
-    NOTE(TAB_CONTROLS, "Keys", "Key bindings: use the game's own Options > Controls menu."),
-    LATER(TAB_CONTROLS, "Keys", "Controller", "Controller support is still to do."),
+    C(TAB_CONTROLS, "Controller", "Use a controller", "Xbox-type controllers, the Steam Deck, and anything Steam presents as one. "
+      "It can be plugged in at any time. Its buttons are on the Bindings tab.", "Enabled", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    C(TAB_CONTROLS, "Controller", "Work the menus too", "D-pad or stick to move, A to choose, B to go back, Start for the menu, "
+      "and A to skip a cutscene.", "MenuControl", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    C(TAB_CONTROLS, "Controller", "Look speed, sideways", "Degrees per second with the stick fully tilted. 360 = a full turn in one second.",
+      "LookSpeedX", ST_NUMBER, "220", NULL, 10, 1000, 0),
+    C(TAB_CONTROLS, "Controller", "Look speed, up and down", "Degrees per second with the stick fully tilted.",
+      "LookSpeedY", ST_NUMBER, "140", NULL, 10, 1000, 0),
+    C(TAB_CONTROLS, "Controller", "Look response", "How the look stick speeds up as you tilt it. Finer: more control for small movements.",
+      "LookCurve", ST_COMBO, "200", "100=Even|150=Slightly finer near the centre|200=Finer near the centre|300=Much finer near the centre", 0, 0, 0),
+    C(TAB_CONTROLS, "Controller", "Invert look", NULL, "InvertLook", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    C(TAB_CONTROLS, "Controller", "Swap the sticks", "Move with the right stick and look with the left.", "SwapSticks", ST_CHECK, "0", ONOFF, 0, 0, 0),
+    C(TAB_CONTROLS, "Controller", "Move stick dead zone (%)", "How far the stick moves before it counts. Raise it if you drift.",
+      "MoveDeadZone", ST_NUMBER, "24", NULL, 0, 90, 0),
+    C(TAB_CONTROLS, "Controller", "Look stick dead zone (%)", "How far the stick moves before it counts. Raise it if the view drifts.",
+      "LookDeadZone", ST_NUMBER, "15", NULL, 0, 90, 0),
+    C(TAB_CONTROLS, "Controller", "Trigger point (%)", "How far a trigger is pulled before it counts as pressed.", "TriggerPoint", ST_NUMBER, "25", NULL, 1, 95, 0),
+    C(TAB_CONTROLS, "Controller", "Walk with a gentle tilt (%)", "Tilting the move stick less than this walks instead of running (the "
+      "game has no speeds in between). 0 = always run.", "GentleTilt", ST_NUMBER, "50", NULL, 0, 95, 0),
 
     /* ---- Game */
     A(TAB_GAME, "Play", "Crosshair", NULL, "c_Crosshair", ST_COMBO, "1", "0=None|1=Default", 0, 0, 0),
@@ -192,6 +212,10 @@ Setting g_settings[] = {
 
     /* ---- hidden: values Ringmaster needs, and dead switches that should sit at their defaults */
     A(TAB_HIDDEN, NULL, "Renderer file", "Must be d3d.ren (Ringmaster's renderer).", "RenderDLL", ST_COMBO, "d3d.ren", NULL, 0, 0, F_REQUIRED),
+    A(TAB_HIDDEN, NULL, "Joysticks switched off in the game", "Controllers are switched on and off by Controls > Use a controller; "
+      "this must be off for them to work.", "c_DisableJoystick", ST_CHECK, "0", ONOFF, 0, 0, F_REQUIRED),
+    A(TAB_HIDDEN, NULL, "Game's own joystick dead zone", "Ringmaster has its own; a large value here would swallow slow turns.",
+      "c_JoyDeadZone", ST_NUMBER, "0.01", NULL, 0, 1, F_STALE | F_FLOAT),
     A(TAB_HIDDEN, NULL, "Old launcher: optimized surfaces", "Only the original renderer used it.", "c_EnableOptSurf", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
     A(TAB_HIDDEN, NULL, "Old launcher: light maps", "Only the original renderer used it.", "c_EnableLightmap", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
     A(TAB_HIDDEN, NULL, "Old launcher: triple buffering", "Only the original renderer used it.", "c_EnableTripBuf", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
@@ -270,7 +294,6 @@ void setting_reset(Setting *s)
 }
 
 /* ------------------------------------------------------------ autoexec.cfg / default.cfg */
-typedef struct { char **line; int n, cap, crlf, exists; } TextFile;
 static TextFile g_ae, g_dc, g_pf;
 char g_profile[64];
 static char g_profile_rel[160];     /* "profiles\\<name>.cfg" */
@@ -307,6 +330,15 @@ static void tf_push(TextFile *t, const char *s, size_t len)
     char *c = malloc(len + 1); memcpy(c, s, len); c[len] = 0;
     t->line[t->n++] = c;
 }
+
+void tf_insert(TextFile *t, int at, const char *s)
+{
+    tf_push(t, "", 0);
+    char *spare = t->line[t->n - 1];
+    memmove(&t->line[at + 1], &t->line[at], sizeof(char *) * (size_t)(t->n - 1 - at));
+    free(spare); t->line[at] = _strdup(s);
+}
+void tf_replace(TextFile *t, int at, const char *s) { free(t->line[at]); t->line[at] = _strdup(s); }
 
 static int tf_load(TextFile *t, const char *name)
 {
@@ -447,7 +479,26 @@ int settings_load(void)
         snprintf(s->cur, RM_VAL, "%s", effective(s));
         if (s->type == ST_RES) snprintf(s->cur2, RM_VAL, "%s", effective2(s));
     }
+    char pad[1024], p[MAX_PATH]; path_of(p, sizeof p, src_file(SRC_SELF));
+    GetPrivateProfileStringA("Controller", "Layout", "", pad, sizeof pad, p);
+    bindings_load(bindings_in_file(&g_pf) ? &g_pf : &g_ae, &g_dc, pad, controller_on());
     return g_ae.exists;
+}
+
+/* Controls > Use a controller, as shown (maybe not saved yet) */
+int controller_on(void)
+{
+    for (int i = 0; i < g_nsettings; i++)
+        if (g_settings[i].src == SRC_PROXY && !strcmp(g_settings[i].key, "Enabled")) return val_equal(g_settings[i].cur, "1");
+    return 0;
+}
+
+/* bindings to bring up to date even though the player changed nothing: the first controller layout,
+   one the game lost, or cleared default keys (bindings.c, apply) */
+int settings_upkeep(void)
+{
+    if (!g_ae.exists && !g_dc.exists) return 0;
+    return bindings_needs(&g_ae) || (bindings_in_file(&g_pf) && bindings_needs(&g_pf));
 }
 
 /* what the game uses now: the file's value; when absent, the game's built-in default (for the
@@ -477,7 +528,7 @@ static int ae_out_of_step(const Setting *s)
 
 int settings_dirty(void)
 {
-    if (g_cfg_fix_pending || g_bin_fix_pending) return 1;
+    if (g_cfg_fix_pending || g_bin_fix_pending || bindings_dirty()) return 1;
     for (int i = 0; i < g_nsettings; i++)
         if (setting_changed(&g_settings[i]) || (g_settings[i].sync && ae_out_of_step(&g_settings[i]))) return 1;
     return 0;
@@ -548,29 +599,35 @@ int settings_save(char *err, int errlen)
         if (s->sync && ae_out_of_step(s)) need[SRC_AUTOEXEC] = 1;
     }
     int need_dc = g_cfg_fix_pending;
+    if (controller_on()) bindings_pad_on(NULL);      /* just switched on: give it a layout */
+    int binds = settings_upkeep(), bk = bindings_dirty() || bindings_pending();
+    if (binds && bk) { need[SRC_AUTOEXEC] = 1; if (bindings_in_file(&g_pf)) need_pf = 1; }
     /* back up everything first */
     for (int s = SRC_AUTOEXEC; s <= SRC_PROXY; s++)
         if (need[s] && !backup_file(src_file((Src)s))) { snprintf(err, errlen, "Couldn't back up %s; nothing was changed.", src_file((Src)s)); return 0; }
     if (need_dc && !backup_file("default.cfg")) { snprintf(err, errlen, "Couldn't back up default.cfg; nothing was changed."); return 0; }
     if (need_pf && !backup_file(g_profile_rel)) { snprintf(err, errlen, "Couldn't back up %s; nothing was changed.", g_profile_rel); return 0; }
 
-    if (need[SRC_AUTOEXEC]) {
+    int pf_binds = bindings_in_file(&g_pf) > 0;
+    if (need[SRC_AUTOEXEC] || binds) {
         for (int i = 0; i < g_nsettings; i++) {
             Setting *s = &g_settings[i];
             if (s->src != SRC_AUTOEXEC || !(setting_changed(s) || (s->sync && ae_out_of_step(s)))) continue;
             tf_set(&g_ae, s->key, s->cur);
             if (s->key2) tf_set(&g_ae, s->key2, s->cur2);
         }
+        if (binds) bindings_apply(&g_ae);
         if (!g_ae.exists) g_ae.crlf = 1;
         if (!tf_save(&g_ae, "autoexec.cfg")) { snprintf(err, errlen, "Couldn't write autoexec.cfg (is the game running?)."); return 0; }
     }
-    if (need_pf) {
+    if (need_pf || (binds && pf_binds)) {
         for (int i = 0; i < g_nsettings; i++) {
             Setting *s = &g_settings[i];
             if (s->src != SRC_AUTOEXEC || !setting_changed(s)) continue;
             tf_set(&g_pf, s->key, s->cur);
             if (s->key2) tf_set(&g_pf, s->key2, s->cur2);
         }
+        if (binds && pf_binds) bindings_apply(&g_pf);
         if (!tf_save(&g_pf, g_profile_rel)) { snprintf(err, errlen, "Couldn't write %s (is the game running?).", g_profile_rel); return 0; }
     }
     for (int i = 0; i < g_nsettings; i++) {
@@ -580,6 +637,11 @@ int settings_save(char *err, int errlen)
         if (!WritePrivateProfileStringA(s->section, s->key, s->cur, p)) {
             snprintf(err, errlen, "Couldn't write %s.", src_file(s->src)); return 0;
         }
+    }
+    if (controller_on() && bk) {
+        char lay[1024], p[MAX_PATH]; path_of(p, sizeof p, src_file(SRC_SELF));
+        bindings_pad_layout(lay, sizeof lay);
+        WritePrivateProfileStringA("Controller", "Layout", lay, p);
     }
     if (g_bin_fix_pending) {
         if (!bin_apply(err, errlen)) return 0;

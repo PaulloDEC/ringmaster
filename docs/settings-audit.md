@@ -68,7 +68,7 @@ command-line overrides.
 | Display: Renderer / display | `++RenderDll`, `++CardDesc` | RenderDLL must stay `d3d.ren` (Ringmaster's); CardDesc **Dead** |
 | Display: colour depth | `++screendepth` | **Dead** (Ringmaster's output doesn't depend on it) |
 | Disable Sound / Music / Movies | `c_DisableSound` / `c_DisableMusic` / `c_DisableMovies` | **Game-side** |
-| Disable Joysticks | `c_DisableJoystick` -> `JoystickDisable` | **Dead for now**: the input proxy (Mode=2) shows the game no joysticks at all |
+| Disable Joysticks | `c_DisableJoystick` -> `JoystickDisable` | **Must be 0** for controller support (launcher enforces it since 22 Dec) |
 | Disable Light Maps | `c_EnableLightmap` -> `LightMap` | **Dead** (Ringmaster always draws lightmaps) |
 | Disable Fog | `c_EnableFog` -> game's fog control -> `FogEnable` | **Works** (Ringmaster reads the fog variables; also `[Display] Fog`) |
 | Disable Beams | `c_EnableLines` -> `DrawLineSystems` | **Dead** (Ringmaster always draws line systems: debris, sword trail) |
@@ -100,7 +100,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 |---|---|---|
 | `c_MouseLook`, `c_MouseInvert`, `c_MouseSensitivity`, `c_LookSpring`, `c_AlwaysWalk`, `c_NormalTurnRate`, `c_FastTurnRate` | 1, 0, 2.5, 0, 0, 1.5, 2.3 | **Game-side** |
 | `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). **Works at 0** with the proxy: Paul's setup runs 0 and the frame monitor confirmed smooth turning (18 Dec); 1 was also smooth in earlier tests. Leave at the default |
-| `c_JoyLook`, `c_JoyInvert`, `c_DisableJoystick`, `c_JoyDeadZone`, `c_JoySensitivity` | | **Dead for now** (no joysticks reach the game; controller support is still to do) |
+| `c_JoyLook`, `c_JoyInvert`, `c_DisableJoystick`, `c_JoyDeadZone`, `c_JoySensitivity` | | Since 22 Dec: `c_DisableJoystick` must be 0 and `c_JoyDeadZone` 0.01; the proxy allows for `c_JoySensitivity`; the other two do nothing. The controller's settings are in dinput_proxy.ini |
 
 **Sound and music**
 
@@ -207,7 +207,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
    buffering, T-junctions, DX6/DX7, optimized surfaces, pixel doubling, fullbrights, beams,
    texture quality). The launcher should not show them, and should reset them to their defaults
    so a stale value can't matter if a future change revives one.
-5. **Joystick options are inert** until controller support exists.
+5. Joystick options in the game's menu: superseded by the launcher's Controller settings (22 Dec).
 6. **To test on Windows 10/11**: 3D sound providers and DirectMusic music.
 
 ## 8. What the new launcher should own

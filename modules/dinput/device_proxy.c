@@ -14,6 +14,9 @@
 #include "coalesce.h"
 #include "rawmouse.h"
 #include "precisetime.h"
+#include "wheel.h"
+#include "pad.h"
+#include "keynames.h"
 #include <stdio.h>
 
 static const GUID kIID_IUnknown       = {0x00000000,0x0000,0x0000,{0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
@@ -58,6 +61,9 @@ typedef struct {
     int rawAnnounced;
     unsigned long diFlushed;        /* DirectInput events discarded while on raw input */
     DWORD seq;
+
+    wheel_state wheel;
+    unsigned long wheelDrain;       /* drainIdx + 1 of the drain that has had its wheel step */
 } ProxyDev;
 
 static IDirectInputDevice2AVtbl g_devVtbl;
@@ -197,6 +203,20 @@ static long ofs_for_instance(ProxyDev *d, DWORD inst, int wantAxis)
     return -1;
 }
 
+/* One wheel step per frame at most, as its own event (see wheel.h). refill runs more than once
+ * per frame, so the frame's step is taken on the first. */
+static void wheel_step(ProxyDev *d)
+{
+    if (d->wheelDrain == d->drainIdx + 1) return;
+    d->wheelDrain = d->drainIdx + 1;
+    int s = wheel_frame(&d->wheel);
+    long ofs = ofs_for_instance(d, RM_WHEEL, 1);
+    if (!s || ofs < 0 || d->qlen >= QUEUE_CAP) return;
+    co_event *e = &d->q[d->qlen++];
+    e->dwOfs = (uint32_t)ofs; e->dwData = (uint32_t)(s * WHEEL_EVENT);
+    e->dwTimeStamp = pt_tick(); e->dwSequence = ++d->seq;
+}
+
 static int raw_ready(ProxyDev *d)
 {
     return d->kind == 1 && d->useRaw && !d->rawFallback && d->nobj > 0 && (d->fmtFlags & DIDF_RELAXIS);
@@ -221,6 +241,7 @@ static HRESULT refill_raw(ProxyDev *d)
     int nr = rm_take(recs, QUEUE_CAP), ne = 0;
     if (nr && !d->rawAnnounced) { d->rawAnnounced = 1; logf_("[raw] first raw mouse data received; mouse now driven by Raw Input"); }
     for (int i = 0; i < nr && ne < QUEUE_CAP; i++) {
+        if (recs[i].kind == RM_WHEEL) { wheel_add(&d->wheel, recs[i].value); continue; }
         long ofs = recs[i].kind <= RM_WHEEL ? ofs_for_instance(d, recs[i].kind, 1)
                                             : ofs_for_instance(d, recs[i].kind, 0);
         if (ofs < 0) continue;
@@ -235,6 +256,7 @@ static HRESULT refill_raw(ProxyDev *d)
     d->qlen = co_coalesce(evs, ne, d->q, QUEUE_CAP, is_axis_cb, d);
     DWORD now = pt_tick();                     /* same clock the engine reads for its frame (see refill) */
     for (int i = 0; i < d->qlen; i++) d->q[i].dwTimeStamp = now;
+    wheel_step(d);
     return DI_OK;
 }
 
@@ -258,6 +280,14 @@ static HRESULT refill(ProxyDev *d)
     }
     d->raw += nraw;
     d->qhead = 0;
+    {   /* wheel movement goes through the same pacing as with Raw Input */
+        long wo = ofs_for_instance(d, RM_WHEEL, 1); int k = 0;
+        for (int i = 0; i < nraw; i++) {
+            if (wo >= 0 && raw[i].dwOfs == (uint32_t)wo) wheel_add(&d->wheel, (int32_t)raw[i].dwData);
+            else raw[k++] = raw[i];
+        }
+        nraw = k;
+    }
     d->qlen = co_coalesce(raw, nraw, d->q, QUEUE_CAP, is_axis_cb, d);
     if (g_coalesce == 2 && d->qlen > 0) {
         /* Retime: the engine (client.exe 0x1cd42c3) reads GetTickCount() just
@@ -269,6 +299,7 @@ static HRESULT refill(ProxyDev *d)
         DWORD now = pt_tick();
         for (int i = 0; i < d->qlen; i++) d->q[i].dwTimeStamp = now;
     }
+    wheel_step(d);
     return result;
 }
 
@@ -320,7 +351,18 @@ static HRESULT WINAPI D_GetProperty(IDirectInputDevice2A *This, REFGUID g, LPDIP
 static HRESULT WINAPI D_SetDataFormat(IDirectInputDevice2A *This, LPCDIDATAFORMAT f)
 {
     ProxyDev *d = PD(This);
-    HRESULT hr = d->real->lpVtbl->SetDataFormat(d->real, f);
+    HRESULT hr;
+    if (d->kind == 1 && f && f->rgodf && f->dwNumObjs <= MAX_OBJS && f->dwObjSize == sizeof(DIOBJECTDATAFORMAT)) {
+        /* The wheel and the extra buttons may be ones Windows' mouse doesn't list (see
+           D_EnumObjects); marked optional, it leaves them out instead of refusing the format. */
+        DIOBJECTDATAFORMAT o[MAX_OBJS]; DIDATAFORMAT g = *f;
+        CopyMemory(o, f->rgodf, f->dwNumObjs * sizeof o[0]);
+        for (DWORD i = 0; i < f->dwNumObjs; i++)
+            if (((o[i].dwType & DIDFT_BUTTON) && DIDFT_GETINSTANCE(o[i].dwType) >= RM_BUTTON0 + 2) ||
+                ((o[i].dwType & DIDFT_AXIS) && DIDFT_GETINSTANCE(o[i].dwType) == RM_WHEEL)) o[i].dwType |= 0x80000000u;
+        g.rgodf = o;
+        hr = d->real->lpVtbl->SetDataFormat(d->real, &g);
+    } else hr = d->real->lpVtbl->SetDataFormat(d->real, f);
     if (!f) { logf_("[%s] SetDataFormat(NULL) -> 0x%08lX", d->tag, (unsigned long)hr); return hr; }
     logf_("[%s] SetDataFormat(flags=0x%lX dataSize=%lu objs=%lu) -> 0x%08lX", d->tag,
           (unsigned long)f->dwFlags, (unsigned long)f->dwDataSize, (unsigned long)f->dwNumObjs, (unsigned long)hr);
@@ -347,6 +389,7 @@ static HRESULT WINAPI D_SetCooperativeLevel(IDirectInputDevice2A *This, HWND h, 
     ProxyDev *d = PD(This);
     HRESULT hr = d->real->lpVtbl->SetCooperativeLevel(d->real, h, fl);
     if (d->kind == 1 && SUCCEEDED(hr)) rm_set_foreground_window(h);
+    pad_set_window(h);
     logf_("[%s] SetCooperativeLevel(hwnd=%p, flags=0x%lX%s%s%s%s) -> 0x%08lX", d->tag, (void *)h, (unsigned long)fl,
           (fl & DISCL_EXCLUSIVE) ? " EXCLUSIVE" : "", (fl & DISCL_NONEXCLUSIVE) ? " NONEXCLUSIVE" : "",
           (fl & DISCL_FOREGROUND) ? " FOREGROUND" : "", (fl & DISCL_BACKGROUND) ? " BACKGROUND" : "",
@@ -427,9 +470,72 @@ static HRESULT WINAPI D_GetCapabilities(IDirectInputDevice2A *T, LPDIDEVCAPS c)
   if (SUCCEEDED(hr) && c) logf_("[%s] GetCapabilities: axes=%lu buttons=%lu povs=%lu flags=0x%lX", d->tag,
       (unsigned long)c->dwAxes, (unsigned long)c->dwButtons, (unsigned long)c->dwPOVs, (unsigned long)c->dwFlags);
   return hr; }
+/* Names. The engine finds the key or button for a binding by comparing its name with each object's
+ * (client.exe 0x1cd5c60), and Windows gives the names in its own display language, so on, say, a
+ * German PC "Space" in the game's files matched nothing. The real names go first; then, for a
+ * plain listing (flags 0, which is what binding uses), the English names of the same keys. The
+ * menu's "press a key" tracking lists with flags 0x1f and builds a data format from the result,
+ * so it must see every object once: it gets no second names.
+ * The mouse also gets the wheel and buttons 0-4 if Windows' own list is shorter: Raw Input reads
+ * them whatever DirectInput says. */
+typedef struct { LPDIENUMDEVICEOBJECTSCALLBACKA cb; LPVOID ref; int stopped, n; unsigned btn; int wheel;
+                 DIDEVICEOBJECTINSTANCEA *all; int nall; } ObjCtx;
+static BOOL CALLBACK obj_tramp(LPCDIDEVICEOBJECTINSTANCEA o, LPVOID v)
+{
+    ObjCtx *c = (ObjCtx *)v; int inst = DIDFT_GETINSTANCE(o->dwType);
+    c->n++;
+    if ((o->dwType & DIDFT_BUTTON) && inst >= RM_BUTTON0 && inst < RM_BUTTON0 + 5) c->btn |= 1u << (inst - RM_BUTTON0);
+    if ((o->dwType & DIDFT_AXIS) && inst == RM_WHEEL) c->wheel = 1;
+    if (c->all && c->nall < 256) c->all[c->nall++] = *o;
+    BOOL r = c->cb(o, c->ref);
+    if (r == DIENUM_STOP) c->stopped = 1;
+    return r;
+}
+static int obj_extra(ObjCtx *c, int wheel, int n, DWORD fl)
+{
+    static const GUID zaxis  = {0xA36D02E2,0xC9F3,0x11CF,{0xBF,0xC7,0x44,0x45,0x53,0x54,0x00,0x00}};
+    static const GUID button = {0xA36D02F0,0xC9F3,0x11CF,{0xBF,0xC7,0x44,0x45,0x53,0x54,0x00,0x00}};
+    DIDEVICEOBJECTINSTANCEA o; ZeroMemory(&o, sizeof o); o.dwSize = sizeof o;
+    if (wheel) { o.guidType = zaxis; o.dwOfs = 8; o.dwType = DIDFT_RELAXIS | DIDFT_MAKEINSTANCE(RM_WHEEL); lstrcpynA(o.tszName, "Wheel", MAX_PATH); }
+    else { o.guidType = button; o.dwOfs = 12 + (DWORD)n; o.dwType = DIDFT_PSHBUTTON | DIDFT_MAKEINSTANCE(RM_BUTTON0 + n); wsprintfA(o.tszName, "Button %d", n); }
+    if ((fl & 0xFF) && !(o.dwType & fl & 0xFF)) return 0;
+    if (c->cb(&o, c->ref) == DIENUM_STOP) c->stopped = 1;
+    return 1;
+}
 static HRESULT WINAPI D_EnumObjects(IDirectInputDevice2A *T, LPDIENUMDEVICEOBJECTSCALLBACKA cb, LPVOID r, DWORD f)
-{ ProxyDev *d = PD(T); HRESULT hr = R(d)->lpVtbl->EnumObjects(R(d), cb, r, f);
-  logf_("[%s] EnumObjects(flags=0x%lX) -> 0x%08lX", d->tag, (unsigned long)f, (unsigned long)hr); return hr; }
+{
+    ProxyDev *d = PD(T);
+    ObjCtx c; ZeroMemory(&c, sizeof c); c.cb = cb; c.ref = r;
+    if (f == 0 && (d->kind == 1 || d->kind == 2)) c.all = (DIDEVICEOBJECTINSTANCEA *)HeapAlloc(GetProcessHeap(), 0, 256 * sizeof *c.all);
+    HRESULT hr = R(d)->lpVtbl->EnumObjects(R(d), obj_tramp, &c, f);
+    if (SUCCEEDED(hr) && d->kind == 1) {
+        if (!c.stopped && !c.wheel) obj_extra(&c, 1, 0, f);
+        for (int b = 0; b < 5 && !c.stopped; b++) if (!(c.btn & (1u << b))) obj_extra(&c, 0, b, f);
+    }
+    if (SUCCEEDED(hr) && c.all && !c.stopped) {
+        for (int i = 0; i < c.nall && !c.stopped; i++) {
+            DIDEVICEOBJECTINSTANCEA o = c.all[i]; int inst = DIDFT_GETINSTANCE(o.dwType);
+            if (d->kind == 2) {
+                for (int k = 0; k < N_KEY_NAMES && !c.stopped; k++) {
+                    if (k_key_names[k].dik != inst || !lstrcmpiA(k_key_names[k].name, c.all[i].tszName)) continue;
+                    lstrcpynA(o.tszName, k_key_names[k].name, MAX_PATH);
+                    if (cb(&o, r) == DIENUM_STOP) c.stopped = 1;
+                }
+            } else {
+                char nm[32] = "";
+                if ((o.dwType & DIDFT_AXIS) && inst == RM_WHEEL) lstrcpynA(nm, "Wheel", sizeof nm);
+                else if ((o.dwType & DIDFT_BUTTON) && inst >= RM_BUTTON0 && inst < RM_BUTTON0 + 5) wsprintfA(nm, "Button %d", inst - RM_BUTTON0);
+                if (!nm[0] || !lstrcmpiA(nm, c.all[i].tszName)) continue;
+                lstrcpynA(o.tszName, nm, MAX_PATH);
+                if (cb(&o, r) == DIENUM_STOP) c.stopped = 1;
+            }
+        }
+    }
+    if (c.all) HeapFree(GetProcessHeap(), 0, c.all);
+    static int logs;
+    if (logs++ < 12) logf_("[%s] EnumObjects(flags=0x%lX): %d objects%s -> 0x%08lX", d->tag, (unsigned long)f, c.n, c.stopped ? " (match)" : "", (unsigned long)hr);
+    return hr;
+}
 static HRESULT WINAPI D_SetEventNotification(IDirectInputDevice2A *T, HANDLE h)
 { return R(PD(T))->lpVtbl->SetEventNotification(R(PD(T)), h); }
 static HRESULT WINAPI D_GetObjectInfo(IDirectInputDevice2A *T, LPDIDEVICEOBJECTINSTANCEA p, DWORD o, DWORD h)

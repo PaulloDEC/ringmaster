@@ -533,10 +533,10 @@ Engine side (`client.exe`):
   ("Leertaste" on German Windows). A launcher writing English names needs the proxy's planned
   fixed English key names first.
 
-Menu side (`cshell.dll`):
+Menu side (`cshell.dll`; corrected 22 Dec, see "Controllers and bindings" below: it does know the
+wheel, for movement actions only):
 
-- Knows the mouse only as `Left/Right/Middle Mouse Button` (+ double-click); no side buttons, no
-  wheel. Writes `rangebind "Keyboard" "%s" 0.0 0.0 "%s"`, `bind "Mouse" "%s" "%s"` and
+- Knows the mouse as `Left/Right/Middle Mouse Button` (+ double-click); no side buttons. Writes `rangebind "Keyboard" "%s" 0.0 0.0 "%s"`, `bind "Mouse" "%s" "%s"` and
   `rangebind "##joystick" ...` (joystick axes with two ranges).
 - Clearing an action (`0x2001c080`) walks every binding the action has and clears it by
   device type (1 keyboard, 2 mouse, 4/8 joystick), so it also clears wheel and side-button
@@ -573,3 +573,64 @@ Menu side (`cshell.dll`):
   device name (`\\.\DISPLAYn`), empty or not connected = primary; borderless window covers that
   monitor, windowed mode is centred on its work area, GetSupportedModes lists its own modes.
   On a portrait monitor the game's picture keeps its aspect (letterboxed).
+
+## Controllers and bindings (22 Dec 2026)
+
+Addresses: `client.exe` 1.13 and `cshell.dll` 1.13 (stamp 0x3A8486D3, SizeOfImage 0x1EB000, base
+0x20000000; the engine loads it from a copy with a temporary name).
+
+Engine:
+
+- `0x1cd4220` reads the **mouse one event at a time** and evaluates the bindings after each; the
+  action bits are OR'd over the frame. A **joystick** (type 4) gets `Poll`, then up to 64 events in
+  one go, evaluated once; button releases are applied after that. So down + up in one batch still
+  counts as a press, but up + down in one batch is lost. `JoystickDisable` (`0x1d4b648`) skips the
+  device altogether.
+- Bindings find their object by name, ignoring case (`0x1cd5c60`). `##N` matches by DirectInput
+  instance, which for keys is the DIK code: language-independent, so the launcher writes that when
+  it adds a key. Also `##joybutton N`, `##x-axis` etc.
+- `RangeBind` (`0x1cbd020`) clears the trigger and then adds the triples given, so the last line
+  for a key wins. `Scale` is `0x1cbd0e0`. An action number of -10000 or less sets a console
+  variable named after the action (`0x1cd534b`): that is how `AxisYaw` / `AxisPitch` work.
+- **A cleared key comes back.** The writer (`0x1cd5f40`) saves a cleared key as an empty line once;
+  on the next start `rangebind dev key` with nothing after it leaves no trigger to save, so the
+  line is gone the time after, and default.cfg's binding for that key applies again.
+  `rangebind dev key 0 0 ""` leaves a trigger that is remembered. The launcher writes that form for
+  every key default.cfg binds and autoexec.cfg doesn't mention.
+
+Game (`cshell.dll`):
+
+- Look update `0x200e4840`: `AxisYaw` / `AxisPitch` x `c_JoySensitivity` (options object
+  `*(0x201d30e4)` + 0x418) x 0.1 x 0.05 radians **per frame, with no frame time** (original bug:
+  a stick turns four times as fast at 240 fps as at 60). `c_JoyDeadZone` defaults to 0.01.
+  `c_MouseInvert` (options + 0x7c) flips the stick's pitch as well as the mouse's.
+- `AxisForwardBackward` and `AxisLeftRight` are read and thrown away: the game has no analogue
+  movement. Its only two speeds are run and walk (action 11, `Slow`; `c_AlwaysWalk` swaps them,
+  `0x200baa80`).
+- Game state `*(0x201c8de8)` + 0x1398: 1 playing, 2 menus, 3 opening movies, 0xf end movie, the
+  rest loading or paused. Byte `0x201d7bb8`: an in-game panel with keys of its own. Byte
+  `0x201c4824`: a cutscene that Space skips. Every menu takes arrows, Enter and Esc from
+  WM_KEYDOWN (`0x200ccab0`).
+- The game's own controls menu ignores joystick presses, takes the wheel for movement actions only
+  (as `rangebind "##mouse" "Wheel" -120 -10 "X" 10 120 "Y"`), and clearing an action there clears
+  all of that action's bindings, the controller's included. The launcher keeps its own copy of the
+  controller layout (ringmaster.ini) and puts it back.
+
+What Ringmaster does (`modules/dinput`, v14):
+
+- The controller (XInput, read on its own thread) is shown to the engine as its one joystick,
+  "Ringmaster Controller". Stick directions and triggers are buttons there; look is two axes.
+- The look axes are corrected for frame time and for `c_JoySensitivity`, so `LookSpeedX=220` is
+  220 degrees a second at any frame rate. Needs `scale "##joystick" "Pad Look X" 0.001`.
+- A gentle tilt of the move stick is a button of its own, bound to `Slow`.
+- In menus, cutscenes and movies the pad is sent as key presses to the game window instead. The
+  game state is only read, never written, and only when the file's stamp and size match 1.13;
+  with any other cshell.dll the controller still works in play.
+- A button held while the mode or the window focus changes doesn't count until it's let go.
+- The wheel is handed over one notch per press, 60 per event (inside the game's own 10..120), with an
+  empty read between and at most six waiting.
+- Objects can also be found by English names on a non-English Windows.
+
+Checked: unit tests, and the real proxy code in a Wine harness that repeats the engine's reads
+(`modules/dinput/test/wine`). **Not checked without the game:** the memory addresses above in the
+running 32-bit game, which way is up on the look stick, and real controllers.

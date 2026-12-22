@@ -13,7 +13,7 @@ folder, next to CLIENT.EXE. Spec: `docs/launcher-spec.md`; what each setting doe
   stale old-launcher switches, wrong required values, test leftovers in default.cfg), each fixable.
   Nothing is written until Save or Play.
 - **Files**: autoexec.cfg, ringmaster_ren.ini, dinput_proxy.ini and (for fixes) default.cfg. Only
-  the lines that change are rewritten; key bindings and unknown lines are kept. Before the first
+  the lines that change are rewritten; unknown lines are kept. Before the first
   change each session the files are copied into `Ringmaster backups\<date time>\` (last 20 kept).
   Default.cfg lines are commented out (`// [Ringmaster: removed]`), never deleted.
 - **Direct start**: tick "Start the game directly next time", or run `Ringmaster.exe -play`.
