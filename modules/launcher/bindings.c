@@ -39,17 +39,20 @@ static const struct { int pb; const char *cmd; } k_pad_default[] = {
     { PB_LUP, "Forward" }, { PB_LDOWN, "Backward" }, { PB_LLEFT, "StrafeLeft" }, { PB_LRIGHT, "StrafeRight" },
     { PB_LTILT, "Slow" },
     { PB_RT, "Fire" }, { PB_A, "Jump" }, { PB_A, "MoveUp" }, { PB_B, "Duck" }, { PB_X, "Use" }, { PB_Y, "Use_Inventory_Item" },
-    { PB_RB, "NextWeapon" }, { PB_LB, "PrevWeapon" }, { PB_LS, "WalkRunToggle" },
-    { PB_DLEFT, "PrevInv" }, { PB_DRIGHT, "NextInv" }, { PB_DUP, "UseHawkEyes" }, { PB_DDOWN, "UseCrystalBall" },
-    { PB_LT, "UseRageOrb" }, { PB_BACK, "Toggle_Clue_Display" },
+    { PB_RB, "UseJackInTheBox" }, { PB_LB, "UseRageOrb" }, { PB_LS, "WalkRunToggle" },
+    { PB_DLEFT, "PrevWeapon" }, { PB_DRIGHT, "NextWeapon" }, { PB_DUP, "UseHawkEyes" }, { PB_DDOWN, "UseCrystalBall" },
+    { PB_BACK, "Toggle_Clue_Display" },                                    /* LT is free (Paul, 22 Dec) */
 };
 
 /* Ringmaster's keys, on top of default.cfg's (Paul, 22 Dec): WASD instead of the original's ESDF, and what that moves.
-   NULL = the key does nothing (F stepped right). Look up loses its key, A. */
+   NULL = the key does nothing. Paul's own layout. */
 static const struct { int in; const char *cmd; } k_key_default[] = {
     { 0x11, "Forward" }, { 0x1F, "Backward" }, { 0x1E, "StrafeLeft" }, { 0x20, "StrafeRight" },           /* W S A D */
     { 0x12, "MoveUp" }, { 0x10, "UseHawkEyes" }, { 0x13, "UseRageOrb" }, { 0x22, "UseJackInTheBox" },     /* E Q R G */
-    { 0x21, NULL }, { IN_WHEEL_DOWN, "NextWeapon" }, { IN_WHEEL_UP, "PrevWeapon" },
+    { IN_WHEEL_DOWN, "NextWeapon" }, { IN_WHEEL_UP, "PrevWeapon" }, { IN_MOUSE + 2, "Use_Inventory_Item" },
+    { 0x21, "Use" }, { 0x1D, "Duck" }, { 0x23, "Help" },                                                  /* F, Left Ctrl, H */
+    { 201, "LookUp" }, { 209, "LookDown" }, { 13, "IncreaseHudDisplayLevel" }, { 12, "DecreaseHudDisplayLevel" },  /* PgUp PgDn = - */
+    { 0x2D, NULL }, { 0x2C, NULL }, { 200, NULL }, { 208, NULL }, { 78, NULL }, { 74, NULL },             /* X Z up down num+ num- */
 };
 
 /* ------------------------------------------------------------ the table */

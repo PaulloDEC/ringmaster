@@ -86,15 +86,9 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 
 ### Tab: Bindings (22 Dec)
 
-Default keys for a game that never ran (and "Reset keys..."): the original's, with WASD to move, E swim up, Q Hawk Eyes, R Rage Orb (the
-original has no key for it), G Jack-in-the-box, wheel down / up next / previous weapon. F and Look up have nothing. Existing bindings are
-never changed.
-A table: action, keyboard / mouse, second key, controller. Double-click (or Space) and press the
-key, button, wheel direction or controller button; Delete clears. A key already in use is moved
-only after asking. The look stick, Start (menu) and the console key can't be bound. Buttons put
-the keys back to default.cfg's and the controller back to Ringmaster's layout. Written to
-autoexec.cfg, and to the player profile when that has bindings; the controller layout is also
-kept in ringmaster.ini `[Controller] Layout` and put back when the game drops it.
+Default keys and controller layout (a game that never ran, and the two reset buttons) are Paul's own (22 Dec): `k_key_default` and
+`k_pad_default` in bindings.c, checked against his saved file (`test/data/layout_paul.cfg`). Keys not listed there stay as the original's
+default.cfg has them. The controller has nothing on LT and no button for next / previous item. Existing bindings are never changed.
 
 ### Tab: Game
 
