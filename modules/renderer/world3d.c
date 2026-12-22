@@ -50,7 +50,8 @@ typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
 typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
 typedef uint8_t *(__cdecl *PFN_PalColours)(void *pal);
 
-typedef struct { GLuint id; int w, h, alpha; GLuint kid; int cut; } Tex;   /* kid: black-keyed copy for effects; cut: has holes */
+typedef struct { GLuint id; int w, h, alpha; GLuint kid; int cut;      /* kid: black-keyed copy for effects; cut: has holes */
+                 float solid; int no_solid, no_soft; } Tex;            /* see-through world models: alpha above "solid" hides what is behind */
 
 /* [Display] TextureFilter, for game textures only (world, models, sprites, decals, chrome):
    0 nearest, 1 bilinear, 2 trilinear, 3-6 anisotropic 2x / 4x / 8x / 16x (trilinear underneath).
@@ -153,6 +154,7 @@ void w3d_bind_texture(void *shared, int force)
         return;
     }
     int has_alpha = (flags & 2) && ok_ptr(am, (size_t)w * h / 2), cut = 0;
+    unsigned hist[16] = { 0 };
     uint8_t *rgba = malloc((size_t)w * h * 4);
     if (!rgba) { if (ft) ft(shared); return; }
     for (int i = 0; i < w * h; i++) {
@@ -164,10 +166,20 @@ void w3d_bind_texture(void *shared, int force)
         if (has_alpha) { uint8_t n = am[i >> 1]; n = (i & 1) ? (n >> 4) : (n & 15); a = (uint8_t)(n * 17); }
         rgba[i * 4 + 3] = a;
         cut |= a < 128;                 /* fails the level's alpha test: a hole */
+        hist[a >> 4]++;
     }
     Tex *t = calloc(1, sizeof *t);
     if (t) {
         t->w = w; t->h = h; t->alpha = has_alpha; t->cut = cut;
+        {   /* A cut-out (fence, grate, ladder): real holes, and more solid than soft. Its edge is half way.
+               Anything else (water, glass, cobwebs): only what is fully solid, such as the lead in a window. */
+            unsigned low = 0, high = 0, all = (unsigned)w * (unsigned)h, over = 0;
+            for (int i = 1; i < 16; i++) { if (i < 8) low += hist[i]; else high += hist[i]; }
+            int cutout = hist[0] * 20 >= all && high > low;
+            t->solid = cutout ? 0.5f : 0.94f;
+            for (int i = cutout ? 8 : 15; i < 16; i++) over += hist[i];
+            t->no_solid = over == 0; t->no_soft = over == all;
+        }
         glGenTextures(1, &t->id);
         glBindTexture(GL_TEXTURE_2D, t->id);
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
@@ -727,6 +739,7 @@ static void mesh_animate(Mesh *m)
 /* set while drawing see-through world models: no lightmaps, each vertex's own colour, as the
    original's translucent world-model walk (d3d.ren 0x10030db0) */
 static int g_bsp_nolm;
+static int g_wm_part;                /* of those: 1 only what is solid, 2 only the rest, 0 everything */
 
 /* Antialiasing smooths the edges of polygons, not of the holes in a texture (grates, fences, foliage). For
    textures with holes the card is told to shade every sample by itself, so the alpha test cuts each one
@@ -887,7 +900,9 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         void *shared = surf ? *(void **)(surf + 0x44) : NULL;
         if (shared) t = *(Tex **)((uint8_t *)shared + 0x10);
         GLuint id = t ? t->id : 0;
+        if (g_wm_part == 1 ? t && t->no_solid : g_wm_part == 2 && (!t || t->no_soft)) continue;
         if (id != bound) {
+            if (g_wm_part) glAlphaFunc(g_wm_part == 1 ? GL_GREATER : GL_LEQUAL, t ? t->solid : 0.5f);
             if (id) {
                 glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
                 /* sky textures: no mipmap blending, which dimmed the one-pixel stars */
@@ -2269,7 +2284,7 @@ static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3])
 int g_sprite_light = 1;                /* [Display] SpriteLighting */
 int g_flares_on = 1;          /* [Display] LensFlares */
 static int g_in_mirror;        /* drawing a mirror's reflected view */
-static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 solid models, 3 the rest */
+static int g_wm_phase;         /* draw_world_models: 0 all, 1 world models, 2 solid models, 5 see-through world models' solid part, 3 the rest, 4 their soft part */
 static int g_sky_window;       /* drawing the sky inside a portal surface */
 static const uint8_t *g_cur_desc; static float g_cur_aspect;
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect);
@@ -3127,6 +3142,25 @@ static void wm_blend_end(void)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+/* Fences, grates, ladders and the like are see-through world models too: one flat texture with holes. The
+   original draws them like the water, without writing depth and in no particular order, so whatever comes
+   later shows on top of a nearer fence: flames, sprites, another fence (Paul, 22 Dec). Here in two parts:
+   what is solid in the texture (Tex.solid) goes first, right after the solid scene, and writes depth; the
+   rest, soft edges and all of the water and glass, is blended where the original does it, without depth.
+   A pixel belongs to exactly one part and is blended the same way in both, so the fence itself looks as before. */
+static void draw_see_through(const uint8_t *o, const uint8_t *world, const uint8_t *wbsp, unsigned *drawn, unsigned *lit)
+{
+    for (int part = 1; part <= 2; part++) {
+        if ((g_wm_phase == 5 && part == 2) || (g_wm_phase == 4 && part == 1)) continue;
+        wm_blend_begin(o);
+        if (part == 1) glDepthMask(GL_TRUE);
+        g_wm_part = part;
+        draw_bsp(world, wbsp, drawn, lit);
+        g_wm_part = 0;
+        wm_blend_end();
+    }
+}
+
 /* ------------------------------------------------------------ polygrids
  * PolyGrid object (type 7), as the original draws it (d3d.ren 0x1002c1f0; vertices 0x1002d640 /
  * 0x1002d6f0): +0x188 x +0x18c points, one height byte each at +0x140 (signed; flag 0x2 =
@@ -3359,7 +3393,8 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                    render-state-map.md) comes before DrawTranslucentWorldModels (row 13). Mixed in
                    one pass, the crystal ball could be drawn after the pillars and cover them. */
                 if (g_wm_phase == 3 && is_wm) continue;
-                if (g_wm_phase == 4 && !(is_wm && wm_trans)) continue;
+                /* 5 = the solid part of see-through world models, before 3 (draw_see_through) */
+                if (g_wm_phase >= 4 && !(is_wm && wm_trans)) continue;
                 {   /* 2 = solid models, 3 = see-through models (colour alpha < 255) and effects */
                     int solid_model = o[118] == 1 && o[59] == 255;
                     if (!is_wm && g_wm_phase == 2 && !solid_model) continue;
@@ -3406,14 +3441,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 glMatrixMode(GL_MODELVIEW);
                 glPushMatrix();
                 glMultMatrixf(m);
-                if (wm_trans) wm_blend_begin(o);
-                draw_bsp(world, wbsp, drawn, lit);
-                if (wm_trans) wm_blend_end();
+                if (wm_trans) draw_see_through(o, world, wbsp, drawn, lit);
+                else draw_bsp(world, wbsp, drawn, lit);
                 glPopMatrix();
             } else {
-                if (wm_trans) wm_blend_begin(o);
-                draw_bsp(world, wbsp, drawn, lit);
-                if (wm_trans) wm_blend_end();
+                if (wm_trans) draw_see_through(o, world, wbsp, drawn, lit);
+                else draw_bsp(world, wbsp, drawn, lit);
             }
             count++;
         }
@@ -3914,6 +3947,8 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         unsigned nd = draw_decals();
         static int dl; if (nd && dl < 2) { dl++; g_log("decals: %u drawn", nd); }
     }
+    g_wm_phase = 5;
+    draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 3;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 4;

@@ -452,5 +452,7 @@ docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling): 
 Part B (antialiasing, default 2x, with cut-out textures): renderer test 101, confirmed by Paul ("Looking great").
 Test 102 (character select below 100%, heads in mirrors): confirmed by Paul.
 Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): confirmed by Paul.
+Fences drawn under what is behind them: fixed in test 106, waiting for Paul (chain-link, grates, ladders, stained glass, water).
+First public release will be 0.9 (Paul, 22 Dec).
 Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
 Test 105 (old decals after loading a save in the same level): waiting for Paul's test.

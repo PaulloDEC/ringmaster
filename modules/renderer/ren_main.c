@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 105 (decals and loading)"
+#define REN_VERSION "Ringmaster renderer test 106 (fences)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

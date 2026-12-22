@@ -148,6 +148,8 @@ static void aa_tests(void)
     check("no neighbouring light along the edges", worst == 0);
 }
 
+static void *__cdecl t_get(void *shared, void *out) { (void)out; return *(void **)((uint8_t *)shared + 0xc); }
+static uint8_t *__cdecl t_pal(void *p) { return p; }
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -280,6 +282,49 @@ int main(int argc, char **argv)
     {   /* loading a save in the same level: the level stays at its address */
         g_decal_world = world; g_ndecal = 7; g_decal_next = 7; g_env_frames = 31;
         w3d_level_reset(); check("a save in the same level starts without decals", g_ndecal == 0 && g_decal_next == 0 && g_decal_world != world);
+    }
+    {   /* see-through world models: a fence (holes, soft edge, solid), glass, a window with lead; a red square behind them,
+           drawn afterwards as a sprite would be. Whole pipeline: the fence drawn in its two parts, nearest first */
+        static const struct { const char *what; int n[4]; int cutout; } kind[] = {      /* alpha (0-15) of the texture's four quarters */
+            { "fence", { 0, 4, 12, 15 }, 1 }, { "glass", { 7, 7, 10, 10 }, 0 }, { "leaded window", { 7, 7, 7, 15 }, 0 }, { "cobweb", { 0, 3, 5, 9 }, 0 } };
+        static uint8_t data[0x100], idx[64 * 64], am[64 * 32], pal[1024], sh[0x40];
+        for (int i = 0; i < 256; i++) { pal[i * 4 + 1] = 0; pal[i * 4 + 2] = 255; pal[i * 4 + 3] = 0; }
+        *(uint32_t *)(data + 0x14) = 2; *(int *)(data + 0xc8) = *(int *)(data + 0xcc) = 64; *(void **)(data + 0xd4) = idx; *(void **)(data + 0xd8) = am; *(void **)(data + 0xb8) = pal;
+        *(void **)(sh + 0xc) = data;
+        *(void **)(rs + 0x04) = (void *)t_get; *(void **)(rs + 0x08) = NULL; *(void **)(rs + 0x10) = (void *)t_pal;
+        const uint8_t *keep = *(uint8_t **)(surf[0] + 0x44);
+        int tf = g_tex_filter; g_tex_filter = 0; g_mirrors_on = 0;
+        for (int k = 0; k < 4; k++) {
+            for (int i = 0; i < 64 * 64; i++) { int v = kind[k].n[(i & 63) / 16]; am[i >> 1] = (uint8_t)((i & 1) ? (am[i >> 1] & 15) | v << 4 : (am[i >> 1] & 0xf0) | v); }
+            w3d_bind_texture(sh, 1);
+            Tex *t = *(Tex **)(sh + 0x10);
+            char b[96]; snprintf(b, sizeof b, "%s: %s", kind[k].what, kind[k].cutout ? "a cut-out" : "not a cut-out"); check(b, (t->solid == 0.5f) == kind[k].cutout);
+            mkpoly(0, 0, 0, 0); *(uint8_t **)(surf[0] + 0x44) = sh; *(uint32_t *)(surf[0] + 0x4c) = 8;
+            uint8_t *v = poly[0] + 0x48; for (int c = 0; c < 4; c++) ((float *)(v + 24 * c + 4))[0] *= 2;                   /* the whole texture across the square */
+            *(uint32_t *)(bsp + 0x50) = 1; lm_free();
+            int got[2][4][3];
+            for (int two = 0; two < 2; two++) {          /* 0: the fence alone; 1: with the red square behind it, afterwards */
+                *(uint32_t *)(bsp + 0x50) = 0; frame(); *(uint32_t *)(bsp + 0x50) = 1;
+                glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+                unsigned a = 0, l = 0; static uint8_t obj[0x200];
+                g_wm_phase = 5; draw_see_through(obj, world, bsp, &a, &l); g_wm_phase = 4; draw_see_through(obj, world, bsp, &a, &l); g_wm_phase = 0;
+                glDisable(GL_ALPHA_TEST);
+                if (two) { glDisable(GL_TEXTURE_2D); glColor4f(1, 0, 0, 1); glBegin(GL_QUADS); glVertex3f(-30, -30, 150); glVertex3f(30, -30, 150); glVertex3f(30, 30, 150); glVertex3f(-30, 30, 150); glEnd(); glColor4f(1, 1, 1, 1); }
+                for (int q = 0; q < 4; q++) { at(-15 + 10 * q, 0); for (int c = 0; c < 3; c++) got[two][q][c] = px[c]; }
+            }
+            int blend = 1, hide = 1, show = 1;
+            for (int q = 0; q < 4; q++) {
+                int n = kind[k].n[q], solid = kind[k].cutout ? n >= 8 : n == 15;
+                if (abs(got[0][q][1] - n * 17) > 8) { blend = 0; printf("  quarter %d alone: %d, want %d\n", q, got[0][q][1], n * 17); }
+                if (solid && got[1][q][0]) hide = 0;
+                if (!solid && got[1][q][0] < 250) show = 0;
+            }
+            snprintf(b, sizeof b, "%s: blended by its texture as before", kind[k].what); check(b, blend);
+            snprintf(b, sizeof b, "%s: solid parts hide what comes later behind them", kind[k].what); check(b, hide);
+            snprintf(b, sizeof b, "%s: holes and glass don't", kind[k].what); check(b, show);
+        }
+        g_tex_filter = tf; g_mirrors_on = 1; *(const uint8_t **)(surf[0] + 0x44) = keep; *(uint32_t *)(surf[0] + 0x4c) = 0; *(uint32_t *)(bsp + 0x50) = 4;
+        mkpoly(0, 0, 0, 0); lm_free();
     }
     if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

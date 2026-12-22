@@ -219,6 +219,23 @@ Effect in the snapshot (client copies only, visible): 4 water containers and 11 
 To check in game: the water from above and below, and the pier and fences (they now blend instead of
 alpha-testing, with no depth writes, as the original), and doors (previously drawn twice: both copies).
 
+## Fences and other cut-outs: a deliberate difference (test 106, 22 Dec)
+
+Row 13 has no depth writes and no sorting, and fences, grates, gates and ladders go through it like the water. So in the original too, whatever
+is drawn later shows on top of a nearer fence: flames and other sprites (row 15), or a further fence later in the list. Reported by Paul in R2M1
+(TEXTURES\R2M1\GE_WOODFENCE). 295 textures across the levels are used this way.
+
+Ringmaster draws each see-through world model in two parts (`draw_see_through`), split by the texture's alpha at `Tex.solid`:
+- solid part: right after the decals, before row 8, blended as before but with depth writes;
+- the rest: in row 13's place, without depth writes. A pixel is in exactly one part, so the surface itself looks the same.
+
+`Tex.solid` is 0.5 for a cut-out (at least 5% fully clear, and more solid than soft texels), otherwise 0.94, so water, glass and cobwebs hide
+nothing, except fully solid texels such as the lead in a window. Known limit: far away, where the mipmaps mix planks and gaps, a dense fence
+hides things in its gaps too, and a thin one (chain-link) hides nothing.
+
+Checked by drawing Paul's snapshot again with both versions (`test/wine/scene_replay.c`): the flame, two overlapping fences, and a fence with
+nothing behind it (no pixel changed); and in `world_test.c` for a fence, glass, a leaded window and a cobweb.
+
 ## Draw mode 2 (object lists) and the skybox (19 Dec, character select and intermission snapshots)
 
 - `RenderSceneBody` in draw mode 2: if the skybox is on, `BuildSkyBox` (0x1001dc90) + `DrawSkyBox`
