@@ -77,7 +77,7 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 
 | Control | Stored as | Default |
 |---|---|---|
-| Mouse sensitivity | autoexec `c_MouseSensitivity` | 2.5 |
+| Mouse sensitivity | autoexec `c_MouseSensitivity` | 1.0 (the original: 2.5) |
 | Invert mouse | autoexec `c_MouseInvert` | off |
 | Mouse look | autoexec `c_MouseLook` | on |
 | Always walk | autoexec `c_AlwaysWalk` | off |

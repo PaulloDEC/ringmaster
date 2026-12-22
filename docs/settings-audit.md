@@ -228,6 +228,12 @@ not in cshell's option table: `BitDepth 16` (**Dead**), `ModelWarble 0`, `Warble
 `WarbleSpeed 15` (original renderer variables: **Dead**; mirror warble isn't drawn yet),
 `ModelAdd` / `ModelDirAdd 0 0 0` (engine model light adjustments, at zero).
 
+### Mouse sensitivity on a new install (22 Dec)
+
+Turning per mouse count = 0.04625 (`scale` in default.cfg) x `c_MouseSensitivity` x 0.05 radians (cshell 0x200e4840). At the original 2.5 that is
+0.33 degrees a count: a full turn in 3.5 cm at 800 dpi, 1.7 cm at 1600, and visible jumps. Ringmaster's default for a game without an autoexec.cfg
+is therefore 1.0 (0.13 degrees; 8.6 cm at 800 dpi), close to Paul's 0.97. An existing value is never changed.
+
 ### Paul's default.cfg (18 Dec)
 
 Not the shipped file: lines were added during the earlier crash testing.

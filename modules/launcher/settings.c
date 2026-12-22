@@ -178,7 +178,7 @@ Setting g_settings[] = {
     A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
 
     /* ---- Controls */
-    A(TAB_CONTROLS, "Mouse", "Mouse sensitivity", "The game's default is 2.5.", "c_MouseSensitivity", ST_NUMBER, "2.5", NULL, 0.05, 20, F_FLOAT),
+    A(TAB_CONTROLS, "Mouse", "Mouse sensitivity", "Lower is slower. The original's 2.5 is far too fast for modern mice.", "c_MouseSensitivity", ST_NUMBER, "1.0", NULL, 0.05, 20, F_FLOAT),
     A(TAB_CONTROLS, "Mouse", "Invert mouse", NULL, "c_MouseInvert", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Mouse", "Mouse look", NULL, "c_MouseLook", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_CONTROLS, "Movement", "Always walk", NULL, "c_AlwaysWalk", ST_CHECK, "0.0", ONOFFF, 0, 0, 0),
