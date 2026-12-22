@@ -438,3 +438,12 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
   captions and thumbnails (test 94) confirmed. Test 95: black backdrop of the crystal ball panel; nothing new or odd on
   the first-person weapon, character select and intermission (their effects are drawn now too).
 - Later, if wanted: multiplayer score table without sideways stretch; cutscenes filling ultrawide.
+
+## Level survey (started 22 Dec 2026)
+Which original renderer features that Ringmaster lacks does a KPC level use? `tools/collect_levels.py` (Paul runs it in the
+game folder) zips the levels, texture headers and file lists; no game files in the repo. To look for:
+- surface effects (client table `0x1d419d0`): Pan, Rotate, Warble; Mirror modifiers other than OVERLAY (scroll, spin, warble,
+  rainbow, pulsate, env map, translucent, upside down); which arguments Portal and Mirror surfaces carry;
+- particle systems (object.lto CParticleSystem, CParticleEmitter; object type 6), polygrids and particles in object-list scenes;
+- sky panning (SkyPanning), cloud shadows on models (`0x10011110`), detail and bump-map textures (texture header, DetailTex);
+- darkening lights on the level, lights on doors and platforms, model shadows (CastShadows).
