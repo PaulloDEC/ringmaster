@@ -2261,6 +2261,7 @@ static unsigned draw_decals(void)
     return n;
 }
 
+static int g_in_list;           /* drawing an object-list scene: its sprites leave no marks on the level */
 static unsigned g_spr_first;   /* draw_sprites draws g_sprites[g_spr_first..] */
 static unsigned draw_sprites(void)
 {
@@ -2317,7 +2318,7 @@ static unsigned draw_sprites(void)
         float r[3], u[3];
         const uint8_t *c = o + 56;
         unsigned alpha = c[3];
-        if ((ofl & 0xc) == 0xc && !g_in_mirror) decal_seen(o, t, (uint32_t)nf, len);   /* splat (flags 0xd) */
+        if ((ofl & 0xc) == 0xc && !g_in_mirror && !g_in_list) decal_seen(o, t, (uint32_t)nf, len);   /* splat (flags 0xd) */
         if (ofl & 0x8) {
             /* flat sprites lie on walls and floors (splats): pull them slightly towards the camera */
             glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -4.0f);
@@ -2376,7 +2377,7 @@ static unsigned draw_sprites(void)
         const DecalV *dv = q4; int ndv = 4;
         DecalV clipped[DECAL_MAXV];
         uint32_t pid = *(const uint32_t *)(o + 0x154);
-        if ((ofl & 0x8) && pid != 0xffffffffu && !g_in_mirror && g_decal_max > 0) {
+        if ((ofl & 0x8) && pid != 0xffffffffu && !g_in_mirror && !g_in_list && g_decal_max > 0) {
             /* a flat sprite on a polygon: clipped to it (0x1002f350 -> 0x100301d0); with flag 0x4
                the clipped shape is kept as a decal */
             const uint8_t *poly = decal_polygon(pid);
@@ -2403,7 +2404,7 @@ static unsigned draw_sprites(void)
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glColor4f(1, 1, 1, 1);
-    if (!g_in_mirror) decal_frame_end();
+    if (!g_in_mirror && !g_in_list) decal_frame_end();
     g_nsprites = g_spr_first;
     return n;
 }
@@ -3025,6 +3026,34 @@ static void draw_skybox(void)
     glAlphaFunc(GL_GREATER, 0.5f);
 }
 
+/* Everything in an object list but the models: line systems (normal, then added ones), canvases, sprites, as
+   DrawScenePasses 0x1002bdc0 and DrawClosePass 0x1002b9a0 order them. close: the objects with flag 0x40. */
+static unsigned list_effects(const uint8_t *const *objs, uint32_t n, int close)
+{
+    static const struct { uint8_t type; int added; } kind[4] = { { 8, 0 }, { 8, 1 }, { 10, -1 }, { 3, -1 } };
+    unsigned first = g_spr_first;
+    g_spr_first = g_nsprites;
+    for (int k = 0; k < 4; k++)
+        for (uint32_t i = 0; i < n; i++) {
+            const uint8_t *o = objs[i];
+            if (!o || !ok_ptr(o, 0x160) || o[118] != kind[k].type) continue;
+            uint32_t of = *(const uint32_t *)(o + 40);
+            if (((of & 0x40) != 0) != close) continue;
+            if (kind[k].added >= 0 && ((of & 0x10) != 0) != kind[k].added) continue;
+            if (g_nsprites < MAX_SPRITES) g_sprites[g_nsprites++] = o;
+        }
+    g_in_list = 1;
+    unsigned d = draw_sprites();
+    g_in_list = 0;
+    g_spr_first = first;
+    /* the models' state back */
+    glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_TEXTURE_2D);
+    return d;
+}
+
 static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
 {
     const uint8_t *const *objs = *(const uint8_t *const *const *)(desc + 0xe0);
@@ -3075,19 +3104,27 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
        Pass_SolidModels; anything else -> VS_MODELS_TRANSLUCENT, drawn after the solid scene
        (Pass_TranslucentModels, blended, no depth writes). Character select's see-through heads
        came before the avatar cube in list order, and the cube covered them. */
-    for (int pass = 0; pass < 2; pass++)
+    /* "Really close" objects (flag 0x40) go last and in another order: line systems before see-through
+       models. The information panel's black backdrop is such a line system (a black quad, cshell
+       0x200a4d60), and its crystal ball a see-through model in front of it. Until test 92 only the models
+       were drawn, so the level showed through. */
+    unsigned fx = 0;
+    glDisable(GL_FOG);
+    for (int pass = 0; pass < 3; pass++) {          /* solid; see-through; see-through and close */
+        if (pass == 2) { fx += list_effects(objs, n, 0); fx += list_effects(objs, n, 1); }
         for (uint32_t i = 0; i < n; i++) {
             const uint8_t *o = objs[i];
             if (!o || !ok_ptr(o, 0x190) || o[118] != 1) continue;
-            if ((o[59] != 255) != pass) continue;
+            if ((o[59] == 255 ? 0 : *(const uint32_t *)(o + 40) & 0x40 ? 2 : 1) != pass) continue;
             if (draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
         }
+    }
     g_cur_world = save_world; g_cur_desc = save_desc;
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
     static int logged;
-    if (logged < 3) { logged++; g_log("object list: %u objects, %u models drawn (%u triangles), %d lights", n, drawn, tris, g_ndl); }
+    if (logged < 3) { logged++; g_log("object list: %u objects, %u models drawn (%u triangles), %u effects, %d lights", n, drawn, tris, fx, g_ndl); }
     return 1;
 }
 

@@ -694,6 +694,16 @@ Built 22 Dec (proxy v16, launcher test 17), in memory only (`modules/dinput/game
 own request unless Windows answers exactly S_OK. Checked by running the real cshell.dll's music start-up
 in 32-bit Wine: before, 22050 Hz; after, 44100 Hz.
 
+## Object-list scenes: everything but the models (22 Dec 2026, renderer test 92)
+
+The information panel (crystal ball) is an object-list scene. Its black backdrop is a line system (cshell `0x200a4d60`:
+object type 8, flag 0x40, one quad, all corners black, alpha 1) sized to the panel every frame (`0x200a59a0`). Ringmaster
+drew only the models of such scenes, so the level showed through. The original sends every listed object through its type's
+handler. Now also line systems, canvases and sprites, in the original's order (`list_effects`): for "really close" objects
+(flag 0x40) line systems come before see-through models (`DrawClosePass` 0x1002b9a0), so the ball stands in front of the
+backdrop. The same applies to character select, the intermission and the first-person weapon's list. Still left out there:
+particle systems and polygrids.
+
 ## Save-game thumbnails (22 Dec 2026, renderer test 91)
 
 The game asks the renderer for a picture of the screen (engine table +0x1c0 -> client `0x1cb22d0` -> renderer table +0xec;

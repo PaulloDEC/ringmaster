@@ -192,6 +192,18 @@ int main(int argc, char **argv)
             RSF(0x80, FClear)(NULL, 1); put(pic, 0, 0, 640, 480); present(NULL); present("after.bmp"); CHECK(px(sw / 2, sh / 2) != 0xFF00, "movie over: the menu's part again");
         }
     }
+    /* ---- the information panel's scene: a black quad (line system) behind the ball must hide what is under it */
+    {
+        static BYTE scene[0x200], line[0x240], seg[0xC0]; static void *objs[1] = { line }; float *f = (float *)scene;
+        state(1); frame(); RSF(0x80, FClear)(NULL, 1); put(image(100, 200, 0x07E0), 100, 100, 100, 200);
+        *(int *)scene = 2; *(R *)(scene + 0xA8) = (R){ 100, 100, 200, 300 }; f[0xB8 / 4] = .8f; f[0xBC / 4] = 1.6f; f[0xC0 / 4] = 5000; f[0xDC / 4] = 1;
+        *(void ***)(scene + 0xE0) = objs; *(int *)(scene + 0xE4) = 1;
+        line[118] = 8; *(int *)(line + 40) = 0x40; memset(line + 56, 255, 4); *(void **)(line + 0x1F4) = seg; *(void **)(seg + 0xAC) = line + 0x148;
+        *(int *)seg = 1; float *v = (float *)(seg + 4); static const float at[4][2] = { { -30, 80 }, { 30, 80 }, { -30, -80 }, { 30, -80 } };
+        for (int i = 0; i < 4; i++) { v[i * 10] = at[i][0]; v[i * 10 + 1] = at[i][1]; v[i * 10 + 2] = 100; v[i * 10 + 9] = 1; }
+        RSF(0x9c, FScene)(scene); present("panel.bmp"); double s = (double)sh / gh;
+        CHECK(px((int)(150 * s), (int)(200 * s)) == 0 && px((int)(103 * s), (int)(200 * s)) == 0xFF00, "panel backdrop: black in front of what was there (%06x, beside it %06x)", (unsigned)px((int)(150 * s), (int)(200 * s)), (unsigned)px((int)(103 * s), (int)(200 * s)));
+    }
     /* ---- save-game thumbnails: asked for before the level's first picture, then at once */
     {
         static BYTE scene[0x200], ctx[0x100]; *(int *)scene = 1; *(void **)(scene + 0x34) = ctx; *(int *)(scene + 0xB0) = gw; *(int *)(scene + 0xB4) = gh;

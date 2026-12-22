@@ -37,7 +37,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 91 (save-game thumbnails)"
+#define REN_VERSION "Ringmaster renderer test 92 (the information panel's backdrop)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;

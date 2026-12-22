@@ -435,5 +435,6 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
 - Confirmed on ultrawide by Paul (test 92): HUD, menus, character select, movies, loading, alt-tab.
 - Still to confirm: 4K, intermission portrait framing, target marker with auto-aim; test 93: F1 popup from the real
   edge, no blink at character select, no wrongly shaped frame after skipping the intro;
-  test 94: caption size and place, pick-up messages, thumbnails (menu save, quick save, autosave).
+  captions and thumbnails (test 94) confirmed. Test 95: black backdrop of the crystal ball panel; nothing new or odd on
+  the first-person weapon, character select and intermission (their effects are drawn now too).
 - Later, if wanted: multiplayer score table without sideways stretch; cutscenes filling ultrawide.
