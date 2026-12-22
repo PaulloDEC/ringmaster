@@ -45,7 +45,10 @@ Over all files 99.4% of the chord notes land in a key range with the chord's roo
 
 Tests: `make test` in modules/dinput (made-up style: switches, stops, pauses to the sample, damaged files). `test/render.c` with the real Music folder: 46 styles, all
 of the right length, none clipped, about 160 times faster than real time. `test/drive_game.c`: in the real game under Wine, loads song 2 and boss 1 and steps through intensity,
-volume, pause and stop by the game's own functions. In about 45 starts of the game the script twice failed to get past the movies, both before the device was opened late; cause not found.
+volume, pause and stop by the game's own functions. In about 45 starts of the game two
+froze before the menu: one log goes silent after 9 s, the other start sat for over 140 s (movies nobody skips take 94 s, then the menu comes). Both were slow first starts after a pause, both
+with proxy v25 opening the sound device at start-up. Cause not found; no thread state was caught. The device was meant to open only with the first piece, but until build 70 it still opened for
+3 s at start-up; put right in build 71. 18 starts with Escape pressed from the first moment (9 without the player, 9 with): no freeze.
 
 Not settled without a recording from Windows: overall loudness (`HEADROOM`), whether a pattern may come twice in a row, reverb (DirectMusic may add some), what
 channel 11 of boss1-4 plays (no instrument set; silent here), curves of volume and envelopes (as the DLS standard has them).

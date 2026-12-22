@@ -52,7 +52,7 @@ static DWORD WINAPI output(void *unused)
     static int16_t mem[NBUF][2 * 480]; WAVEHDR h[NBUF]; HWAVEOUT out = NULL; int frames = g_rate / 100, told = 0; (void)unused;
     HANDLE ev = CreateEventA(NULL, FALSE, FALSE, NULL); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     WAVEFORMATEX f = { WAVE_FORMAT_PCM, 2, (DWORD)g_rate, (DWORD)g_rate * 4, 4, 16, 0 };
-    for (DWORD last = GetTickCount(), tried = last - 5000, busy = last;;) {
+    for (DWORD last = GetTickCount(), tried = last - 5000, busy = last - 4000;;) {
         LOCK; int on = mp_playing(player, NULL); UNLOCK;
         if (on) busy = GetTickCount();
         else if (GetTickCount() - busy > 3000) {
