@@ -314,7 +314,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     return DefWindowProcA(h, m, w, l);
 }
-static HWND ctl(const char *cls, const char *t, DWORD st, int id) { HWND c = CreateWindowExA(!strcmp(cls, "EDIT") ? WS_EX_CLIENTEDGE : 0, cls, t, WS_CHILD | st, 0, 0, 10, 10, s_win, (HMENU)(INT_PTR)id, s_inst, NULL); SendMessageA(c, WM_SETFONT, (WPARAM)s_font, 0); return c; }
+static HWND ctl(const char *cls, const char *t, DWORD st, int id) { HWND c = CreateWindowExA(!strcmp(cls, "EDIT") ? WS_EX_CLIENTEDGE : 0, cls, t, WS_CHILD | st, 0, 0, 10, 10, s_win, (HMENU)(INT_PTR)id, s_inst, NULL); SendMessageA(c, WM_SETFONT, (WPARAM)s_font, 0); if (!strcmp(cls, "EDIT")) ui_keep_edge(c); return c; }
 static int window(const char *dir)
 {
     INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES }; InitCommonControlsEx(&icc); OleInitialize(NULL);

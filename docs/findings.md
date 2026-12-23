@@ -947,3 +947,8 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   quality is asked for; Liberation Sans is no better). The launcher now carries Selawik (`modules/launcher/font`, Microsoft, SIL OFL 1.1, Segoe UI's
   letter widths, smoothing at all sizes) and uses it when Segoe UI is missing.
 - Overscan (one pixel taller, against exclusive fullscreen in Windows drivers) is off under Wine: it made the Deck scale 801 lines into 800.
+
+## Proton in Game Mode and our own windows (launcher, 23 Dec)
+- **Font**: Proton's `wine.inf` replaces Segoe UI with Times New Roman (`HKCU\\Software\\Wine\\Fonts\\Replacements`), and a font enumeration still finds "Segoe UI". So the launcher takes Selawik whenever it runs on Wine.
+- **Outlines and scroll bars**: under gamescope (window manager "steamcompmgr") `handle_nc_calc_size` in Proton's win32u returns before making any non-client area, for child windows too (all but pop-up tool windows).
+  Number boxes lose their outline, pages and lists their scroll bars. `ui_edge` in launcher.c makes the area itself when the system didn't. Build with `-DTEST_NO_EDGE=2` to see the fault, `=1` the cure, without a Deck.

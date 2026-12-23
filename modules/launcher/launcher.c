@@ -13,7 +13,7 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 27)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 28)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_SETTING0 = 1000 };
@@ -55,8 +55,11 @@ static UINT dpi_for(HWND h)
     return d ? d : 96;
 }
 
+static int on_wine(void) { HMODULE nt = GetModuleHandleA("ntdll.dll"); return nt && GetProcAddress(nt, "wine_get_version") != NULL; }
+
 /* Windows' own Segoe UI. Wine and Proton (Steam Deck) don't have it: they'd take a serif, and leave it jagged because that font asks
-   for no smoothing at small sizes. There we use Selawik, carried in the exe (font/): Microsoft's open font with Segoe UI's letter
+   for no smoothing at small sizes. Asking them for it is no good: Proton says it is there, and draws Times New Roman (its wine.inf,
+   Fonts\\Replacements). There we use Selawik, carried in the exe (font/): Microsoft's open font with Segoe UI's letter
    widths, so the windows come out the same. */
 static int CALLBACK have_face(const LOGFONTA *l, const TEXTMETRICA *t, DWORD k, LPARAM p) { (void)l; (void)t; (void)k; *(int *)p = 1; return 0; }
 static int own_font(int id)
@@ -70,11 +73,40 @@ int ui_face(LOGFONTA *lf)
     if (!face) {
         LOGFONTA q; int have = 0; memset(&q, 0, sizeof q); q.lfCharSet = DEFAULT_CHARSET; strcpy(q.lfFaceName, "Segoe UI");
         HDC dc = GetDC(NULL); EnumFontFamiliesExA(dc, &q, (FONTENUMPROCA)have_face, (LPARAM)&have, 0); ReleaseDC(NULL, dc);
-        face = have ? "Segoe UI" : own_font(10) && own_font(11) ? "Selawik" : "Tahoma";
+        face = have && !on_wine() ? "Segoe UI" : own_font(10) && own_font(11) ? "Selawik" : "Tahoma";
     }
     strcpy(lf->lfFaceName, face); lf->lfQuality = CLEARTYPE_QUALITY;
     return face[2] != 'g';                       /* 1 = not Windows' own: also tell the tooltips */
 }
+
+/* On the Steam Deck, in Game Mode, Proton leaves every window without its outer edge, controls inside a window too (its win32u,
+   handle_nc_calc_size: "gamescope undecorated windows hack"). That edge is where the outline of a number box and all our scroll bars
+   are. So: let the system work the edge out, and where it should have made one and didn't, make it. Windows never needs this. */
+void ui_edge(HWND h, RECT *r, RECT was)
+{
+#ifdef TEST_NO_EDGE                              /* behave as Proton does there */
+    *r = was;
+#if TEST_NO_EDGE == 2
+    return;
+#endif
+#endif
+    LONG st = GetWindowLongA(h, GWL_STYLE), ex = GetWindowLongA(h, GWL_EXSTYLE);
+    if (!EqualRect(r, &was) || (st & WS_MINIMIZE)) return;
+    int x = GetSystemMetrics(SM_CXEDGE), y = GetSystemMetrics(SM_CYEDGE), vs = GetSystemMetrics(SM_CXVSCROLL), hs = GetSystemMetrics(SM_CYHSCROLL);
+    if ((ex & WS_EX_CLIENTEDGE) && r->right - r->left > 2 * x && r->bottom - r->top > 2 * y) InflateRect(r, -x, -y);
+    if ((st & WS_VSCROLL) && r->right - r->left >= vs) r->right -= vs;
+    if ((st & WS_HSCROLL) && r->bottom - r->top > hs) r->bottom -= hs;
+}
+static LRESULT CALLBACK edge_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR d)
+{
+    (void)d;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, edge_proc, id);
+    if (msg != WM_NCCALCSIZE) return DefSubclassProc(h, msg, wp, lp);
+    RECT was = *(RECT *)lp; LRESULT r = DefSubclassProc(h, msg, wp, lp);     /* the window's rectangle comes first in either form */
+    ui_edge(h, (RECT *)lp, was);
+    return r;
+}
+void ui_keep_edge(HWND h) { SetWindowSubclass(h, edge_proc, 1, 0); }
 
 static void make_fonts(void)
 {
@@ -847,8 +879,7 @@ static int do_save(void)
    It is Wine's own per-program setting (winecfg, Libraries); on Windows nothing is written. */
 static void wine_use_our_dinput(void)
 {
-    HMODULE nt = GetModuleHandleA("ntdll.dll");
-    if (!nt || !GetProcAddress(nt, "wine_get_version")) return;
+    if (!on_wine()) return;
     HKEY k; char now[64] = ""; DWORD n = sizeof now - 1;
     if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Wine\\AppDefaults\\client.exe\\DllOverrides", 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &k, NULL)) return;
     if (RegQueryValueExA(k, "dinput", NULL, NULL, (BYTE *)now, &n) || (now[0] != 'n' && now[0] != 'N'))
@@ -974,6 +1005,7 @@ static LRESULT CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     int tab = (int)GetWindowLongPtrA(h, GWLP_USERDATA);
     switch (msg) {
+    case WM_NCCALCSIZE: { RECT was = *(RECT *)lp; LRESULT r = DefWindowProcA(h, msg, wp, lp); ui_edge(h, (RECT *)lp, was); return r; }
     case WM_COMMAND: case WM_NOTIFY:
         return SendMessageA(g_main, msg, wp, lp);
     case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: {
@@ -1082,6 +1114,7 @@ static void create_controls(void)
             break;
         case ST_NUMBER:
             g_ctl[i].ctl = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | dis, 0, 0, 10, 10, page, id, g_inst, NULL);
+            ui_keep_edge(g_ctl[i].ctl);
             break;
         default: break;
         }
@@ -1098,6 +1131,7 @@ static void create_controls(void)
     g_bnote = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, bp, NULL, g_inst, NULL);
     g_blist = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEWA, "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL | LVS_NOSORTHEADER,
                               0, 0, 10, 10, bp, (HMENU)ID_BLIST, g_inst, NULL);
+    ui_keep_edge(g_blist);
     ListView_SetExtendedListViewStyle(g_blist, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
     static const char *bcols[] = { "Action", "Keyboard / mouse", "Second key", "Controller" };
     for (int k = 0; k < 4; k++) {
@@ -1113,6 +1147,7 @@ static void create_controls(void)
     g_check_note = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, cp, NULL, g_inst, NULL);
     g_list = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEWA, "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
                              0, 0, 10, 10, cp, (HMENU)ID_LIST, g_inst, NULL);
+    ui_keep_edge(g_list);
     ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_INFOTIP);
     static const char *cols[] = { "", "Setting", "File", "Now", "Ringmaster default", "Why" };
     for (int k = 0; k < 6; k++) {
