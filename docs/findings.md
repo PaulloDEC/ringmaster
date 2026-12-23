@@ -970,3 +970,12 @@ Paul: from one angle the flat top of a rooftop skylight is missing, and the far 
 (surface flags 0x1081) of five surfaces, all facing outwards: two sides of glass (`swwin1`, x -3032..-2972 and -2932..-2872), the top (`swoutwal1`, y 264) and two ends. There are no inner faces.
 Distance of the eye (y 255.3) from each plane: near glass +67.9 (drawn), far glass -104.6, top -8.7 (both seen from behind, so not drawn). The original's test for level surfaces is the
 same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exception for textures with holes. So not a fault; the top appears once the eye is above 264.
+
+## Movies switch, Damage bars, Mirror weapon (23 Dec 2026, checked for the launcher clean-up)
+- **`c_DisableMovies` only skips the start-up movies.** It is read in one place, the client's start (`0x200c74c0`): 0 plays Gathering, LithTechLogo, ThirdLaw, IntroCine and blank in turn
+  (`0x200c8910`), anything else goes straight to the menu. The end movie (EndCine, `0x200c88b0`) is started by a message from the server and never looks at the switch. No other movies exist.
+- **`DamageBars` is not an on/off switch**, and the launcher has it the wrong way round. object.lto `0x100fb650` names the values: 0 all, 1 no horde, 2 bosses only, 3 or more none.
+  `0x100ea7c0` shows a bar when the enemy's class is at least that number, in single player only by the look of its test. The default 0 therefore shows most; the launcher's tick (1) shows fewer.
+- **`[Debug] ViewModelFlip` does nothing to the weapon in play.** It is used only for object lists (draw mode 2) with a level loaded; the weapon is an ordinary level object with the
+  "really close" flag and goes through `draw_world_models` with `ModelFlip`. A left-handed weapon needs the whole close pass mirrored (projection x -1, face winding turned), so that muzzle
+  flashes stay on the barrel. Shots and tracers belong to the level and would still start from the right.

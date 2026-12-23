@@ -463,3 +463,8 @@ Test 105 (old decals after loading a save in the same level): confirmed by Paul 
 
 ## 23 Dec, build 76 (renderer test 110, proxy v28, launcher test 29), confirmed by Paul
 - Sky losing its fog in cutscenes (Beastmaster intro): fixed. Colour steps in dark fog: dithering. Our music player is the default on Windows too. (findings.md, end)
+
+## Launcher clean-up (23 Dec): options sorted with Paul, layout to be agreed
+Sheet "Ringmaster launcher options" (Paul's claude.ai artifacts) has all 104: Core / Advanced / Debug. Paul agreed with nearly all; HUD on ultrawide and Menu and HUD scaling went to Advanced.
+- Remove: Invert camera rotation, Mirror models, Opaque sky. Keep Mirror weapon (left-handed look), but it has to be made to work first.
+- Movies -> "Skip intro movies" (ticked = skip). Damage bars -> a list: all / all but the horde / bosses only / none. (findings.md, end)
