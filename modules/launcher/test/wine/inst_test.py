@@ -94,6 +94,14 @@ d = game10("foreign"); (d / "PSYCHO.REZ").write_bytes(b"German"); before = tree(
 d = game10("nomovies"); (d / "Movies").unlink(); r = run("scan", d); check("state 10 " in r and "media 6" in r, "no movies: can go on, and says so"); (W / "empty").mkdir(exist_ok=True); check("state NONE" in run("scan", W / "empty"), "an empty folder")
 d = game10("held"); before = tree(d); r = run("hold", d); check(r.startswith("hold 0") and "object.lto is in use" in r and tree(d) == before, "game running: nothing changed")
 
+# ---- the download put in the game's own folder and started there
+def run_in(name, cmd, d): return subprocess.run(["wine", str(d / name), cmd, win(d)], capture_output=True, text=True, timeout=120).stdout.strip()
+d = game10("inplace"); (d / "Ringmaster.exe").write_bytes(EXE); n0 = os.stat(d / "Ringmaster.exe").st_ino
+r = run_in("Ringmaster.exe", "apply", d); check(r.startswith("apply 1") and not good(d) and os.stat(d / "Ringmaster.exe").st_ino == n0, "started from the game folder: installed, and it is itself the launcher (same file, not a copy)")
+check([p.name for p in d.glob("*.exe") if "ringmaster" in p.name.lower()] == ["Ringmaster.exe"] and not list((d / "Ringmaster backups").rglob("Ringmaster*.exe")) and "READY steps 0" in run_in("Ringmaster.exe", "scan", d), "one Ringmaster.exe, none in the backup, nothing left to do")
+d = game10("inplace1"); (d / "Ringmaster (1).exe").write_bytes(EXE)
+r = run_in("Ringmaster (1).exe", "apply", d); check(r.startswith("apply 1") and not good(d) and (d / "Ringmaster (1).exe").exists(), "under another name: a Ringmaster.exe is made beside it, the download stays")
+
 # ---- a damaged download
 bad = bytearray(EXE); bad[len(EXE) - 3_000_000] ^= 1; (W / "Ringmaster.exe").write_bytes(bad); d = game10("damaged"); before = tree(d); r = run("apply", d); check(r.startswith("apply 0") and "damaged" in r and tree(d) == before, "a damaged download changes nothing"); (W / "Ringmaster.exe").write_bytes(EXE)
 
