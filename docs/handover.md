@@ -1,100 +1,54 @@
-# Handover (updated 19 Dec 2026)
+# Handover (23 Dec 2026, build 75)
 
-Read this first in a new session, then `docs/decompile-plan.md`. Details live in
-`docs/findings.md` (newest sections at the end), `docs/world-data.md`, `docs/todo.md`.
+Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
+`music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
-## Project and standing rules
-- Ringmaster: Paul's (PaulloDEC) modernisation patch for KISS Psycho Circus (LithTech 1.5, US).
-  Repo `PaulloDEC/ringmaster`. Claude commits and pushes to main; Paul uses GitHub Desktop.
-- No third-party code (clean, ground-up). Reference projects and decompiled code may be studied,
-  never copied in. No game files in the repo. US release only, Windows 10/11, multiplayer out
-  of scope. psycho.exe kept; Ringmaster.exe sits beside it.
-- README opens with a bolded AI disclosure line.
-- Test packages: always `tools/make_package.sh out.zip` (all runtime files plus VERSIONS.txt).
-- Wine does not work in the workspace; Windows testing is Paul's. The launcher's file logic has
-  native unit tests (`make test` in modules/launcher).
-- Working style Paul asked for: research the original's code before changing behaviour; no
-  guessing. Today's water work took five test builds because fixes came before understanding.
+## What it is
+Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 109)
+- `modules/dinput`: `dinput.dll` (proxy v27): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
+- `modules/launcher`: `Ringmaster.exe` (test 28), all settings and bindings, installer, removal
 
-## Current versions (all committed)
-- Renderer `d3d.ren`: test 85 (19 Dec; untested: WeaponFOV, ChromeFallback. Confirmed: polygrids incl. the rising poison, camera-facing ribbons (whip, trails), precise frame cap, model offset, vertex-animated nodes, object-list lighting). Binary patch: client.exe 1 ms server frame-time floor (binpatches/client_frame_time.md), confirmed. Input proxy `dinput.dll`: v13. Launcher `Ringmaster.exe`: test 8 (19 Dec; untested: new settings, MaxFPS check, client.exe patch from the Check tab).
+## Standing rules
+- Research the original's code before changing behaviour; no guessing. The original is the reference; deliberate differences are options or noted.
+- Once Paul has asked for a feature, build it and send it without asking again.
+- No third-party code except what the README lists (fonts, FluidR3 brass). No game files in the repo, hashes only. Decompiled reference code in `docs/decomp` stays. MIT.
+- US release, Windows 10/11, and the Steam Deck through Proton. `psycho.exe` is left alone. Don't damage the original install where avoidable. GameSpy left out, multiplayer files kept.
+- README opens with a bolded AI disclosure line. Commit as Claude <noreply@anthropic.com>, push to main. Paul uses GitHub Desktop and wants walkthroughs for GitHub features.
+- Don't build or run GothicKit/dmusic or the Kron4ek Wine builds: not approved.
+- Music needn't be more exact than it is now (Paul, 23 Dec).
 
-## Status
-Done and confirmed by Paul:
-- Launcher: profiles, Check tab, backups, tab repaint (group boxes no longer let the
-  previous tab show through).
-- Alt-tab: the renderer pins itself in memory; a focus watcher posts WM_ACTIVATEAPP when Windows'
-  OPENGL32.DLL layer swallows it; the window minimises while away; one-pixel Overscan (default on)
-  keeps the NVIDIA driver out of exclusive fullscreen.
-- Chrome, blob shadows, dynamic lights, close (weapon) pass, model lighting as the original (test
-  59: "much less overtly wrong", vanilla comparison pending from Paul).
-- Water: containers (object type 9) are drawn; see-through world models (object alpha < 255 and
-  first polygon surface flag 0x8) are drawn after the solid scene, without lightmaps; the
-  underwater blue light add (full-screen additive quad) and the game's FOV wave work.
+## Where things stand
+- Music: our player on Wine/Proton, DirectMusic on Windows by default (`[Sound] MusicPlayer` 0 automatic, 1 ours, 2 DirectMusic; also in the launcher's Sound tab). Matches in all 46 pieces.
+- Deck, confirmed by Paul: music plays, HUD crisp, controller works without the launch option. Launcher font, outlines and scroll bars there fixed in build 74, not yet confirmed.
 
-Open:
-- Water surface still looks fully opaque to Paul from above and below (test 68). Parked until the
-  decompilation shows exactly how the original blends it (it inherits render state from the
-  line-system passes). Asked Paul: can you see anything through vanilla's surface?
-- Polygrids (type 7, only for the game's water-surface effects), animated textures, blood decal
-  deletion, attachment bugs, cutscene timing over 60 fps, fortune teller pops, HUD work
-  (ultrawide, scaling, user HUD scale, popup text), Gamma, weapon FOV option, launcher extras
-  (desktop shortcut, Steam entry, more renderer options). See docs/todo.md.
-- Missing chrome on four levels (incl. R1M1b) is an original data bug (`Textures\Chrome.dtx`
-  doesn't exist): leave as-is for now (Paul).
-- `tools/start_original_renderer.bat` (swap in the original d3d.ren to compare) did not work for
-  Paul; cause unknown, parked.
+## Waiting for Paul
+1. How build 75's music sounds on his PC, then **whether our player becomes the default on Windows** (asked 23 Dec, no answer yet; DirectMusic would stay as an option).
+2. Launcher on the Deck (font, outlines, scroll bar on Graphics).
+3. Not reported back yet: lightning bolt fix; decals after loading into the same level; music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
+   updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;
+   whether Crisp pixels stays.
 
-## 19 Dec session: decompilation
-- Ghidra 12.2 (needs JDK 25; prebuilt zip from GitHub releases) headless; scripts, names and the
-  console-variable table in `tools/ghidra/`. Frame-path excerpts in `docs/decomp/d3d/`.
-- `docs/render-state-map.md`: device defaults, every pass of 0x1002bdc0 with the states it sets and
-  leaves, the translucent world-model walk, and the water conclusion.
-- Water: the original's blending is texture alpha, SRCALPHA / INVSRCALPHA, z writes off, no lightmap
-  (what test 68 intended). Cause of the opacity, confirmed with Paul's pier snapshot: +0x13c marks
-  server copies (node lists hold client objects first; the original's walk stops at +0x13c != 0),
-  and test 65's alpha < 255 rule blended the server's copy while drawing the client's solid.
-- Renderer test 69 (committed, built, not yet packaged): walks node lists as the original and makes
-  world models translucent by surface flag 0x8 alone.
+## Next: the first public release, 0.9
+Paul held it back until the music was sorted and is in no hurry; ask before starting. Real version numbers in place of test numbers, hide the Testing tab, README wording and screenshot, tidy the launcher README,
+a GitHub release with a step-by-step walkthrough. A freeze report from anyone: look for `[watch]` lines in `dinput_proxy.log`.
 
-- Test 70: skybox (render table +0xf4 / +0xf8, character select nebula), Hor+ only for views
-  spanning the screen width (intermission portrait), 2D drawn behind object-list scenes.
+## Setting up a workspace
+Nothing outside the repository carries over. Paul has four files to attach: `ringmaster_workspace_1_code.zip` (game binaries and the full decompilation), `_2_game.zip` (test copy of the game, US 1.0 and
+1.13 files), `_3_levels.zip` (levels, unpacked), `_4_movies.zip`. **1 and 2 are enough for nearly everything.** Clone the repo to `/home/claude/ringmaster`, then:
 
-- Test 71: object-list scenes draw see-through models after solid ones (character select heads
-  vs the cube); line-system line segments (projectile tracers) drawn, widened by [Display] LineScale.
-- Intermission: still very slightly cropped at head and feet; projection now identical to the
-  original's, so it's the game's framing at 16:9 (compare with vanilla before changing anything).
+    bash tools/rig/setup.sh <the zips>        # tools, Wine, files back in place, screen and sound: a few minutes
 
-- Test 72: model lighting for flag-0x200 models as the original (gold frame), model back-face
-  culling (crystal ball), flag-0x8 dynamic lights corrected, [Display] PortraitZoomOut (intermission).
-- Tracers: the 19 Dec snapshot's are ribbons drawn as the original; waiting on a screenshot.
-- Test 73: Hor+ from fov x alone (the game's fov y is always fov x x 9/16; the old ratio carry
-  made cutscene zooms pop), see-through models before see-through world models (ball vs pillars).
-
-- Test 74: removed the automatic snapshot at the first splat (the first-blood hitch with
-  Snapshot=1); F10 monitor MOVE line for cutscene camera smoothness.
-
-- Test 75: decals as the original (splats clipped to their polygon, kept in a pool of 1024,
-  drawn every frame before see-through models); [Display] Decals.
-- Test 76: splats whose texture has no alpha mask are black-keyed ([Display] KeyFlatSprites; a
-  Ringmaster fix, the original would show the card).
-
-- Test 77: F10 monitor camera measurement reworked (CAMERA updates/s and STILL %, UNEVEN turn and
-  move; any motion counts). client.exe findings: Prediction (off by default) smooths objects between
-  server updates (UpdateRate 10/s); MaxFPS waits with Sleep(1), the ~115 fps ceiling. See todo.md.
-
-## Next session
-1. Paul's verdicts on renderer test 85 (WeaponFOV, ChromeFallback) and launcher test 8.
-2. Remaining items in todo.md: gates/drowning check at 120 fps, polygrid environment-map pass,
-   animated/panning world textures, model shadows, darkening dynamic lights, HUD, gamma,
-   launcher graphics options (anti-aliasing, filtering, render scale).
-
-## Files the new session needs (the workspace does not carry over)
-The previous workspace held disassemblies and game files that a new session won't have. Paul
-should attach:
-- the US 1.13 `d3d.ren` (original renderer), `CLIENT.EXE` and `cshell.dll` from the 1.13 game
-  folder (zipped together); with these, `tools/ghidra/README.md` rebuilds the Ghidra project in
-  a few minutes;
-- `PSYCHO.REZ` only if game data (textures, level properties) needs checking: it is ~450 MB.
-Snapshots (`ringmaster_snapshotN.bin`) are taken with F11 when `[Debug] Snapshot=1`; read them
-with `tools/snapshot.py` (Snapshot(path): .u32/.f32/.vec/.read/.ok/.cstr by game address).
+- Decompiled code: `/home/claude/decomp/{client,cshell,all,server}` (`all` = the original d3d.ren), one file per function. Disassembly: `python3 /tmp/dz.py cshell.dll 200d9960:80`.
+  Bases: client.exe 0x1CA0000, cshell.dll 0x20000000, object.lto and d3d.ren 0x10000000.
+- Run Wine with a clean environment (`/tmp/w.sh wine ...`): inheriting the session's own makes it crash. "The input test all fails" or no window: Xvfb has died, `bash /tmp/xv.sh`. No sound: `bash /tmp/snd.sh`.
+- Checks before sending a build:
+  - `make -C modules/dinput test`, `make -C modules/launcher test`
+  - input, in Wine: `cd modules/dinput; WINEPREFIX=/tmp/wp DISPLAY=:98 ARCH=i686 bash test/wine/run.sh /tmp/eh` (53 PASS)
+  - installer: `bash /tmp/instt.sh` ("all passed")
+  - in the game: `sh modules/music/test/run_game.sh /tmp/dtest.dll`, copy it to `/tmp/wp/drive_c/KPC/dinput.dll`, `bash /tmp/fulltest.sh`: goes through menu, song 2 and boss 1's music. The normal dll stays at the menu.
+  - all music: `modules/music/test/render.c`; launcher picture: `/tmp/shot.sh <exe> <png>`; launcher as in the Deck's Game Mode: build with `-DTEST_NO_EDGE=1`
+- Release: `python3 tools/make_release.py --official /home/claude/rel/u113 --out /home/claude/rel/out/Ringmaster.exe --version 0.2`. Build number = commit count. Raise the test number of whatever changed first
+  (launcher.c `RM_LAUNCHER_VERSION`, "proxy vNN" in dinput_proxy.c, the renderer's own).
+- If game files changed for the rig: `python3 tools/rig/bundle.py pack <folder>` and give Paul the new zips.
+- The full game's `psycho.rez` (about 450 MB) was never here; only its levels.
