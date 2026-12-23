@@ -21,11 +21,11 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 ## Where things stand
 - Music: our player everywhere by default (Paul, 23 Dec, after listening on his PC; may be walked back after more playtesting). DirectMusic is an option (`[Sound] MusicPlayer` 0 ours, 2 DirectMusic; also in the launcher's Sound tab). Matches in all 46 pieces.
 - Deck, confirmed by Paul: music plays, HUD crisp, controller works without the launch option. Launcher font, outlines and scroll bars there fixed in build 74, not yet confirmed.
+- Build 76, confirmed by Paul (23 Dec): sky fog in the Beastmaster intro, dithering (banding practically gone, no change in performance), lightning bolts.
 
 ## Waiting for Paul
-1. Build 76: the sky keeps its green in the Beastmaster intro; dark buildings without colour steps (dithering); frame rate unchanged.
-2. Launcher on the Deck (font, outlines, scroll bar on Graphics).
-3. Not reported back yet: lightning bolt fix; decals after loading into the same level; music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
+1. Launcher on the Deck (font, outlines, scroll bar on Graphics).
+2. Not reported back yet: decals after loading into the same level; music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
    updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;
    whether Crisp pixels stays.
 
