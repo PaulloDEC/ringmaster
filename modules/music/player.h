@@ -14,6 +14,7 @@ int mp_playing(const MPlayer *p, const MStyle *s);       /* s NULL: anything; el
 int32_t mp_position(const MPlayer *p);                   /* ticks into the piece, -1 = nothing on */
 void mp_volume(MPlayer *p, int hundredths_db);
 void mp_groove(MPlayer *p, int offset);
+void mp_dry(MPlayer *p);                                /* no reverb: for tests */
 void mp_render(MPlayer *p, int16_t *out, int frames);    /* stereo */
 typedef struct { long patterns, notes, played, noinst, nokey, nosample, peakvoices; int peak; long clipped; } MStats;
 const MStats *mp_stats(const MPlayer *p);

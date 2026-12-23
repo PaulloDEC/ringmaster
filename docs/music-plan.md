@@ -1,6 +1,6 @@
 # Ringmaster's music player (researched and built 23 Dec 2026)
 
-Question (Paul): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Built the same day, `modules/music`, proxy v25.
+Question (Paul): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Built the same day, `modules/music`, proxy v25, corrected in v26.
 
 ## Where the music code is
 There is no music module to replace. `cshell.dll` talks to Windows' DirectMusic directly (class at `0x201c8e00`, about 60 short functions,
@@ -50,8 +50,18 @@ froze before the menu: one log goes silent after 9 s, the other start sat for ov
 with proxy v25 opening the sound device at start-up. Cause not found; no thread state was caught. The device was meant to open only with the first piece, but until build 70 it still opened for
 3 s at start-up; put right in build 71. 18 starts with Escape pressed from the first moment (9 without the player, 9 with): no freeze.
 
-Not settled without a recording from Windows: overall loudness (`HEADROOM`), whether a pattern may come twice in a row, reverb (DirectMusic may add some), what
-channel 11 of boss1-4 plays (no instrument set; silent here), curves of volume and envelopes (as the DLS standard has them).
+## Measured against DirectMusic (23 Dec, Paul's Windows PC, `tools/music_compare`: menus1 and song1-2)
+- **Notes**: all 489 that DirectMusic played are in our reading of the files, none missing, loudness and length included. So chord root 0, variations, patterns: proven.
+- **Loudness**: a full-scale sample at full volume is 1.0, not the 0.5 first assumed. Volume, velocity and the attack hold on the instruments heard.
+- **Pitch**: the synthesizer works in whole cents and 1/4096ths, always rounded down (`ratio`), up to 1.5 cents flat away from a sample's own key. Copied: without it layered pads drift apart
+  differently (waveform match of song1-2 0.48 before, 0.90 after).
+- **Reverb**: on by default, 60 dB in 1.0 s at every pitch, 12 to 14 dB below the music when the notes stop. Ours is a reverb of our own with those figures, not the same echoes.
+- **Stopping and switching** cut every sounding note within about 10 ms; only the reverb stays. A note's own release is not played.
+- **Notes from before the bar line** (up to 84 ticks, 8 styles) do sound early. Ours plays everything 0.1 s after its place to allow for it.
+- DirectMusic's clock is up to 25 ms off in the first seconds after it starts, and wanders by 1 to 2 ms: not copied.
+- Peaks: at full volume ten styles go over the top. DirectMusic cuts them off; ours has a limiter that works only then.
+- After: menus1 -1.0 dB overall, song1-2 +0.7 dB (mono copies). The rest needs the full run of all 46: other instruments, the balance of dry and reverb, whether a pattern may come twice in a row, channel 11 of boss1-4
+  (no instrument set; silent here).
 
 ## Does it behave like the original? (read in the code and the levels, 23 Dec)
 Which piece plays, when it changes and how loud it is are decided by the game's code and the levels' scripts; both players only carry it out.

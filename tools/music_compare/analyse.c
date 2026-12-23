@@ -3,18 +3,19 @@
 
 void log_add(Log *l, LogEv e) { if (l->n == l->cap) l->e = realloc(l->e, (l->cap = l->cap * 2 + 1024) * sizeof *l->e); l->e[l->n++] = e; }
 
-void replay(MStyle *s, const Log *l, int solo, int16_t *out, int frames)
+void replay(MStyle *s, const Log *l, int solo, double stop, int dry, int16_t *out, int frames)
 {
-    MPlayer *p = mp_new(CMP_RATE, 1); __sync_add_and_fetch(&s->refs, 1);
-    p->now.s = s; p->now.t.len = 0x40000000; p->pat1 = 1e12;
-    for (int c = 0; c < MCHANS; c++) { const MChan *k = &s->ch[c]; if (k->used) { p->vol[c] = k->vol / 127.0; p->pan[c] = k->pan; } }
-    for (int i = 0; i < l->n; i++) { const LogEv *e = &l->e[i]; if (e->ch < 0 || e->ch >= MCHANS || (solo >= 0 && e->ch != solo)) continue;
-        if (e->kind == L_NOTE) add(p, (Ev){ .t = e->t, .kind = E_NOTE, .ch = (uint8_t)e->ch, .key = (uint8_t)(e->key + s->ch[e->ch].tr), .vel = (uint8_t)e->vel, .dur = e->dur > 0 ? e->dur : 1 });
-        if (e->kind == L_CURVE && (e->type == 3 || (e->type == 4 && (e->c == 7 || e->c == 10 || e->c == 11)))) { MCurve c = { .dur = e->dur, .from = (int16_t)e->a, .to = (int16_t)e->b, .type = (uint8_t)e->type, .shape = (uint8_t)e->shape, .cc = (uint8_t)e->c, .flags = (uint8_t)e->flags }; curve(p, &c, e->ch, e->t); }
-        if (e->kind == L_CONTROL && (e->a & 0xF0) == 0xB0 && (e->b == 7 || e->b == 10 || e->b == 11)) add(p, (Ev){ .t = e->t, .kind = e->b == 7 ? E_VOL : e->b == 10 ? E_PAN : E_EXPR, .ch = (uint8_t)e->ch, .v = e->c });
-        if (e->kind == L_CONTROL && (e->a & 0xF0) == 0xE0) add(p, (Ev){ .t = e->t, .kind = E_BEND, .ch = (uint8_t)e->ch, .v = e->c * 128 + e->b });
+    MPlayer *p = mp_new(CMP_RATE, 1); if (dry) mp_dry(p);
+    double tk = CMP_RATE * 60.0 / s->tempo / MTICKS, base = -LEAD * CMP_RATE;
+    add(p, (Ev){ .kind = E_BAND, .s = s }, base, tk); int32_t lead = 0; for (int i = 0; i < l->n; i++) if (l->e[i].kind == L_NOTE && l->e[i].t < lead) lead = l->e[i].t;      /* notes from before the bar line: everything waits for the first */
+    for (int i = 0; i < l->n; i++) { const LogEv *e = &l->e[i]; if (e->ch < 0 || e->ch >= MCHANS || (solo >= 0 && e->ch != solo)) continue; double t = e->t - lead;
+        if (e->kind == L_NOTE) add(p, (Ev){ .t = t, .kind = E_NOTE, .ch = (uint8_t)e->ch, .key = (uint8_t)(e->key + s->ch[e->ch].tr), .vel = (uint8_t)e->vel, .dur = e->dur > 0 ? e->dur : 1, .s = s }, base, tk);
+        if (e->kind == L_CURVE && (e->type == 3 || (e->type == 4 && (e->c == 7 || e->c == 10 || e->c == 11)))) { MCurve c = { .dur = e->dur, .from = (int16_t)e->a, .to = (int16_t)e->b, .type = (uint8_t)e->type, .shape = (uint8_t)e->shape, .cc = (uint8_t)e->c, .flags = (uint8_t)e->flags }; curve(p, &c, e->ch, t, base, tk); }
+        if (e->kind == L_CONTROL && (e->a & 0xF0) == 0xB0 && (e->b == 7 || e->b == 10 || e->b == 11)) add(p, (Ev){ .t = t, .kind = e->b == 7 ? E_VOL : e->b == 10 ? E_PAN : E_EXPR, .ch = (uint8_t)e->ch, .v = e->c }, base, tk);
+        if (e->kind == L_CONTROL && (e->a & 0xF0) == 0xE0) add(p, (Ev){ .t = t, .kind = E_BEND, .ch = (uint8_t)e->ch, .v = e->c * 128 + e->b }, base, tk);
     }
-    qsort(p->ev, p->nev, sizeof *p->ev, before);
+    if (stop > 0) { p->gen++; __sync_add_and_fetch(&s->refs, 1); add(p, (Ev){ .kind = E_CUT, .s = s, .t = stop / tk - lead }, base, tk); for (int i = 0; i < p->nev; i++) if (p->ev[i].kind == E_NOTE) p->ev[i].gen = 0; }
+    sorted(p);
     for (int i = 0; i < frames; i += 441) mp_render(p, out + 2 * i, frames - i < 441 ? frames - i : 441);
     mp_free(p);
 }
@@ -31,15 +32,15 @@ void check_notes(const MStyle *s, const MTemplate *t, const Log *l, double secon
         for (int q = 0; q < s->npat; q++) {
             const MPattern *P = &s->pat[q]; double len = fmin(P->len, room); uint8_t *u = malloc(l->n + 1); memcpy(u, used, l->n); int hit = 0, miss = 0, odd = 0, at = 0; line[0] = 0;
             for (int k = 0; k < P->np; k++) {
-                const MPart *a = &s->part[P->p[k].part]; int ch = P->p[k].ch, bv = -1, bs = -1000000, bh = 0, bm = 0, bo = 0; if (a->len <= 0 || !a->nn) continue; uint8_t *bu = malloc(l->n + 1);
+                const MPart *a = &s->part[P->p[k].part]; int ch = P->p[k].ch, bv = -1, bh = 0, bm = 0, bo = 0; double bs = -1e9; if (a->len <= 0 || !a->nn) continue; uint8_t *bu = malloc(l->n + 1);
                 for (int v = 0; v < 32; v++) if (a->valid >> v & 1) {
                     uint8_t *w = malloc(l->n + 1); memcpy(w, u, l->n); int h = 0, m = 0, o = 0;
                     for (int32_t g = 0; g < len; g += a->len) for (int j = 0; j < a->nn; j++) { const MNote *n = &a->n[j]; double tt = g + n->t; if (!(n->vars >> v & 1) || tt >= len || b0 + tt >= last - 100) continue;
                         int key = mnote_key(n->value, n->mode), tol = spread(n->timerange) / 2 + 3, found = 0;
-                        for (int i = 0; i < l->n; i++) { const LogEv *e = &l->e[i]; if (w[i] || e->kind != L_NOTE || e->ch != ch || e->key != key || (fabs(e->t - b0 - tt) > tol && !(tt < 0 && fabs(e->t - b0) <= tol))) continue;      /* written before the bar line: at the very start it can only come on it */
+                        for (int i = 0, pass = 0; i < l->n || !pass++; i++) { if (i >= l->n) i = 0; const LogEv *e = &l->e[i]; if (w[i] || e->kind != L_NOTE || e->ch != ch || (!pass && abs(e->vel - n->vel) > n->velrange / 2 + 1) || e->key != key || (fabs(e->t - b0 - tt) > tol && !(tt < 0 && fabs(e->t - b0) <= tol))) continue;      /* written before the bar line: at the very start it can only come on it */
                             w[i] = 1; found = 1; if (abs(e->vel - n->vel) > n->velrange / 2 + 1 || (abs(e->dur - n->dur) > spread(n->durrange) / 2 + 3 && e->t + e->dur < last - 5)) o++; break; }
                         if (found) h++; else m++; }
-                    if (h - m > bs) { bs = h - m; bv = v; bh = h; bm = m; bo = o; memcpy(bu, w, l->n); } free(w);
+                    if (2 * (h - m) - (o > 0) - o * 0.01 > bs) { bs = 2 * (h - m) - (o > 0) - o * 0.01; bv = v; bh = h; bm = m; bo = o; memcpy(bu, w, l->n); } free(w);
                 }
                 if (bv >= 0) { hit += bh; miss += bm; odd += bo; memcpy(u, bu, l->n); at += snprintf(line + at, at < 380 ? 400 - at : 0, " %d:%d", ch, bv); if (at > 380) at = 380; } free(bu);
             }
@@ -94,36 +95,44 @@ static int align(const float *rec, int nr, const int16_t *ours, int no, double *
     for (int i = 0; i < b; i++) { for (int j = 0; j < S; j++) eb[i] += abs(ours[2 * (i * S + j)]) + abs(ours[2 * (i * S + j) + 1]); eb[i] = log(eb[i] / S / 32768 + 1e-4); }
     for (int i = 1; i < a; i++) da[i] = fmax(0, ea[i] - ea[i - 1]); for (int i = 1; i < b; i++) db[i] = fmax(0, eb[i] - eb[i - 1]); eb[0] = 0;
     for (int l = -100; l < 800; l++) { double s = 0; for (int i = 1; i < b; i++) if (i + l > 0 && i + l < a) s += da[i + l] * db[i]; if (s > top) top = s, best = l; }
-    int at = best * S, fine = at; double bc = -2; const int span = CMP_RATE * 8 < no ? CMP_RATE * 8 : no;
-    for (int l = at - 900; l <= at + 900; l++) { double xy = 0, xx = 0, yy = 0; for (int i = 0; i < span; i += 3) { int k = i + l; if (k < 0 || k >= nr) continue; double x = rec[2 * k] + rec[2 * k + 1], y = ours[2 * i] + ours[2 * i + 1]; xy += x * y; xx += x * x; yy += y * y; } double c = xy / sqrt(xx * yy + 1e-9); if (c > bc) bc = c, fine = l; }
+    /* then the waveform, in five places, allowing for 90 ms either way: slow pads mislead the first step */
+    int at = best * S, fine = at; double bc = -2; enum { R = 4000 };
+    for (int l = at - R; l <= at + R; l++) { double c = 0; for (int q = 0; q < 5; q++) { int from = (int)((0.35 + 0.12 * q) * no); double xy = 0, xx = 0, yy = 0; for (int i = from; i < from + CMP_RATE * 3 / 2 && i < no; i += 7) { int k = i + l; if (k < 0 || k >= nr) continue; double x = rec[2 * k] + rec[2 * k + 1], y = ours[2 * i] + ours[2 * i + 1]; xy += x * y; xx += x * x; yy += y * y; } c += xy / sqrt(xx * yy + 1e-9) / 5; } if (c > bc) bc = c, fine = l; }
     free(ea); free(eb); free(da); free(db); *corr = bc; return bc > 0.1 ? fine : at;
+}
+/* DirectMusic's clock runs up to 25 ms ahead or behind in its first seconds, and wanders by a few ms after: the lag of each half second, followed from the middle outwards */
+static void follow(const float *rec, int nr, const int16_t *ours, int no, int lag, double *lags, int n)
+{
+    enum { H = CMP_RATE / 2, R = 180 };
+    for (int dir = -1; dir <= 1; dir += 2) { double cur = lag; for (int w = n / 2; w >= 0 && w < n; w += dir) { double bc = -1; int bl = (int)cur; for (int l = (int)cur - R; l <= (int)cur + R; l++) { double xy = 0, xx = 0, yy = 0; for (int i = w * H - H / 2; i < w * H + H * 3 / 2; i += 3) { int k = i + l; if (i < 0 || i >= no || k < 0 || k >= nr) continue; double x = rec[2 * k] + rec[2 * k + 1], y = ours[2 * i] + ours[2 * i + 1]; xy += x * y; xx += x * x; yy += y * y; } double c = xy / sqrt(xx * yy + 1e-9) - fabs(l - cur) * 0.0004; if (c > bc) bc = c, bl = l; } if (bc > 0.35) cur += (bl - cur) * 0.7; lags[w] = cur; } }
 }
 
 void compare(MStyle *s, const Log *l, const float *rec, int nrec, int rate, double seconds, int16_t *ours, int16_t *al, int frames, Result *r, FILE *f)
 {
-    int n; float *x = resample(rec, nrec, rate, CMP_RATE, &n); replay(s, l, -1, ours, frames);
-    double c0; int lag = align(x, n, ours, frames, &c0); memset(al, 0, 4 * (size_t)frames); int clipped = 0;
-    for (int i = 0; i < 2 * frames; i++) { int k = i + 2 * lag; if (k >= 0 && k < 2 * n) { double v = x[k] * 32768; if (v > 32767) v = 32767, clipped++; if (v < -32768) v = -32768, clipped++; al[i] = (int16_t)lrint(v); } }
+    int n; float *x = resample(rec, nrec, rate, CMP_RATE, &n); replay(s, l, -1, seconds * CMP_RATE, 0, ours, frames);
+    int16_t *dry = malloc(4 * (size_t)frames); replay(s, l, -1, seconds * CMP_RATE, 1, dry, frames);
+    double c0; int lag = align(x, n, dry, frames, &c0), nl = 2 * frames / CMP_RATE + 1; double *lags = malloc((nl + 2) * sizeof *lags); follow(x, n, dry, (int)(seconds * CMP_RATE), lag, lags, nl); lags[nl] = lags[nl - 1]; memset(al, 0, 4 * (size_t)frames); int clipped = 0;
+    for (int i = 0; i < 2 * frames; i++) { double h = i / 2 * 2.0 / CMP_RATE - 0.5; int w = h < 0 ? 0 : (int)h; if (w >= nl) w = nl - 1; double pos = i / 2 + lags[w] + (h > w ? h - w : 0) * (lags[w + 1] - lags[w]); int k = (int)floor(pos); double fx = pos - k; k = 2 * k + (i & 1); if (k >= 0 && k + 2 < 2 * n) { double v = (x[k] * (1 - fx) + x[k + 2] * fx) * 32768; if (v > 32767) v = 32767, clipped++; if (v < -32768) v = -32768, clipped++; al[i] = (int16_t)lrint(v); } }
     free(x); r->lag = lag / (double)CMP_RATE; int nt; float *A = bands(al, frames, &nt), *B = bands(ours, frames, &nt), *C[MCHANS] = { 0 };
     int body = (int)(seconds * CMP_RATE / HOP); if (body > nt) body = nt; double *v = malloc((nt * BANDS + 8) * sizeof *v); int m = 0;
-    fprintf(f, "\nSOUND\n  the recording starts %.3f s before the music; %d samples at the limit\n", r->lag, clipped);
+    fprintf(f, "\nSOUND\n  the recording starts %.3f s before the music; %d samples at the limit; DirectMusic's clock against ours, ms:", r->lag, clipped); for (int w = 0; w < nl; w += 4) fprintf(f, " %+.1f", (lags[w] - lag) * 1000 / CMP_RATE); fprintf(f, "\n"); free(lags);
 #define TOT(P, t) ({ double q = 0; for (int b = 0; b < BANDS; b++) q += (P)[(t) * BANDS + b]; q; })
     double loud = 0; for (int t = 0; t < body; t++) loud = fmax(loud, TOT(B, t));
     for (int t = 0; t < body; t++) if (TOT(B, t) > loud * 1e-4) v[m++] = dB(TOT(B, t)) - dB(TOT(A, t));
-    r->gain = median(v, m); double g = pow(10, r->gain / 10); fprintf(f, "  overall: ours is %+.1f dB against DirectMusic\n", r->gain);
+    r->gain = median(v, m); if (loud < 1) { fprintf(f, "  ours is silent\n"); r->gain = 0; } double g = pow(10, r->gain / 10); fprintf(f, "  overall: ours is %+.1f dB against DirectMusic\n", r->gain);
     double la = 0, ra = 0, lb = 0, rb = 0; for (int i = 0; i < frames; i++) { la += (double)al[2 * i] * al[2 * i]; ra += (double)al[2 * i + 1] * al[2 * i + 1]; lb += (double)ours[2 * i] * ours[2 * i]; rb += (double)ours[2 * i + 1] * ours[2 * i + 1]; }
     r->bal = dB(lb) - dB(rb) - dB(la) + dB(ra); fprintf(f, "  left against right: ours leans %+.1f dB further left\n", r->bal);
     fprintf(f, "  by pitch range, once the overall difference is taken out (ours louder = +):\n");
     for (int b = 0; b < BANDS; b++) { m = 0; for (int t = 0; t < body; t++) { double a = A[t * BANDS + b] * g, o = B[t * BANDS + b], tt = TOT(B, t); if (tt > loud * 1e-4 && (o > tt * 1e-3 || a > tt * 1e-3)) v[m++] = dB(o) - dB(a); } if (m > 5) fprintf(f, "    %6.0f - %6.0f Hz %+5.1f dB  (%d%% of the time)\n", lowof(b), lowof(b + 1), median(v, m), 100 * m / (body ? body : 1)); }
     double *d = calloc(nt + 1, sizeof *d); int good = 0, all = 0; m = 0;
-    for (int t = 0; t < body; t++) { double ta = TOT(A, t) * g, tb = TOT(B, t), top = fmax(ta, tb), q = 0, w = 0; d[t] = -1; if (top < loud * 1e-4) continue;
-        for (int b = 0; b < BANDS; b++) { double a = A[t * BANDS + b] * g + top * 1e-4, o = B[t * BANDS + b] + top * 1e-4, k = sqrt(fmax(a, o) / top); q += k * fabs(dB(a) - dB(o)); w += k; } d[t] = q / w; v[m++] = d[t]; all++; good += d[t] < 3; }
+    for (int t = 0; t < body; t++) { double ta = TOT(A, t) * g, tb = TOT(B, t), top = fmax(ta, tb), q = 0, w = 0; d[t] = -1; if (top < loud * 1e-4 || top <= 0) continue;
+        for (int b = 0; b < BANDS; b++) { double a = A[t * BANDS + b] * g + top * 1e-4, o = B[t * BANDS + b] + top * 1e-4, k = sqrt(fmax(a, o) / top); q += k * fabs(dB(a) - dB(o)); w += k; } d[t] = w > 0 ? q / w : 0; v[m++] = d[t]; all++; good += d[t] < 3; }
     r->dist = median(v, m); r->match = all ? 100.0 * good / all : 0; fprintf(f, "  typical difference in tone: %.1f dB; %.0f%% of the time under 3 dB\n", r->dist, r->match);
-    m = 0; for (int w = 0; w + CMP_RATE <= seconds * CMP_RATE && w + CMP_RATE < frames; w += CMP_RATE) { if (TOT(B, w / HOP + CMP_RATE / HOP / 2 < nt ? w / HOP + CMP_RATE / HOP / 2 : nt - 1) < loud * 1e-3) continue; double bc = -1; for (int k = -90; k <= 90; k++) { double xy = 0, xx = 0, yy = 0; for (int i = 200; i < CMP_RATE - 200; i += 2) { double p = al[2 * (w + i + k > 0 ? w + i + k : 0)], q = ours[2 * (w + i)]; xy += p * q; xx += p * p; yy += q * q; } double c = xy / sqrt(xx * yy + 1e-9); if (c > bc) bc = c; } v[m++] = bc; }
-    r->corr = median(v, m); fprintf(f, "  waveforms alike (1 = the same): %.3f\n", r->corr);
+    m = 0; for (int w = 0; w + CMP_RATE <= seconds * CMP_RATE && w + CMP_RATE < frames; w += CMP_RATE) { if (TOT(B, w / HOP + CMP_RATE / HOP / 2 < nt ? w / HOP + CMP_RATE / HOP / 2 : nt - 1) < loud * 1e-3) continue; double bc = -1; for (int k = -90; k <= 90; k++) { double xy = 0, xx = 0, yy = 0; for (int i = 200; i < CMP_RATE - 200; i += 2) { double p = al[2 * (w + i + k > 0 ? w + i + k : 0)], q = dry[2 * (w + i)]; xy += p * q; xx += p * p; yy += q * q; } double c = xy / sqrt(xx * yy + 1e-9); if (c > bc) bc = c; } v[m++] = bc; }
+    r->corr = median(v, m); fprintf(f, "  waveforms alike, our reverb left out (1 = the same): %.3f\n", r->corr);
     /* each channel on its own: which loudness would make ours add up to the recording? */
     int chs[MCHANS], nc = 0; int16_t *solo = malloc(4 * (size_t)frames), *W[MCHANS];
-    for (int c = 0; c < MCHANS; c++) { int k = 0; for (int i = 0; i < l->n; i++) k += l->e[i].kind == L_NOTE && l->e[i].ch == c; if (!k) continue; if (!s->ch[c].inst) { fprintf(f, "  channel %2d: %d notes, no instrument: silent in ours\n", c, k); continue; } replay(s, l, c, solo, frames); C[c] = bands(solo, frames, &nt); W[nc] = solo; solo = malloc(4 * (size_t)frames); chs[nc++] = c; }
+    for (int c = 0; c < MCHANS; c++) { int k = 0; for (int i = 0; i < l->n; i++) k += l->e[i].kind == L_NOTE && l->e[i].ch == c; if (!k) continue; if (!s->ch[c].inst) { fprintf(f, "  channel %2d: %d notes, no instrument: silent in ours\n", c, k); continue; } replay(s, l, c, seconds * CMP_RATE, 1, solo, frames); C[c] = bands(solo, frames, &nt); W[nc] = solo; solo = malloc(4 * (size_t)frames); chs[nc++] = c; }
     free(solo);
     /* least squares on the waveforms: exact when both play in step */
     double M[MCHANS][MCHANS + 1]; int len = (int)(seconds * CMP_RATE); if (len > frames) len = frames;
@@ -139,7 +148,7 @@ void compare(MStyle *s, const Log *l, const float *rec, int nrec, int rate, doub
         fprintf(f, "    %5.1f s: %.1f dB apart, loudness %+.1f dB; channels", t0, bd, dB(eb) - dB(ea)); for (int c = 0; c < MCHANS; c++) if (on[c]) fprintf(f, " %d", c); fprintf(f, "\n"); }
     fprintf(f, "  dying away after the stop, dB below the music, each 0.1 s:\n");
     for (int q = 0; q < 2; q++) { const int16_t *w = q ? ours : al; double full = 0; for (int i = 0; i < seconds * CMP_RATE && i < frames; i++) full += (double)w[2 * i] * w[2 * i] + (double)w[2 * i + 1] * w[2 * i + 1]; full /= seconds * CMP_RATE; fprintf(f, "    %s", q ? "ours       " : "DirectMusic"); for (int k = 0; k < 15; k++) { double e = 0; int a = (int)((seconds + k * 0.1) * CMP_RATE); for (int i = a; i < a + CMP_RATE / 10 && i < frames; i++) e += (double)w[2 * i] * w[2 * i] + (double)w[2 * i + 1] * w[2 * i + 1]; fprintf(f, " %.0f", dB(e / (CMP_RATE / 10)) - dB(full)); } fprintf(f, "\n"); }
-    for (int c = 0; c < MCHANS; c++) free(C[c]); free(A); free(B); free(v); free(d);
+    free(dry); for (int c = 0; c < MCHANS; c++) free(C[c]); free(A); free(B); free(v); free(d);
 }
 
 #ifdef SELFTEST
@@ -148,7 +157,8 @@ void selftest_log(MStyle *s, const MTemplate *t, double sec, Log *l)
 {
     MPlayer *p = mp_new(CMP_RATE, 99); double end = sec * s->tempo / 60 * MTICKS, base = 0; __sync_add_and_fetch(&s->refs, 1); p->now.s = s; p->now.t = *t;
     while (base + p->pos < end) { if (p->pos >= t->len - 0.01) { base += t->len; p->pos = 0; } groove_at(p); pattern(p); double lim = fmin(p->pat1, nextcmd(p));
-        for (int i = 0; i < p->nev; i++) { Ev *e = &p->ev[i]; double q = p->pat0 + e->t; if (q >= lim || base + q >= end) continue; if (e->kind == E_NOTE) log_add(l, (LogEv){ .kind = L_NOTE, .ch = e->ch, .t = (int32_t)(base + q), .dur = e->dur, .key = e->key - s->ch[e->ch].tr, .vel = e->vel }); if (e->kind == E_VOL) log_add(l, (LogEv){ .kind = L_CONTROL, .ch = e->ch, .t = (int32_t)(base + q), .a = 0xB0, .b = 7, .c = (int)e->v }); if (e->kind == E_BEND) log_add(l, (LogEv){ .kind = L_CONTROL, .ch = e->ch, .t = (int32_t)(base + q), .a = 0xE0, .b = (int)e->v & 127, .c = (int)e->v >> 7 }); }
+        for (int i = 0; i < p->nev; i++) { Ev *e = &p->ev[i]; double q = p->pat0 + e->m / tick(p); if (q >= lim || base + q >= end) continue; if (e->kind == E_NOTE) log_add(l, (LogEv){ .kind = L_NOTE, .ch = e->ch, .t = (int32_t)lrint(base + q), .dur = (int32_t)lrint(e->dur / tick(p)), .key = e->key - s->ch[e->ch].tr, .vel = e->vel }); if (e->kind == E_VOL) log_add(l, (LogEv){ .kind = L_CONTROL, .ch = e->ch, .t = (int32_t)lrint(base + q), .a = 0xB0, .b = 7, .c = (int)e->v }); if (e->kind == E_BEND) log_add(l, (LogEv){ .kind = L_CONTROL, .ch = e->ch, .t = (int32_t)lrint(base + q), .a = 0xE0, .b = (int)e->v & 127, .c = (int)e->v >> 7 }); }
+        p->nev = 0;
         p->pos = lim; }
     mp_free(p);
 }

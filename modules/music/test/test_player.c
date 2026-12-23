@@ -23,22 +23,27 @@ int main(void)
 {
     MTemplate t = { .len = 16 * MTICKS, .ncmd = 2, .cmd = { { 0, 1 }, { 8 * MTICKS, 1 } } };
     MStyle *a = beeps(120, 10000, 8), *b = beeps(120, 20000, 8), *c = beeps(100, 15000, 16); int at[64], pos = 0, k;     /* 120: a beat is 22050 frames */
-    MPlayer *p = mp_new(44100, 5);
-    mp_play(p, a, &t, 999, 0, MP_BAR); run(p, &pos, 44100 * 9); k = ons(0, pos, at, 64);
-    T(k == 18, "18 beats in 9 s, got %d", k); for (int i = 0; i < k && i < 64; i++) T(abs(at[i] - i * 22050) <= 1, "beat %d at %d", i, at[i]);     /* 16 beats, then round again */
+    MPlayer *p = mp_new(44100, 5); mp_dry(p); enum { D = 4410 };      /* all of it sounds 0.1 s after its place */
+    mp_play(p, a, &t, 999, 0, MP_BAR); run(p, &pos, 44100 * 9 + D); k = ons(0, pos, at, 64);
+    T(k == 18, "18 beats in 9 s, got %d", k); for (int i = 0; i < k && i < 64; i++) T(abs(at[i] - D - i * 22050) <= 1, "beat %d at %d", i, at[i]);     /* 16 beats, then round again */
     /* another piece at the next bar: 9 s = beat 18, bar 5 starts on beat 20 = 10 s */
-    int from = pos; mp_play(p, b, &t, 999, 0, MP_BAR); T(mp_playing(p, b), "waiting counts as playing"); run(p, &pos, 44100 * 3); k = ons(from, pos, at, 64);
-    T(k >= 6 && out[2 * at[1]] == out[2 * at[0]] && abs(out[2 * at[2]]) > 1.8 * abs(out[2 * at[0]]) && abs(at[2] - 441000) <= 1, "new piece on the bar: at %d", at[2]);
-    from = pos; mp_play(p, a, &t, 0, 0, MP_BEAT); mp_play(p, c, &t, 0, 0, MP_BAR); mp_stop(p, MP_BAR); mp_play(p, c, &t, 0, 0, MP_NOW); run(p, &pos, 10); T(out[2 * from], "at once, and the last order counts");
-    T(!mp_playing(p, a) && mp_playing(p, c), "only the last one"); run(p, &pos, (int)(16 * 0.6 * 44100) - 20); T(mp_playing(p, NULL), "still going"); run(p, &pos, 40); T(!mp_playing(p, NULL), "played once, then over");
-    from = pos; run(p, &pos, 4410); T(ons(from + 2000, pos, at, 64) == 0, "silent after the end");
+    int from = pos; pos -= D; memset(out + 2 * pos, 0, D * 4); mp_free(p); p = mp_new(44100, 5); mp_dry(p); pos = 0; mp_play(p, a, &t, 999, 0, MP_BAR); run(p, &pos, 44100 * 9); from = pos; mp_play(p, b, &t, 999, 0, MP_BAR); T(mp_playing(p, b), "waiting counts as playing"); run(p, &pos, 44100 * 3); k = ons(from, pos, at, 64);
+    T(k >= 6 && out[2 * at[1]] == out[2 * at[0]] && abs(out[2 * at[2]]) > 1.8 * abs(out[2 * at[0]]) && abs(at[2] - 441000 - D) <= 1, "new piece on the bar: at %d", at[2]);
+    from = pos; mp_play(p, a, &t, 0, 0, MP_BEAT); mp_play(p, c, &t, 0, 0, MP_BAR); mp_stop(p, MP_BAR); mp_play(p, c, &t, 0, 0, MP_NOW); run(p, &pos, D + 400); T(abs(out[2 * (from + D + 380)]) > 9000, "at once, and the last order counts");
+    T(!mp_playing(p, a) && mp_playing(p, c), "only the last one"); run(p, &pos, (int)(16 * 0.6 * 44100) - D - 410); T(mp_playing(p, NULL), "still going"); run(p, &pos, 40); T(!mp_playing(p, NULL), "played once, then over");
+    from = pos; run(p, &pos, 2 * D); T(ons(from + D, pos, at, 64) == 0, "silent after the end");
     /* stop on the bar */
     pos = 0; mp_play(p, a, &t, 999, 0, MP_NOW); run(p, &pos, 44100); mp_stop(p, MP_BAR); T(!mp_playing(p, a), "stopping"); run(p, &pos, 44100 * 3); k = ons(0, pos, at, 64); T(k == 4, "4 beats, then silence: %d", k);
     /* taken up again in the middle: beat 5.5 on, next beep half a beat later */
-    pos = 0; mp_play(p, a, &t, 999, 5 * MTICKS + MTICKS / 2, MP_NOW); run(p, &pos, 44100); T(mp_position(p) == 7 * MTICKS + MTICKS / 2, "position %d", mp_position(p)); k = ons(0, pos, at, 64); T(k == 2 && abs(at[0] - 11025) <= 1, "first beep at %d", at[0]);
+    pos = 0; mp_play(p, a, &t, 999, 5 * MTICKS + MTICKS / 2, MP_NOW); run(p, &pos, 44100); T(abs(mp_position(p) - (7 * MTICKS + MTICKS / 2 - 154)) <= 1, "position %d", mp_position(p)); k = ons(0, pos, at, 64); T(k == 2 && abs(at[0] - D - 11025) <= 1, "first beep at %d", at[0]);
     /* volume: -6 dB halves, -96 and below is silence */
-    mp_volume(p, -602); run(p, &pos, 44100); int m = 0; for (int i = pos - 22050; i < pos; i++) if (out[2 * i] > m) m = out[2 * i]; T(abs(m - 1768) < 10, "half as loud: %d", m); mp_volume(p, -9600); run(p, &pos, 44100); T(!ons(pos - 20000, pos, at, 64), "silent");
+    mp_volume(p, -602); run(p, &pos, 44100); int m = 0; for (int i = pos - 22050; i < pos; i++) if (out[2 * i] > m) m = out[2 * i]; T(abs(m - 3536) < 20, "half as loud: %d", m); mp_volume(p, -9600); run(p, &pos, 44100); T(!ons(pos - 20000, pos, at, 64), "silent");
     mp_free(p); T(a->refs == 1 && b->refs == 1 && c->refs == 1, "references %ld %ld %ld", a->refs, b->refs, c->refs); mstyle_free(a); mstyle_free(b); mstyle_free(c);
+    /* a note from before the bar line comes early, in the first bar, where a pattern follows another, and where a piece takes over; a long note is cut at the change */
+    MStyle *e = beeps(120, 10000, 8); e->part->n[0].t = -MTICKS / 16; e->part->n[7].dur = 40 * MTICKS; e->ch[0].bank->i->r->loop = 1; e->ch[0].bank->i->r->ll = 1900; e->ch[0].bank->i->r->overlap = 1; for (int i = 0; i < 7; i++) e->part->n[i].dur = 20; a = beeps(120, 20000, 8); a->part->n[0].t = -MTICKS / 16;
+    p = mp_new(44100, 5); mp_dry(p); pos = 0; mp_play(p, e, &t, 999, 0, MP_NOW); run(p, &pos, 22050 * 7); mp_play(p, a, &t, 999, 0, MP_BAR); run(p, &pos, 22050 * 4); int early = 22050 / 16; k = ons(0, pos, at, 64);
+    T(abs(at[0] - D + early) <= 1 && abs(at[1] - D - 22050) <= 1, "early at the start: %d", at[0]); int c8 = 8 * 22050 + D, j = 0; for (int i = c8 - early - 60; i < c8; i++) if (!j && out[2 * i] > out[2 * (c8 - early - 60)] * 2) j = i; T(abs(j - (c8 - early)) <= 2, "early into the next piece: %d", j - c8 + early);
+    T(out[2 * (c8 + 3000)] == 0, "the old piece is cut: %d", out[2 * (c8 + 3000)]); mp_free(p); T(e->refs == 1 && a->refs == 1, "references"); mstyle_free(e); mstyle_free(a);
     /* note names: C major 7 */
     T(mnote_key(60, 0) == 60 && mnote_key(0x5000, 14) == 60 && mnote_key(0x5100, 14) == 64 && mnote_key(0x5210, 14) == 69 && mnote_key(0x5300, 14) == 71 && mnote_key(0x5310, 14) == 72 && mnote_key(0x500F, 14) == 59 && mnote_key(0x5001, 14) == 61, "keys");
     /* files that aren't, or stop short */
