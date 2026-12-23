@@ -11,12 +11,12 @@ LDFLAGS := -shared -static-libgcc -s -Wl,--enable-stdcall-fixup
 LIBS    := -luser32 -lwinmm
 
 SRC := dinput_proxy.c device_proxy.c coalesce.c rawmouse.c rawdecode.c screenfix.c pixconv.c precisetime.c \
-       wheel.c padlogic.c pad.c padsrc.c dspad.c joydev.c gamefix.c uiscale.c ../music/dmusic.c ../music/player.c ../music/musicfile.c
+       wheel.c padlogic.c pad.c padsrc.c dspad.c joydev.c gamefix.c uiscale.c watchdog.c ../music/dmusic.c ../music/player.c ../music/musicfile.c
 OUT := build
 
 all: $(OUT)/dinput.dll
 
-$(OUT)/dinput.dll: $(SRC) dinput.def proxy.h coalesce.h rawmouse.h screenfix.h pixconv.h precisetime.h wheel.h padlogic.h pad.h padsrc.h dspad.h joydev.h gamefix.h uiscale.h keynames.h ../music/dmusic.h ../music/player.h ../music/musicfile.h ../music/gm/brass.dls dinput_proxy.ini | $(OUT)
+$(OUT)/dinput.dll: $(SRC) dinput.def proxy.h coalesce.h rawmouse.h screenfix.h pixconv.h precisetime.h wheel.h padlogic.h pad.h padsrc.h dspad.h joydev.h gamefix.h uiscale.h watchdog.h keynames.h ../music/dmusic.h ../music/player.h ../music/musicfile.h ../music/gm/brass.dls dinput_proxy.ini | $(OUT)
 	$(CROSS:gcc=windres) -I ../music ../music/music.rc -O coff -o $(OUT)/music.o
 	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(OUT)/music.o dinput.def $(LIBS)
 	cp dinput_proxy.ini $(OUT)/

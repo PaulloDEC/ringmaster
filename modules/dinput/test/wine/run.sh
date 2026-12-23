@@ -14,7 +14,7 @@ struct.pack_into('<I', d, o + 8, 0x3A8486D3); struct.pack_into('<I', d, o + 80, 
 open('tmpcs01.dll', 'wb').write(d)"
 $CC -O1 -static-libgcc -I"$src" -o h.exe "$here/engine_harness.c" "$here/stub.c" "$src/dinput_proxy.c" "$src/device_proxy.c" \
     "$src/coalesce.c" "$src/rawmouse.c" "$src/rawdecode.c" "$src/precisetime.c" "$src/wheel.c" "$src/padlogic.c" \
-    "$src/pad.c" "$src/padsrc.c" "$src/dspad.c" "$src/joydev.c" "$src/gamefix.c" "$src/uiscale.c" \
+    "$src/pad.c" "$src/padsrc.c" "$src/dspad.c" "$src/joydev.c" "$src/gamefix.c" "$src/uiscale.c" "$src/watchdog.c" \
     "$src/../music/dmusic.c" "$src/../music/player.c" "$src/../music/musicfile.c" -lwinmm -luser32
 [ -f dinput_proxy.ini ] || cp "$src/dinput_proxy.ini" .
 $CC -O1 -static-libgcc -DPADSRC_TEST -I"$src" -o p.exe "$here/padsrc_test.c" "$src/padsrc.c" "$src/dspad.c" -luser32

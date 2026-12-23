@@ -60,8 +60,15 @@ with proxy v25 opening the sound device at start-up. Cause not found; no thread 
 - **Notes from before the bar line** (up to 84 ticks, 8 styles) do sound early. Ours plays everything 0.1 s after its place to allow for it.
 - DirectMusic's clock is up to 25 ms off in the first seconds after it starts, and wanders by 1 to 2 ms: not copied.
 - Peaks: at full volume ten styles go over the top. DirectMusic cuts them off; ours has a limiter that works only then.
-- After: menus1 -1.0 dB overall, song1-2 +0.7 dB (mono copies). The rest needs the full run of all 46: other instruments, the balance of dry and reverb, whether a pattern may come twice in a row, channel 11 of boss1-4
-  (no instrument set; silent here).
+- After: menus1 -1.0 dB overall, song1-2 +0.7 dB (mono copies).
+
+### All 46 pieces (23 Dec, second run)
+- **Notes: every one right in all 46**, none missing. 16 pieces are clean recordings; someone was talking on the PC during most of the rest, which were judged in the pauses.
+- Clean pieces: ours 0.1 to 1.5 dB too quiet, 0.76 on average (stereo), corrected (proxy v27: DRY 0.95, WET 0.305). Balance across pitch within 1 dB from 40 Hz to 5 kHz; ours a little brighter above 7 kHz. The end of the reverb agrees.
+- boss1-4 played alone is silent in DirectMusic too.
+- Credits music (tallyscreen-1): the folder has two banks, `tallydls.dls` (a left-over with other instrument numbers) and `tallyscreendls.dls`, the one the style names. The game keeps the last `.dls` of a file list
+  that is built back to front (client 01cd3420, cshell 200d9050), so the left-over, and DirectMusic plays nothing. Ours goes by the style and plays it. Kept: it is what was meant.
+- Good enough: Paul doesn't want exactness beyond this. Not settled: whether a pattern may come twice in a row (only two changes were recorded, both to another pattern).
 
 ## Does it behave like the original? (read in the code and the levels, 23 Dec)
 Which piece plays, when it changes and how loud it is are decided by the game's code and the levels' scripts; both players only carry it out.

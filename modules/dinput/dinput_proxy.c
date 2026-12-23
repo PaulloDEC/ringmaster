@@ -29,6 +29,7 @@
 #include "screenfix.h"
 #include "pad.h"
 #include "gamefix.h"
+#include "watchdog.h"
 #include "joydev.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -368,7 +369,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         if (g_drainLogMax < 0) g_drainLogMax = 0;
         if (GetPrivateProfileIntA("Proxy", "Log", 1, ini)) g_log = fopen(logp, "w");
         char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
-        logf_("kpc_dinput proxy v26 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
+        logf_("kpc_dinput proxy v27 loaded into %s, mode=%d MouseCoalesce=%d MouseRaw=%d DrainLogLines=%d",
               exe, g_mode, g_coalesce, g_mouseRaw, g_drainLogMax);
         if (GetPrivateProfileIntA("Proxy", "DpiAware", 1, ini)) dpi_aware();
         pad_load_settings(ini);
@@ -376,6 +377,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
             logf_("precise frame clock: %s", pt_install() ? "installed (GetTickCount -> 1 ms timer)" : "FAILED (import not found)");
         else
             logf_("precise frame clock: off");
+        if (GetPrivateProfileIntA("Proxy", "Watch", 1, ini)) watchdog_start();     /* its thread starts running once loading is done */
         gamefix_install(ini);
         screenfix_install(GetPrivateProfileIntA("Screen", "Fix32BitScreen", 1, ini) != 0,
                           (int)GetPrivateProfileIntA("Screen", "Force16BitLayout", 0, ini));

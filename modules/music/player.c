@@ -31,8 +31,8 @@ static int pick(MPlayer *p, int n) { return n > 1 ? (int)((rnd(p) >> 4) % (uint3
 
 /* ---- reverb. DirectMusic's synthesizer adds one unless told otherwise, and the game doesn't tell it. Measured on its output: the tail falls 60 dB in
  * 1.0 second, at all pitches alike. Ours: 8 delay lines feeding each other. */
-#define WET 0.28
-#define DRY 0.87
+#define WET 0.305
+#define DRY 0.95
 static int reverb_new(MPlayer *p)
 {
     static const double ms[8] = { 22.7, 26.1, 29.9, 33.7, 38.3, 43.9, 49.1, 55.7 }; int all = 0;
