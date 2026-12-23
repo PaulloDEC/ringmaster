@@ -458,7 +458,7 @@ Steam Deck: controller works; playable with the music off (Paul). Proxy v24 leav
   Music on the Deck: our own player, proxy v25 (docs/music-plan.md). Paul on Windows with it: seemed fine. First comparison (2 pieces) done, player corrected in proxy v26. Full run of all 46 done, level corrected in v27; Deck: music plays (Paul, 23 Dec). Settled unless Paul hears something. No release before this is settled (Paul).
 First public release will be 0.9 (Paul, 22 Dec).
 Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
-Test 105 (old decals after loading a save in the same level): waiting for Paul's test.
+Test 105 (old decals after loading a save in the same level): confirmed by Paul (23 Dec).
 - Rare hang at the start (2 of about 45 automated starts): dinput_proxy.log now says where (`[watch]` lines, watchdog.c). Look there if anyone reports a freeze.
 
 ## 23 Dec, build 76 (renderer test 110, proxy v28, launcher test 29), confirmed by Paul
