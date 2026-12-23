@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     static uint8_t rs[0x400], desc[0x120]; static uint32_t sky[256];
     *(void **)(rs + 0x04) = (void *)get_tex; *(void **)(rs + 0x08) = (void *)free_tex; *(void **)(rs + 0x10) = (void *)pal_colours;
     *(void **)(rs + 0x1c) = (void *)nothing; *(void **)(rs + 0x24) = (void *)nothing; *(void **)(rs + 0x28) = (void *)nothing;
-    w3d_init(rs, tlog, 0, 1);
+    w3d_init(rs, tlog, 1);
     const uint8_t *d = copy_of(strtoul(argv[2], 0, 16), sizeof desc); if (!d) { printf("no SceneDesc there\n"); return 1; }
     memcpy(desc, d, sizeof desc);
     uint32_t ns = *(uint32_t *)(desc + 0xa4); const uint8_t *sl = ns <= 256 ? copy_of(*(uint32_t *)(desc + 0xa0), ns * 4) : NULL;

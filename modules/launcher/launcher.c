@@ -13,15 +13,16 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 29)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 30)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
-       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_SETTING0 = 1000 };
+       ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_ADVANCED, ID_HIDDEN, ID_SETTING0 = 1000 };
 
 static const char *k_tab_names[TAB_COUNT] = { "Display", "Graphics", "Sound", "Controls", "Bindings", "Game", "Check", "Testing" };
 
 static HINSTANCE g_inst;
-static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct, g_status, g_tip;
+static HWND g_main, g_tab, g_pages[TAB_COUNT], g_play, g_save, g_close, g_direct, g_status, g_tip, g_adv, g_hidden;
+static int g_advanced, g_testing;     /* "Show advanced options" (remembered); started with -testing */
 static HWND g_blist, g_bnote, g_bchange, g_bclear, g_bkeys, g_bpad;
 static HWND g_list, g_fix_sel, g_fix_all, g_reset_all, g_open_game, g_open_backups, g_remove, g_check_note;
 static HFONT g_font, g_font_bold;
@@ -42,6 +43,9 @@ static SCtl *g_ctl;
 
 static CheckRow g_rows[256];
 static int g_nrows;
+
+/* Is this setting on its page now? Advanced ones have to be asked for, the Testing tab needs -testing. */
+static int shown(const Setting *s) { return s->tab == TAB_TESTING ? g_testing : s->tab >= 0 && (g_advanced || !(s->flags & F_ADVANCED)); }
 
 static int S(int v) { return MulDiv(v, (int)g_dpi, 96); }
 
@@ -336,6 +340,20 @@ static void update_status(void)
     if (settings_dirty()) snprintf(b, sizeof b, "Unsaved changes. %s", g_game);
     else snprintf(b, sizeof b, "%s", g_game);
     SetWindowTextA(g_status, b);
+    /* the window size does nothing in fullscreen */
+    int windowed = 1;
+    for (int i = 0; i < g_nsettings; i++) if (g_settings[i].key && !strcmp(g_settings[i].key, "Windowed")) windowed = val_equal(g_settings[i].cur, "1");
+    for (int i = 0; i < g_nsettings; i++)
+        if (g_settings[i].type == ST_RES && g_ctl[i].ctl) { EnableWindow(g_ctl[i].ctl, windowed); EnableWindow(g_ctl[i].label, windowed); }
+    /* a changed setting that isn't on any page now would be easily forgotten */
+    int n = 0;
+    for (int i = 0; i < g_nsettings; i++) {
+        const Setting *s = &g_settings[i];
+        if (s->tab >= 0 && s->src != SRC_NONE && !shown(s) && setting_differs(s)) n++;
+    }
+    if (n) snprintf(b, sizeof b, "%d hidden option%s changed: see the Check tab", n, n == 1 ? "" : "s"); else b[0] = 0;
+    char now[512]; GetWindowTextA(g_hidden, now, sizeof now);
+    if (strcmp(now, b)) { SetWindowTextA(g_hidden, b); ShowWindow(g_hidden, n ? SW_SHOW : SW_HIDE); }
 }
 
 /* ------------------------------------------------------------ Check tab */
@@ -669,7 +687,7 @@ static void layout_page(int tab)
     const char *group = NULL;
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
-        if (s->tab != tab) continue;
+        if (s->tab != tab || !shown(s)) continue;
         if (!group || strcmp(group, s->group) != 0) {
             if (group) y += S(10);
             group = s->group;
@@ -691,7 +709,7 @@ static void layout_page(int tab)
     HDWP dw = BeginDeferWindowPos(2 * g_nsettings + 1);
     for (int i = 0; i < g_nsettings; i++) {
         Setting *s = &g_settings[i];
-        if (s->tab != tab) continue;
+        if (s->tab != tab || !shown(s)) continue;
         int x = m + S(14), ry = g_ctl[i].y - off;
         if (s->type == ST_NOTE) {
             dw = DeferWindowPos(dw, g_ctl[i].label, NULL, x, ry + S(4), W - 2 * m - S(28), rowh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
@@ -749,14 +767,16 @@ static void page_show_control(HWND c)
     }
 }
 
-/* Bottom bar sizes. The checkbox is as wide as its text, measured in the current font. */
+/* Bottom bar: three lines at the left (advanced options, direct start, status), the buttons at the right. */
+static int bar_h(void) { return S(62); }
+/* Bottom bar sizes. A checkbox is as wide as its text, measured in the current font. */
 static int bar_button_w(void) { return S(88); }
-static int direct_w(void)
+static int check_w(HWND c)
 {
-    char t[160]; GetWindowTextA(g_direct, t, sizeof t);
-    HDC dc = GetDC(g_direct); HGDIOBJ old = SelectObject(dc, g_font);
+    char t[160]; GetWindowTextA(c, t, sizeof t);
+    HDC dc = GetDC(c); HGDIOBJ old = SelectObject(dc, g_font);
     SIZE sz; GetTextExtentPoint32A(dc, t, (int)strlen(t), &sz);
-    SelectObject(dc, old); ReleaseDC(g_direct, dc);
+    SelectObject(dc, old); ReleaseDC(c, dc);
     return sz.cx + GetSystemMetrics(SM_CXMENUCHECK) * (int)g_dpi / 96 + S(12);
 }
 /* Banner (resource 2, art/banner.bmp) between the title bar and the tabs. Its drawn size is
@@ -781,7 +801,7 @@ static int content_top(void) { return g_banner ? banner_pad() + S(BANNER_H) + ba
 /* Narrowest client area that fits the bottom bar (checkbox + three buttons) and the banner. */
 static int min_client_w(void)
 {
-    int bar = S(10) + direct_w() + S(20) + 3 * bar_button_w() + S(12) + S(10);
+    int bar = S(10) + check_w(g_direct) + S(20) + 3 * bar_button_w() + S(12) + S(10);
     int ban = g_banner ? S(BANNER_W) + 2 * S(10) : 0;
     return bar > ban ? bar : ban;
 }
@@ -793,40 +813,44 @@ static void layout(void)
 {
     RECT rc; GetClientRect(g_main, &rc);
     int m = S(10), bh = S(28), bw = bar_button_w();
-    int by = rc.bottom - m - bh, top = content_top();
+    int by = rc.bottom - m - bar_h(), top = content_top();
     RECT tr = { 0, 0, rc.right - 2 * m, by - m - top };
     TabCtrl_AdjustRect(g_tab, FALSE, &tr);
     int pw = tr.right - tr.left, ph = tr.bottom - tr.top;
-    HDWP dw = BeginDeferWindowPos(6 + TAB_COUNT);
+    HDWP dw = BeginDeferWindowPos(8 + TAB_COUNT);
     dw = DeferWindowPos(dw, g_tab, NULL, m, top, rc.right - 2 * m, by - m - top, SWP_NOZORDER | SWP_NOACTIVATE);
     for (int t = 0; t < TAB_COUNT; t++)   /* a size change sends WM_SIZE, which lays the page out */
         dw = DeferWindowPos(dw, g_pages[t], NULL, m + tr.left, top + tr.top, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
-    int bx = rc.right - m - 3 * bw - S(12);
-    dw = DeferWindowPos(dw, g_play, NULL, bx, by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-    dw = DeferWindowPos(dw, g_save, NULL, bx + bw + S(6), by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-    dw = DeferWindowPos(dw, g_close, NULL, bx + 2 * (bw + S(6)), by, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    int bx = rc.right - m - 3 * bw - S(12), l1 = by, l2 = by + S(22), l3 = by + S(44);
+    int btn = rc.bottom - m - bh;
+    dw = DeferWindowPos(dw, g_play, NULL, bx, btn, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_save, NULL, bx + bw + S(6), btn, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_close, NULL, bx + 2 * (bw + S(6)), btn, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
     int lw = bx - S(16) - m;
-    int dwid = direct_w(); if (dwid > lw) dwid = lw;
-    dw = DeferWindowPos(dw, g_direct, NULL, m, by - S(4), dwid, S(20), SWP_NOZORDER | SWP_NOACTIVATE);
-    dw = DeferWindowPos(dw, g_status, NULL, m, by + S(16), lw, S(18), SWP_NOZORDER | SWP_NOACTIVATE);
+    int aw = check_w(g_adv);
+    dw = DeferWindowPos(dw, g_adv, NULL, m, l1, aw, S(20), SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_hidden, NULL, m + aw + S(16), l1 + S(2), rc.right - 2 * m - aw - S(16), S(18), SWP_NOZORDER | SWP_NOACTIVATE);
+    int dwid = check_w(g_direct); if (dwid > lw) dwid = lw;
+    dw = DeferWindowPos(dw, g_direct, NULL, m, l2, dwid, S(20), SWP_NOZORDER | SWP_NOACTIVATE);
+    dw = DeferWindowPos(dw, g_status, NULL, m, l3, lw, S(18), SWP_NOZORDER | SWP_NOACTIVATE);
     EndDeferWindowPos(dw);
 }
 
 /* Size the window to its content and centre it on its monitor's work area: wide enough for the
-   bottom bar, tall enough that every settings tab except the long ones (Graphics, Controls, Testing) fits unscrolled. */
+   bottom bar, tall enough that every settings tab fits unscrolled, except the long ones once their advanced options are shown. */
 static void fit_window(void)
 {
-    int need = 0;
+    int need = S(430);            /* the lists on Bindings and Check want some room */
     for (int t = 0; t < TAB_COUNT; t++) {
-        if (t == TAB_CHECK || t == TAB_BINDINGS || t == TAB_GRAPHICS || t == TAB_CONTROLS || t == TAB_TESTING) continue;
+        if (t == TAB_CHECK || t == TAB_BINDINGS || t == TAB_TESTING || (g_advanced && (t == TAB_GRAPHICS || t == TAB_CONTROLS))) continue;
         if (g_page_height[t] > need) need = g_page_height[t];
     }
-    int m = S(10), bh = S(28);
+    int m = S(10);
     int cw = min_client_w();
     /* tab control size for a page of the wanted height: the inverse of TabCtrl_AdjustRect */
     RECT tr = { 0, 0, cw - 2 * m, need };
     TabCtrl_AdjustRect(g_tab, TRUE, &tr);
-    int ch = content_top() + (tr.bottom - tr.top) + m + bh + m;
+    int ch = content_top() + (tr.bottom - tr.top) + m + bar_h() + m;
     RECT wr, cr; GetWindowRect(g_main, &wr); GetClientRect(g_main, &cr);
     int fw = (wr.right - wr.left) - cr.right, fh = (wr.bottom - wr.top) - cr.bottom;
     MONITORINFO mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
@@ -839,9 +863,22 @@ static void fit_window(void)
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* Put the settings that belong on the pages now there, and take the others off. */
+static void show_settings(void)
+{
+    for (int i = 0; i < g_nsettings; i++) {
+        int on = shown(&g_settings[i]) ? SW_SHOW : SW_HIDE;
+        if (g_ctl[i].label) ShowWindow(g_ctl[i].label, on);
+        if (g_ctl[i].ctl) ShowWindow(g_ctl[i].ctl, on);
+    }
+    for (int t = 0; t < TAB_COUNT; t++) { g_page_scroll[t] = 0; layout_page(t); }
+    update_status();
+}
+
 /* ------------------------------------------------------------ actions */
 static void select_tab(int t);
 static void page_show_control(HWND c);
+static void show_settings(void);
 static int validate(void)
 {
     for (int i = 0; i < g_nsettings; i++) {
@@ -852,6 +889,10 @@ static int validate(void)
         if (!s->cur[0] || *e || v < s->minv || v > s->maxv) {
             char msg[256];
             snprintf(msg, sizeof msg, "%s: please enter a number from %g to %g.", s->label, s->minv, s->maxv);
+            if (!shown(s)) {        /* a bad value from the file: bring the setting up, or put a testing one right */
+                if (s->tab == TAB_TESTING || s->tab < 0) { setting_reset(s); continue; }
+                g_advanced = 1; SendMessageA(g_adv, BM_SETCHECK, BST_CHECKED, 0); show_settings();
+            }
             if (s->tab >= 0) select_tab(s->tab);
             MessageBoxA(g_main, msg, "Ringmaster", MB_ICONWARNING);
             if (g_ctl[i].ctl) SetFocus(g_ctl[i].ctl);
@@ -1078,7 +1119,7 @@ static void create_controls(void)
     g_tab = CreateWindowExA(0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 10, 10, g_main, (HMENU)ID_TAB, g_inst, NULL);
     for (int t = 0; t < TAB_COUNT; t++) {
         TCITEMA ti; memset(&ti, 0, sizeof ti); ti.mask = TCIF_TEXT; ti.pszText = (char *)k_tab_names[t];
-        TabCtrl_InsertItem(g_tab, t, &ti);
+        if (t != TAB_TESTING || g_testing) TabCtrl_InsertItem(g_tab, t, &ti);     /* the last tab */
         /* Pages sit over the tab control's display area as siblings, above it in the stacking
            order (set once here); both clip their siblings, so neither paints over the other.
            WS_CLIPCHILDREN: the page never paints under its controls. */
@@ -1167,6 +1208,11 @@ static void create_controls(void)
     g_direct = CreateWindowExA(0, "BUTTON", "Start the game directly next time (hold Shift to open this window)",
                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, g_main, (HMENU)ID_DIRECT, g_inst, NULL);
     g_status = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS, 0, 0, 10, 10, g_main, NULL, g_inst, NULL);
+    g_adv = CreateWindowExA(0, "BUTTON", "Show advanced options", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, g_main, (HMENU)ID_ADVANCED, g_inst, NULL);
+    g_hidden = CreateWindowExA(0, "STATIC", "", WS_CHILD | SS_NOTIFY | SS_ENDELLIPSIS, 0, 0, 10, 10, g_main, (HMENU)ID_HIDDEN, g_inst, NULL);
+    SetWindowPos(g_adv, g_tab, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    add_tip(g_adv, "Fine-tuning, and switches for parts of the picture and the HUD. Ringmaster's defaults suit nearly everyone.");
+    SendMessageA(g_adv, BM_SETCHECK, g_advanced ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageA(g_direct, BM_SETCHECK, self_get_int("StartDirect", 0) ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
@@ -1180,7 +1226,7 @@ static void apply_fonts(void)
 static int g_cur_tab = -1;
 static void select_tab(int t)
 {
-    if (t < 0 || t >= TAB_COUNT) t = 0;
+    if (t < 0 || t >= TAB_COUNT || (t == TAB_TESTING && !g_testing)) t = 0;
     if (TabCtrl_GetCurSel(g_tab) != t) TabCtrl_SetCurSel(g_tab, t);
     if (t == g_cur_tab) return;
     /* show the new page before hiding the old, so the tab control's body never shows between */
@@ -1232,8 +1278,11 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         apply_fonts();
         set_window_icons(h);
         show_values();
-        update_status();
+        show_settings();
         return 0;
+    case WM_SETCURSOR:
+        if ((HWND)wp == g_hidden) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+        break;
     case WM_SIZE:
         if (g_tab) layout();
         return 0;
@@ -1268,7 +1317,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: {
         HDC dc = (HDC)wp;
         SetBkMode(dc, OPAQUE); SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
-        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+        SetTextColor(dc, (HWND)lp == g_hidden ? RGB(0, 84, 180) : GetSysColor(COLOR_BTNTEXT));     /* Wine's own link colour is too pale to read */
         return (LRESULT)GetSysColorBrush(COLOR_BTNFACE);
     }
     case WM_COMMAND: {
@@ -1281,6 +1330,10 @@ static LRESULT CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case ID_SAVE: do_save(); return 0;
         case ID_CLOSE: if (confirm_close()) DestroyWindow(h); return 0;
         case ID_DIRECT: self_set_int("StartDirect", SendMessageA(g_direct, BM_GETCHECK, 0, 0) == BST_CHECKED); return 0;
+        case ID_ADVANCED:
+            g_advanced = SendMessageA(g_adv, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            self_set_int("ShowAdvanced", g_advanced); show_settings(); return 0;
+        case ID_HIDDEN: if (code == STN_CLICKED) select_tab(TAB_CHECK); return 0;
         case ID_FIX_SEL: {
             int sel = -1, any = 0;
             while ((sel = ListView_GetNextItem(g_list, sel, LVNI_SELECTED)) >= 0) {
@@ -1373,7 +1426,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     mon_set_res_default();          /* the chosen monitor's size, once its setting is read */
 
     int direct = has_arg(cmd, "-play") || self_get_int("StartDirect", 0);
-    if (has_arg(cmd, "-settings") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) direct = 0;
+    if (has_arg(cmd, "-settings") || has_arg(cmd, "-testing") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) direct = 0;
     if (direct) {
         char missing[64];
         char err[256];
@@ -1395,6 +1448,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));
     RegisterClassA(&wc);
 
+    g_testing = has_arg(cmd, "-testing"); g_advanced = self_get_int("ShowAdvanced", 0) != 0;
     char title[128]; snprintf(title, sizeof title, "%s", RM_LAUNCHER_VERSION);
     /* Created hidden on the monitor under the mouse pointer (where Ringmaster.exe was just
        opened from), then sized to its content and centred there by fit_window. */

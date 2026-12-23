@@ -25,6 +25,7 @@ enum {
     F_STALE    = 4,   /* hidden setting that should be at its default (dead or duplicated) */
     F_FLOAT    = 8,   /* number with decimals */
     F_3DSIZE   = 16,  /* a 3D resolution: the list shows the size each choice gives */
+    F_ADVANCED = 32,  /* only shown with "Show advanced options"; the Testing tab only with -testing */
 };
 
 typedef struct {

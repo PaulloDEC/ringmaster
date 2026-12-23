@@ -6,9 +6,11 @@ folder, next to CLIENT.EXE. Spec: `docs/launcher-spec.md`; what each setting doe
 
 - **Play** saves, then starts the game the way the original launcher does (no CD check, no
   registry). psycho.exe is left alone.
-- **Tabs**: Display, Graphics, Sound, Controls, Game, Check, Testing. Settings marked "Coming in
-  a later Ringmaster version" need renderer work first. A bullet before a setting's name means it
+- **Tabs**: Display, Graphics, Sound, Controls, Bindings, Game, Check. A bullet before a setting's name means it
   differs from Ringmaster's default. Hover over a setting for what it does and where it's stored.
+- **Advanced options** (`F_ADVANCED` in `settings.c`) appear in their places with "Show advanced options", which is remembered.
+  While something hidden differs from its default, a line at the bottom says so; clicking it opens the Check tab.
+- **Testing tab**: only with `Ringmaster.exe -testing`: frame monitor, snapshots, logs, comparison and debugging switches.
 - **Check tab**: everything that differs from Ringmaster's defaults, plus problems (missing files,
   stale old-launcher switches, wrong required values, test leftovers in default.cfg), each fixable.
   Nothing is written until Save or Play.
@@ -21,7 +23,7 @@ folder, next to CLIENT.EXE. Spec: `docs/launcher-spec.md`; what each setting doe
 - **Profiles**: the game replays the active profile's `profiles\<name>.cfg` over autoexec.cfg
   when the profile is picked, so the launcher shows the profile's values, writes changes to both
   files, and the Check tab lists any setting where the two disagree.
-- Its own settings (direct start, last tab) are in `ringmaster.ini`.
+- Its own settings (direct start, last tab, advanced options) are in `ringmaster.ini`.
 
 ## Building
 

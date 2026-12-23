@@ -172,7 +172,7 @@ int main(int argc, char **argv)
     pf.cDepthBits = 24; pf.cStencilBits = 8;
     SetPixelFormat(dc, ChoosePixelFormat(dc, &pf), &pf);
     wglMakeCurrent(dc, wglCreateContext(dc));
-    w3d_init(rs, tlog, 0, 0);
+    w3d_init(rs, tlog, 0);
     if (argc > 5 && !strcmp(argv[1], "snap")) return snap(argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "fbo") || !strcmp(argv[1], "aa"))) {      /* everything into an off-screen picture, as with [Display] Resolution3D */
 #define F(r, n, a) r (APIENTRY *n) a = (void *)wglGetProcAddress(#n)

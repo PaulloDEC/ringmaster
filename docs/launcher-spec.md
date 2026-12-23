@@ -115,7 +115,7 @@ The safety page.
 - **Reset everything to Ringmaster defaults** (keeps key bindings, profile and save name).
 - **Open the game folder** and **Open the backups folder**.
 
-### Tab: Testing (always shown for now)
+### Tab: Testing (since launcher test 30 only with `-testing`)
 
 The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), and the
 `[Debug]` renderer settings, each with its plain description from the ini files.

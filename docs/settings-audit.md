@@ -182,7 +182,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 |---|---|
 | `[Display]` HorPlus, VSync, Fog, Mirrors, LensFlares, Chrome, BlobShadows, DynamicLights, SpriteLighting, Sky, SkyParallax, SkySharp, Canvases, SpriteBlend | player options (all default to the original's look) |
 | `[Display]` FrameMonitor, FrameMonitorKey, FrameTraceKey | testing tools |
-| `[Debug]` InvertRotation, Snapshot, DoorTransform, Models, ModelFlip, ViewModelFlip, SkyOpaque | development only; leave at defaults |
+| `[Debug]` Snapshot, DoorTransform, Models (InvertRotation, ModelFlip, ViewModelFlip and SkyOpaque: removed in renderer test 111) | development only; leave at defaults |
 
 `dinput_proxy.ini`
 

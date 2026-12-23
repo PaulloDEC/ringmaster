@@ -1,7 +1,7 @@
 #ifndef WORLD3D_H
 #define WORLD3D_H
 #include <stdint.h>
-void w3d_init(uint8_t *rs, void (*log)(const char *fmt, ...), int invert_rotation, int hor_plus);
+void w3d_init(uint8_t *rs, void (*log)(const char *fmt, ...), int hor_plus);
 void w3d_forget_world(void);   /* level unloaded: drop the lightmap cache */
 void w3d_level_reset(void);    /* a level starts, or starts again: no decals */
 void w3d_gl_lost(void);        /* GL context going away: forget texture names */

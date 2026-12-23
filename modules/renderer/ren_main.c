@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 110 (sky fog as the original, dithered 3D)"
+#define REN_VERSION "Ringmaster renderer test 111 (unused test switches removed)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1215,16 +1215,13 @@ static int __cdecl r_Init(RenderInit *in)
     if (!gl_setup(g_hwnd)) { logf_("Init: OpenGL setup failed"); gl_teardown(); return 10; }
     {
         char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
-        int inv = (int)GetPrivateProfileIntA("Debug", "InvertRotation", 0, ini);
         int hp = (int)GetPrivateProfileIntA("Display", "HorPlus", 1, ini);
         g_hor_plus = hp;
         g_snapshotOn = (int)GetPrivateProfileIntA("Debug", "Snapshot", 0, ini);
         extern int g_door_xform;
         g_door_xform = (int)GetPrivateProfileIntA("Debug", "DoorTransform", 1, ini);
-        extern int g_model_flip, g_models_on, g_viewmodel_flip;
-        g_viewmodel_flip = (int)GetPrivateProfileIntA("Debug", "ViewModelFlip", 0, ini);
-        extern int g_sky_on, g_sprite_blend, g_fog_setting, g_canvas_on, g_sky_debug;
-        g_sky_debug = (int)GetPrivateProfileIntA("Debug", "SkyOpaque", 0, ini);
+        extern int g_models_on;
+        extern int g_sky_on, g_sprite_blend, g_fog_setting, g_canvas_on;
         g_canvas_on = (int)GetPrivateProfileIntA("Display", "Canvases", 1, ini);
         g_fog_setting = (int)GetPrivateProfileIntA("Display", "Fog", 1, ini);
         g_sprite_blend = (int)GetPrivateProfileIntA("Display", "SpriteBlend", 0, ini);
@@ -1249,7 +1246,6 @@ static int __cdecl r_Init(RenderInit *in)
         { extern int g_shadows_on; g_shadows_on = (int)GetPrivateProfileIntA("Display", "BlobShadows", 1, ini); }
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
         g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);
-        g_model_flip = (int)GetPrivateProfileIntA("Debug", "ModelFlip", 0, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         g_frame_cap = (int)GetPrivateProfileIntA("Display", "FrameCap", 0, ini);
@@ -1270,10 +1266,10 @@ static int __cdecl r_Init(RenderInit *in)
                     GetPrivateProfileIntA("Display", "Dithering", 1, ini) != 0, logf_);
         }
         apply_vsync();
-        w3d_init(g_rs, logf_, inv, hp);
+        w3d_init(g_rs, logf_, hp);
         g_blit_hole = KEY565; g_blit_hole_on = 1;
         { static int added; if (!added) { added = 1; AddVectoredExceptionHandler(1, crash_filter); } }
-        logf_("settings: HorPlus=%d InvertRotation=%d Snapshot=%d DoorTransform=%d Models=%d ModelFlip=%d", hp, inv, g_snapshotOn, g_door_xform, g_models_on, g_model_flip);
+        logf_("settings: HorPlus=%d Snapshot=%d DoorTransform=%d Models=%d", hp, g_snapshotOn, g_door_xform, g_models_on);
     }
     fill16(g_screen, g_w * 2, g_w, g_h, 0, 0, g_w, g_h, KEY565);
     glClearColor(0, 0, 0, 1);

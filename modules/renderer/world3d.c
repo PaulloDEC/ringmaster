@@ -43,7 +43,6 @@ static PFN_ActiveTex glBlendEquation_;
 #define GL_STATIC_DRAW_ 0x88E4
 static int g_horPlus;
 static uint8_t *g_rs;          /* engine RenderStruct */
-static int g_invertRot;
 int g_mirrors_on = 1;                 /* [Display] Mirrors */
 
 typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
@@ -76,9 +75,9 @@ static void tex_filter_apply(void)
     }
 }
 
-void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int invert_rotation, int hor_plus)
+void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int hor_plus)
 {
-    g_rs = rs; g_log = log; g_invertRot = invert_rotation; g_horPlus = hor_plus;
+    g_rs = rs; g_log = log; g_horPlus = hor_plus;
     glActiveTex = (PFN_ActiveTex)(void *)wglGetProcAddress("glActiveTexture");
     glMultiTC2f = (PFN_MultiTC2f)(void *)wglGetProcAddress("glMultiTexCoord2f");
     glClientActiveTex = (PFN_ActiveTex)(void *)wglGetProcAddress("glClientActiveTexture");
@@ -509,7 +508,6 @@ static void set_camera(const uint8_t *desc, float aspect)
     g_proj_aspect = aspect > 0.1f ? aspect : 4.0f / 3.0f;
 
     float x = q[0], y = q[1], z = q[2], w = q[3];
-    if (g_invertRot) { x = -x; y = -y; z = -z; }
     /* rotation matrix (camera -> world), rows */
     float r[3][3] = {
         { 1 - 2 * (y * y + z * z), 2 * (x * y - z * w),     2 * (x * z + y * w) },
@@ -999,8 +997,6 @@ static void m34_apply(const Mat34 *m, const float *v, float *out)
 
 static unsigned g_models_drawn, g_model_tris;
 int g_sky_on = 1;            /* [Display] Sky */
-int g_viewmodel_flip = 0;    /* [Debug] ViewModelFlip */
-int g_model_flip = 0;          /* [Debug] ModelFlip: 0 none (default; the root half-turn faces models forward), 1 mirror x, 2 mirror z */
 int g_models_on = 1;           /* [Debug] Models */
 /* Chrome: the original's environment mapping (0x1000fae0 / 0x1002ac50). Models with object flag
    0x20 are drawn first with the environment texture (object +0x19c, else RenderStruct +0x100, the
@@ -1398,7 +1394,7 @@ static float lightmap_level(const uint8_t *poly)
 
 static int g_in_mirror;        /* defined with the mirrors below */
 int g_model_cull = 1;    /* [Display] ModelCulling: skip back faces, as the original */
-static int draw_model(const uint8_t *o, unsigned *tris, int flip)
+static int draw_model(const uint8_t *o, unsigned *tris)
 {
     static float pos[MDL_MAXVERTS][3];
     /* object colour +56: r, g, b, a bytes. a = 0 hides the object (e.g. MODELS\DEFAULT.ABC on
@@ -1456,10 +1452,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
     int parent[MDL_MAXNODES], stk[MDL_MAXNODES], left[MDL_MAXNODES], sp = 0;
     Mat34 root; memset(&root, 0, sizeof root);
     root.m[0] = root.m[5] = root.m[10] = 1;
-    /* With the root node's own half-turn about Y this makes the model mirror in z,
-       which is what faces props and characters the right way (test 12 used 2). */
-    if (flip == 1) root.m[0] = -1;
-    else if (flip == 2) root.m[10] = -1;
+    /* the root node's own half-turn about Y faces props and characters the right way; no mirroring */
     for (uint32_t i = 0; i < nn; i++) {
         const uint8_t *nd = nodes[i];
         if (!nd || !ok_ptr(nd, 0x38)) return 0;
@@ -1775,8 +1768,7 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
        cross(v1 - v0, v2 - v0) points outwards (checked on the fortune teller scene's models, 19 Dec),
        so a triangle is drawn when that normal faces the camera. Without this, see-through models
        (no depth writes) showed their far side through the near side: the crystal ball's patchwork.
-       Tested in the object's own space (camera taken through the inverse of W); a mirrored root
-       (flip) reverses the winding. In a mirror g_cam_pos is the reflected camera, which makes it right there too. */
+       Tested in the object's own space (camera taken through the inverse of W). In a mirror g_cam_pos is the reflected camera, which makes it right there too. */
     int cull = g_model_cull;
     float camo[3] = { 0, 0, 0 }, wind = 1.0f;
     if (cull) {
@@ -1792,10 +1784,6 @@ static int draw_model(const uint8_t *o, unsigned *tris, int flip)
             for (int k = 0; k < 3; k++) camo[k] = inv[k * 3] * dc[0] + inv[k * 3 + 1] * dc[1] + inv[k * 3 + 2] * dc[2];
             if (det < 0) wind = -wind;
         }
-        const float *rm = root.m;
-        float rdet = rm[0] * (rm[5] * rm[10] - rm[6] * rm[9]) - rm[1] * (rm[4] * rm[10] - rm[6] * rm[8]) +
-                     rm[2] * (rm[4] * rm[9] - rm[5] * rm[8]);
-        if (rdet < 0) wind = -wind;
     }
     uint32_t nt = 0;
     for (uint32_t f = 0; f < nf && nt < 65536; f++) {
@@ -3412,7 +3400,7 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             if (o[118] == 1) {
                 g_model_node_poly = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x04);
                 /* bit 2 of the model flags marks the server's copy of an object (no texture) */
-                if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris, g_model_flip)) g_models_drawn++;
+                if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris)) g_models_drawn++;
                 g_model_node_poly = NULL;
                 continue;
             }
@@ -3605,9 +3593,6 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
             memcpy(L->p, o + 64, 12); L->r = r; L->fl = of;
             for (int k = 0; k < 3; k++) L->c[k] = (2.0f * o[56 + k] - 255.0f) / 255.0f;
         }
-    /* with a level loaded, this list is the first-person weapon: no mirror keeps it right-handed */
-    const uint8_t *ctx = *(const uint8_t *const *)(desc + 0x34);
-    int view = ctx && ok_ptr(ctx, 4) && *(const uint8_t *const *)ctx;
     /* As the original's model handler (d3d.ren 0x1002b6a0): alpha 255 -> VS_MODELS, drawn in
        Pass_SolidModels; anything else -> VS_MODELS_TRANSLUCENT, drawn after the solid scene
        (Pass_TranslucentModels, blended, no depth writes). Character select's see-through heads
@@ -3624,7 +3609,7 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
             const uint8_t *o = objs[i];
             if (!o || !ok_ptr(o, 0x190) || o[118] != 1) continue;
             if ((o[59] == 255 ? 0 : *(const uint32_t *)(o + 40) & 0x40 ? 2 : 1) != pass) continue;
-            if (draw_model(o, &tris, view ? g_viewmodel_flip : g_model_flip)) drawn++;
+            if (draw_model(o, &tris)) drawn++;
         }
     }
     g_cur_world = save_world; g_cur_desc = save_desc;
@@ -3662,7 +3647,6 @@ static void fog_apply(int sky, int black)
    separate box in the level. +0x70 / +0x7c hold that box's min / max. They are drawn first,
    seen from the box's centre with the player's view direction; the level's sky surfaces
    are left out, so the sky shows through them. */
-int g_sky_debug = 0;         /* [Debug] SkyOpaque */
 int g_sky_parallax = 1;      /* [Renderer] SkyParallax */
 static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect)
 {
@@ -3737,7 +3721,7 @@ static unsigned draw_sky(const uint8_t *desc, const uint8_t *world, float aspect
             const uint8_t *sf = *(const uint8_t *const *)(pl[0] + 0x14);
             if (sf && ok_ptr(sf, 0x50)) see_through = (*(const uint32_t *)(sf + 0x4c) & 0x8) != 0;
         }
-        if (see_through && !g_sky_debug) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+        if (see_through) glEnable(GL_BLEND); else glDisable(GL_BLEND);
         /* +324: the piece's transform (the original applies it to every vertex) */
         const float *a = (const float *)(o + 324);
         int xf = ok_ptr(a, 64) && a[15] == 1.0f;

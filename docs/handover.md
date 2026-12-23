@@ -1,13 +1,13 @@
-# Handover (23 Dec 2026, build 76)
+# Handover (23 Dec 2026, build 77)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
-- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 110)
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 111)
 - `modules/dinput`: `dinput.dll` (proxy v28): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
-- `modules/launcher`: `Ringmaster.exe` (test 29), all settings and bindings, installer, removal
+- `modules/launcher`: `Ringmaster.exe` (test 30), all settings and bindings, installer, removal
 
 ## Standing rules
 - Research the original's code before changing behaviour; no guessing. The original is the reference; deliberate differences are options or noted.
@@ -24,12 +24,14 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 - Build 76, confirmed by Paul (23 Dec): sky fog in the Beastmaster intro, dithering (banding practically gone, no change in performance), lightning bolts, old blood splats gone after loading a save in the same level.
 
 ## Waiting for Paul
+Build 77: the launcher's new layout (docs/todo.md, end). For a snapshot or the frame monitor, start `Ringmaster.exe -testing`.
+
 Not reported back yet: music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
    updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;
    whether Crisp pixels stays.
 
 ## Next: the first public release, 0.9
-Paul held it back until the music was sorted and is in no hurry; ask before starting. Real version numbers in place of test numbers, hide the Testing tab, README wording and screenshot, tidy the launcher README,
+Paul held it back until the music was sorted and is in no hurry; ask before starting. Real version numbers in place of test numbers, README wording and screenshot, tidy the launcher README,
 a GitHub release with a step-by-step walkthrough. A freeze report from anyone: look for `[watch]` lines in `dinput_proxy.log`.
 
 ## Setting up a workspace
