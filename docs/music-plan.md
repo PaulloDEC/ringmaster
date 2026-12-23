@@ -38,7 +38,7 @@ Over all files 99.4% of the chord notes land in a key range with the chord's roo
 - `dmusic.c` takes DirectMusic's place: the game's import of `CoCreateInstance` is pointed at us, and for the performance, loader and composer it gets our objects,
   with the same function tables. No byte of the game's code is changed, its playlist, saves and scripts go on as before. (The first plan was to replace
   the game's own small functions; this needs fewer assumptions.) Sound goes out by waveOut on a thread of its own; the device is open only while music plays.
-- `[Sound] MusicPlayer`: 0 automatic (ours under Wine, DirectMusic on Windows), 1 ours, 2 DirectMusic. Launcher: Sound tab, "Music player".
+- `[Sound] MusicPlayer`: 0 ours (the default everywhere since proxy v28), 2 DirectMusic; 1 = 0 (until v27: 0 automatic, 1 ours). Launcher: Sound tab, "Music player".
 - `gm/brass.dls`: boss 1's missing instruments, cut from FluidR3 GM (MIT) by `tools/make_gm_bank.py`; Windows' `gm.dls` is used instead where there is one.
 - Found while building: of a part's 32 variations only the ones with a chord flag set are in use (bits below 28; `0x20000000` alone = switched off). The banks connect
   nothing to the LFO: no vibrato. Notes without a sample are drum hits the authors gave none, not ours to fix.

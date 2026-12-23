@@ -105,6 +105,8 @@ Setting g_settings[] = {
       "with holes. More samples look smoother and need a stronger graphics card. Works together with 3D resolution; at 200% or "
       "more, 2x is plenty. Takes effect the next time the game starts.",
       "Display", "Antialiasing", ST_COMBO, "2", "0=Off|2=2x|4=4x|8=8x", 0, 0, 0),
+    R(TAB_GRAPHICS, "Picture", "Dithering", "Hides the visible steps in dark fog and shading. Takes effect the next time the game starts.",
+      "Display", "Dithering", ST_CHECK, "1", ONOFF, 0, 0, 0),
     R(TAB_GRAPHICS, "Picture", "Texture filtering", "How the game's textures are smoothed. Nearest: blocky "
       "pixels. Bilinear: the original game's look, with visible steps between detail levels on floors. "
       "Trilinear: smooth with no steps. Anisotropic: trilinear, and floors and walls also stay sharp at shallow "
@@ -175,8 +177,8 @@ Setting g_settings[] = {
     A(TAB_SOUND, "Music and movies", "Music volume", "0-100", "c_MusicVol", ST_NUMBER, "50", NULL, 0, 100, 0),
     S(TAB_SOUND, "Music and movies", "Music quality", "The music is played live by a synthesizer. The original leaves it at 22 kHz; 44 kHz can sound clearer.",
       "MusicRate", ST_COMBO, "44100", "44100=High (44 kHz)|0=Original (22 kHz)", 0, 0, 0),
-    S(TAB_SOUND, "Music and movies", "Music player", "Windows' own is the original way. Ringmaster's plays the same music files without it, and is new. Automatic: Windows' on a PC, "
-      "Ringmaster's on the Steam Deck and Linux, where the original way crashes the game.", "MusicPlayer", ST_COMBO, "0", "0=Automatic|1=Ringmaster's|2=Windows' own (DirectMusic)", 0, 0, 0),
+    S(TAB_SOUND, "Music and movies", "Music player", "Ringmaster's plays the game's own music files by itself. Windows' own is the original way; on the Steam Deck and Linux "
+      "it crashes the game.", "MusicPlayer", ST_COMBO, "0", "0=Ringmaster's|2=Windows' own (DirectMusic)", 0, 0, 0),
     A(TAB_SOUND, "Music and movies", "Movies", NULL, "c_DisableMovies", ST_CHECK, "0", "0|1", 0, 0, 0),
 
     /* ---- Controls */
@@ -506,6 +508,8 @@ int settings_load(void)
             }
         } else {
             s->present = ini_get(s->src, s->section, s->key, s->file_val, RM_VAL);
+            /* until launcher test 29 Ringmaster's player had two values: 0 automatic, 1 always */
+            if (!strcmp(s->key, "MusicPlayer") && !strcmp(s->file_val, "1")) strcpy(s->file_val, "0");
         }
         snprintf(s->cur, RM_VAL, "%s", effective(s));
         if (s->type == ST_RES) snprintf(s->cur2, RM_VAL, "%s", effective2(s));

@@ -3,8 +3,9 @@
 #ifndef RINGMASTER_OFFSCREEN_H
 #define RINGMASTER_OFFSCREEN_H
 /* spec: [Display] Resolution3D (res3d.h). filter: [Display] Filter3D, for enlarging: 1 smooth, 2 crisp pixels.
-   aa: [Display] Antialiasing: 0 off, 2, 4 or 8 samples a pixel */
-void os_init(const char *spec, int filter, int aa, void (*log)(const char *, ...));
+   aa: [Display] Antialiasing: 0 off, 2, 4 or 8 samples a pixel
+   dither: [Display] Dithering: a picture of finer colours, dithered on its way to the window */
+void os_init(const char *spec, int filter, int aa, int dither, void (*log)(const char *, ...));
 /* Before each 3D view: where to draw it. Returns the size to draw at in place of the window's.
    full = at least the window's own size (views laid over a menu page's or panel's artwork). */
 void os_begin(int ww, int wh, int full, int *rw, int *rh);

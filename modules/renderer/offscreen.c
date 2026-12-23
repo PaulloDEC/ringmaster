@@ -11,6 +11,8 @@
  * set only once, and would not combine with a size.)
  * Two such pictures: one for the levels, and, when that is smaller than the window, one of the window's size for
  * views laid over a menu page's or panel's own artwork, which must stay as sharp as the page around them.
+ * Dithering: the picture has 10 bits a colour (the same memory as 8) and is dithered to the window's 8, so dark fog
+ * and shading have no visible steps. The original asked Direct3D for dithering too. Used at the window's own size as well.
  * If the driver refuses, fewer samples are tried, then smaller sizes, then none.
  */
 #include <windows.h>
@@ -49,17 +51,20 @@ typedef struct {
     GLuint fb, ds, tex;
     GLuint msfb, msc;                /* antialiasing: the picture drawn to (then ds belongs to it) */
     int got;                         /* samples it has */
+    int fine;                        /* 10 bits a colour, to be dithered */
     int w, h;                        /* its size; 0 = none made */
     int forw, forh;                  /* the window it was made for */
     int direct;                      /* no picture for this window (its own size, or refused) */
 } Pic;
 static Pic g_pic[2], *g_p = g_pic;   /* 0: levels; 1: views on a page, when 0 is smaller than the window */
 static int g_aa;                     /* samples asked for */
+static int g_dither;
+static GLuint g_plain; static int g_plain_state;     /* same size, dithered */
 static GLuint g_copy;
 static int g_copyw, g_copyh;
 static int g_active, g_windrawn;     /* this frame: views are going into the picture; the window holds 3D already */
 static int g_lastw, g_lasth, g_lastaa;
-static GLuint g_shrink; static int g_shrink_n; static GLint g_loc[4];
+static GLuint g_shrink; static int g_shrink_n, g_shrink_d; static GLint g_loc[4];
 
 static int load(void)
 {
@@ -88,15 +93,16 @@ static void drop(void)
     if (g_p->msc) del_rb(1, &g_p->msc);
     if (g_p->ds) del_rb(1, &g_p->ds);
     if (g_p->tex) glDeleteTextures(1, &g_p->tex);
-    g_p->fb = g_p->ds = g_p->tex = g_p->msfb = g_p->msc = 0; g_p->got = 0; g_p->w = g_p->h = 0;
+    g_p->fb = g_p->ds = g_p->tex = g_p->msfb = g_p->msc = 0; g_p->got = g_p->fine = 0; g_p->w = g_p->h = 0;
 }
 
-void os_init(const char *spec, int filter, int aa, void (*log)(const char *, ...))
+void os_init(const char *spec, int filter, int aa, int dither, void (*log)(const char *, ...))
 {
     g_log = log;
     snprintf(g_spec, sizeof g_spec, "%s", spec && *spec ? spec : "100");
     g_filter = filter == 2 ? 2 : 1;
     g_aa = aa >= 8 ? 8 : aa >= 4 ? 4 : aa >= 2 ? 2 : 0;
+    g_dither = dither;
     for (int i = 0; i < 2; i++) g_pic[i].forw = g_pic[i].forh = 0;
     g_active = g_windrawn = 0;
 }
@@ -107,7 +113,7 @@ void os_gl_lost(void)
     g_p = g_pic;
     if (g_copy) glDeleteTextures(1, &g_copy);
     g_copy = 0; g_copyw = g_copyh = 0;
-    g_shrink = 0; g_shrink_n = 0; g_loaded = 0; g_active = g_windrawn = 0;
+    g_shrink = 0; g_shrink_n = 0; g_plain = 0; g_plain_state = 0; g_loaded = 0; g_active = g_windrawn = 0;
 }
 
 static void plain_tex(GLint f)
@@ -118,14 +124,15 @@ static void plain_tex(GLint f)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
-static int make(int w, int h, int aa)
+static int make_as(int w, int h, int aa, int fine)
 {
+    GLenum col = fine ? 0x8059 /* GL_RGB10_A2 */ : GL_RGBA8;
     drop();
     while (glGetError() != GL_NO_ERROR) { }
     glGenTextures(1, &g_p->tex);
     glBindTexture(GL_TEXTURE_2D, g_p->tex);
     plain_tex(GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, (GLint)col, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     gen_fb(1, &g_p->fb); bind_fb(FB, g_p->fb);
     fb_tex(FB, 0x8CE0 /* colour 0 */, GL_TEXTURE_2D, g_p->tex, 0);
     GLenum st = 0x8CD5;
@@ -133,7 +140,7 @@ static int make(int w, int h, int aa)
         st = fb_status(FB);
         gen_fb(1, &g_p->msfb); bind_fb(FB, g_p->msfb);
         gen_rb(1, &g_p->msc); bind_rb(RB, g_p->msc);
-        rb_store_ms(RB, aa, GL_RGBA8, w, h);
+        rb_store_ms(RB, aa, col, w, h);
         fb_rb(FB, 0x8CE0, RB, g_p->msc);
     }
     gen_rb(1, &g_p->ds); bind_rb(RB, g_p->ds);
@@ -146,13 +153,14 @@ static int make(int w, int h, int aa)
     GLenum er = glGetError();
     bind_fb(FB, 0);
     if (st != 0x8CD5 || er != GL_NO_ERROR) {
-        g_log("3D resolution: the driver refused %dx%d with antialiasing %d (status %x, error %x)", w, h, aa, st, er);
+        g_log("3D resolution: the driver refused %dx%d%s with antialiasing %d (status %x, error %x)", w, h, fine ? ", 10-bit colour," : "", aa, st, er);
         drop();
         return 0;
     }
-    g_p->w = w; g_p->h = h; g_p->got = got;
+    g_p->w = w; g_p->h = h; g_p->got = got; g_p->fine = fine;
     return 1;
 }
+static int make(int w, int h, int aa) { return (g_dither && make_as(w, h, aa, 1)) || make_as(w, h, aa, 0); }
 
 /* Free memory on the graphics card in MB, or 0 if the driver doesn't say. Not every driver refuses a picture
    that doesn't fit; some move it to the PC's own memory, and the game crawls. */
@@ -176,7 +184,7 @@ static void prepare(Pic *pic, const char *spec, int ww, int wh)
     int w, h, aa = g_aa;
     const char *what = pic == g_pic ? "3D resolution" : "3D on menu pages and panels";
     res3d_size(spec, ww, wh, &w, &h);
-    if (w == ww && h == wh && !aa) {
+    if (w == ww && h == wh && !aa && !g_dither) {
     own:
         if (g_loaded > 0) drop();
         g_log("%s: %dx%d, the window's own (setting %s), no antialiasing", what, ww, wh, spec);
@@ -208,7 +216,10 @@ static void prepare(Pic *pic, const char *spec, int ww, int wh)
     }
     int up = w > ww, most = aa;
     for (;;) {
-        if (w == ww && h == wh && !aa) goto own;
+        if (w == ww && h == wh && !aa) {            /* nothing but dithering to gain */
+            if (g_dither && make_as(w, h, 0, 1)) break;
+            goto own;
+        }
         if (make(w, h, aa)) break;
         if (aa) { aa = aa > 2 ? aa / 2 : 0; continue; }
         w = w * 3 / 4; h = h * 3 / 4;
@@ -218,8 +229,8 @@ static void prepare(Pic *pic, const char *spec, int ww, int wh)
     g_p->direct = 0;
     char q[60] = "no antialiasing";
     if (aa) snprintf(q, sizeof q, "antialiasing %dx (asked for %dx)", g_p->got, g_aa);
-    g_log("%s: %dx%d for a %dx%d window (setting %s), %s, %s", what, w, h, ww, wh, spec,
-          w == ww ? "the window's own" : w > ww ? "averaged down" : g_filter == 2 ? "enlarged, crisp pixels" : "enlarged, smooth", q);
+    g_log("%s: %dx%d for a %dx%d window (setting %s), %s, %s%s", what, w, h, ww, wh, spec,
+          w == ww ? "the window's own" : w > ww ? "averaged down" : g_filter == 2 ? "enlarged, crisp pixels" : "enlarged, smooth", q, g_p->fine ? ", 10-bit colour, dithered" : "");
 }
 
 static void flat_state(int vw, int vh)
@@ -280,24 +291,33 @@ void os_begin(int ww, int wh, int full, int *rw, int *rh)
 }
 
 /* Every texel under the pixel, weighted by how much of it the pixel covers. */
-static int shrink_program(double rx, double ry)
+static int shrink_program(double rx, double ry, int dither)
 {
     int n = (int)ceil((rx > ry ? rx : ry) - 1e-4) + 1;
-    if (g_shrink_n == n) return g_shrink != 0;
-    g_shrink_n = n;
-    char src[900];
-    snprintf(src, sizeof src,
+    if (g_shrink_n == n && g_shrink_d == dither) return g_shrink != 0;
+    g_shrink_n = n; g_shrink_d = dither;
+    char src[1500];
+    snprintf(src, sizeof src, "%s"
         "uniform sampler2D t; uniform float w, h, rx, ry;\n"
         "void main() { vec2 p = gl_TexCoord[0].st, r = vec2(rx, ry), a = p - r * 0.5, b = p + r * 0.5, o = floor(a + 0.001);\n"
         "  vec3 c = vec3(0.0); float s = 0.0;\n"
         "  for (int y = 0; y < %d; y++) for (int x = 0; x < %d; x++) {\n"
         "    vec2 q = o + vec2(float(x), float(y)), k = max(min(b, q + 1.0) - max(a, q), 0.0);\n"
         "    c += texture2D(t, (q + 0.5) / vec2(w, h)).rgb * (k.x * k.y); s += k.x * k.y; }\n"
-        "  gl_FragColor = vec4(c / s, 1.0); }\n", n, n);
+        "  gl_FragColor = vec4(c / s, 1.0); }\n%s", dither ? RM_DITHER_HEAD : "", n, n, dither ? RM_DITHER_TAIL : "");
     g_shrink = rm_make_program(src, "3D filter (average)");
     static const char *nm[4] = { "w", "h", "rx", "ry" };
     for (int i = 0; i < 4 && g_shrink; i++) g_loc[i] = rm_uniform(g_shrink, nm[i]);
     return g_shrink != 0;
+}
+
+static int plain_program(void)
+{
+    if (!g_plain_state) {
+        g_plain = rm_make_program(RM_DITHER_HEAD "uniform sampler2D t;\nvoid main() { gl_FragColor = vec4(texture2D(t, gl_TexCoord[0].st).rgb, 1.0); }\n" RM_DITHER_TAIL, "3D dithering");
+        g_plain_state = g_plain ? 1 : -1;
+    }
+    return g_plain_state > 0;
 }
 
 void os_end(int ww, int wh)
@@ -315,15 +335,17 @@ void os_end(int ww, int wh)
     glDepthMask(GL_FALSE);
     glBindTexture(GL_TEXTURE_2D, g_p->tex);
     double rx = (double)g_p->w / ww, ry = (double)g_p->h / wh;
-    if (g_p->w > ww && shrink_program(rx, ry)) {
+    if (g_p->w > ww && shrink_program(rx, ry, g_p->fine)) {
         const float v[4] = { (float)g_p->w, (float)g_p->h, (float)rx, (float)ry };
         rm_use_program(g_shrink);
         for (int i = 0; i < 4; i++) rm_uniform1f(g_loc[i], v[i]);
         quad((float)g_p->w, (float)g_p->h);
         rm_use_program(0);
-    } else if (g_p->w < ww && rm_ui_filter(g_filter, g_p->w, g_p->h, (float)(1.0 / ry))) {
+    } else if (g_p->w < ww && rm_ui_filter(g_filter, g_p->w, g_p->h, (float)(1.0 / ry), g_p->fine)) {
         quad((float)g_p->w, (float)g_p->h);
         rm_use_program(0);
+    } else if (g_p->w == ww && g_p->fine && plain_program()) {
+        rm_use_program(g_plain); quad(1, 1); rm_use_program(0);
     } else quad(1, 1);                          /* same size: pixel for pixel; or no shaders: the card's own stretching */
     glDepthMask(GL_TRUE);
     glDisable(GL_TEXTURE_2D);

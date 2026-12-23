@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 109 (even HUD pixels)"
+#define REN_VERSION "Ringmaster renderer test 110 (sky fog as the original, dithered 3D)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -862,9 +862,9 @@ static int gamma_init(void)
    kept within the colours around each point so edges get no halo), 2 = the original's square pixels
    with even edges. x0..y1 is the part shown: nothing outside it may bleed in. The colours are
    premultiplied (see-through is all zero), so edges over the 3D view get no dark rim. */
-static GLuint g_ui_prog[3];
-static int g_ui_state[3];
-static GLint g_ui_loc[3][7];
+static GLuint g_ui_prog[5];             /* 3, 4: 1 and 2 with dithering, for the 3D picture */
+static int g_ui_state[5];
+static GLint g_ui_loc[5][7];
 static int ui_program(int k)
 {
     static const char *head =
@@ -884,11 +884,12 @@ static int ui_program(int k)
         "  float e = 0.5 - 0.5 / max(s, 1.0);\n"
         "  gl_FragColor = at(c + (f - clamp(f, -e, e)) * max(s, 1.0)); }\n" };
     static const char *names[7] = { "w", "h", "x0", "y0", "x1", "y1", "s" };
-    if (k < 1 || k > 2) return 0;
+    if (k < 1 || k > 4) return 0;
     if (!g_ui_state[k]) {
-        char src[2600];
-        snprintf(src, sizeof src, "%s%s", head, body[k]);
-        g_ui_prog[k] = make_program(src, k == 1 ? "2D filter (sharp)" : "2D filter (pixels)");
+        static const char *what[5] = { "", "2D filter (sharp)", "2D filter (pixels)", "3D filter (sharp)", "3D filter (pixels)" };
+        char src[3200];
+        snprintf(src, sizeof src, "%s%s%s%s", k > 2 ? RM_DITHER_HEAD : "", head, body[k > 2 ? k - 2 : k], k > 2 ? RM_DITHER_TAIL : "");
+        g_ui_prog[k] = make_program(src, what[k]);
         g_ui_state[k] = g_ui_prog[k] ? 1 : -1;
         for (int i = 0; i < 7 && g_ui_prog[k]; i++) g_ui_loc[k][i] = g_gul(g_ui_prog[k], names[i]);
     }
@@ -900,8 +901,9 @@ GLuint rm_make_program(const char *fs, const char *what) { return make_program(f
 GLint rm_uniform(GLuint p, const char *n) { return g_gul(p, n); }
 void rm_use_program(GLuint p) { glUseProgram_(p); }
 void rm_uniform1f(GLint l, float v) { glUniform1f_(l, v); }
-int rm_ui_filter(int k, int w, int h, float scale)
+int rm_ui_filter(int k, int w, int h, float scale, int dither)
 {
+    if (dither && ui_program(k + 2)) k += 2;
     if (!ui_program(k)) return 0;
     const float v[7] = { (float)w, (float)h, 0, 0, (float)w, (float)h, scale };
     glUseProgram_(g_ui_prog[k]);
@@ -1264,7 +1266,8 @@ static int __cdecl r_Init(RenderInit *in)
             char spec[32];
             GetPrivateProfileStringA("Display", "Resolution3D", "100", spec, sizeof spec, ini);
             os_init(spec, (int)GetPrivateProfileIntA("Display", "Filter3D", 1, ini),
-                    (int)GetPrivateProfileIntA("Display", "Antialiasing", 2, ini), logf_);
+                    (int)GetPrivateProfileIntA("Display", "Antialiasing", 2, ini),
+                    GetPrivateProfileIntA("Display", "Dithering", 1, ini) != 0, logf_);
         }
         apply_vsync();
         w3d_init(g_rs, logf_, inv, hp);

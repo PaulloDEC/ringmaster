@@ -55,6 +55,18 @@ static void average(void) { if (g_ms) { glDisable(GL_SCISSOR_TEST); t_bind(0x8CA
 static void averaged(void) { if (g_ms) t_bind(0x8D40, g_ms); }
 static void at(float x, float y) { float s = 256.0f / 100.0f; average(); glReadPixels((int)(256 + x * s), (int)(256 + y * s), 1, 1, GL_RGB, GL_UNSIGNED_BYTE, px); averaged(); }
 static int is(int r, int g, int b) { int ok = abs(px[0] - r) < 6 && abs(px[1] - g) < 6 && abs(px[2] - b) < 6; if (!ok) printf("  got %d %d %d\n", px[0], px[1], px[2]); return ok; }
+/* the engine's console variables, as far as fog goes */
+static float t_fog[3];
+static void *__cdecl t_getvar(const char *n)
+{
+    static const struct { const char *n; float v; } k[] = { { "FogNearZ", 0 }, { "FogR", 0 }, { "FogG", 200 }, { "FogB", 0 }, { "SkyFogNearZ", 0 }, { "SkyFogFarZ", 200 } };
+    if (!strcmp(n, "FogEnable")) return &t_fog[0];
+    if (!strcmp(n, "SkyFog")) return &t_fog[1];
+    if (!strcmp(n, "FogFarZ")) return &t_fog[2];
+    for (int i = 0; i < 6; i++) if (!strcmp(n, k[i].n)) return (void *)&k[i].v;
+    return NULL;
+}
+static float __cdecl t_value(void *v) { return *(float *)v; }
 static void frame(void)
 {
     unsigned a = 0, b = 0;
@@ -325,6 +337,30 @@ int main(int argc, char **argv)
         }
         g_tex_filter = tf; g_mirrors_on = 1; *(const uint8_t **)(surf[0] + 0x44) = keep; *(uint32_t *)(surf[0] + 0x4c) = 0; *(uint32_t *)(bsp + 0x50) = 4;
         mkpoly(0, 0, 0, 0); lm_free();
+    }
+    /* the sky's fog, through a whole scene: a white sky square 100 away, sky fog from 0 to 200 */
+    {
+        static uint8_t ob[0x200], wd[8], ctx[4], sky_bsp[0x100], world2[0x200], bsp2[0x100]; static uint8_t *list[1], *sp[1];
+        mkpoly(0, 5000, 5000, 2); mkpoly(1, 0, 0, 2); sp[0] = polys[1];
+        *(uint8_t ***)(sky_bsp + 0x4c) = sp; *(uint32_t *)(sky_bsp + 0x50) = 1; *(uint32_t *)(surf[1] + 0x4c) = 0; *(uint16_t *)(surf[1] + 0x58) = 0x7fff;
+        *(float *)(world2 + 4) = 20; *(uint8_t **)(world2 + 8) = bsp2; *(uint8_t ***)(bsp2 + 0x4c) = polys; *(uint32_t *)(bsp2 + 0x50) = 1;
+        *(uint8_t **)(wd + 4) = sky_bsp; *(uint8_t **)(ob + 320) = wd; ob[118] = 2; *(uint32_t *)(ob + 40) = 1; list[0] = ob;
+        *(uint8_t **)ctx = world2; *(uint8_t **)(desc + 0x34) = ctx; *(uint32_t *)desc = 1;
+        *(void **)(desc + 0xa0) = list; *(uint32_t *)(desc + 0xa4) = 1; *(uint32_t *)(desc + 0xe4) = 0;
+        for (int k = 0; k < 3; k++) { ((float *)(desc + 0x70))[k] = -10; ((float *)(desc + 0x7c))[k] = 10; }
+        int r[4] = { 0, 0, 512, 512 }; memcpy(desc + 0xa8, r, sizeof r);
+        *(void **)(rs + 0x24) = (void *)t_getvar; *(void **)(rs + 0x28) = (void *)t_value;
+        lm_free();
+        static const struct { const char *what; float on, sky, far_; int r, g, b; } c[] = {
+            { "sky fog: at its own distances", 1, 1, 4000, 100, 200, 100 },
+            { "a script turns SkyFog off: the sky keeps its fog, as in the original", 1, 0, 4000, 100, 200, 100 },
+            { "no fog in the level: none on the sky", 0, 1, 4000, 200, 200, 200 },
+            { "near = far: no fog at all", 1, 1, 0, 200, 200, 200 } };
+        for (int i = 0; i < 4; i++) {
+            t_fog[0] = c[i].on; t_fog[1] = c[i].sky; t_fog[2] = c[i].far_;
+            averaged(); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); w3d_render_scene(desc, 512, 512, 512, 512);
+            at(0, 0); check(c[i].what, is(c[i].r, c[i].g, c[i].b));
+        }
     }
     if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

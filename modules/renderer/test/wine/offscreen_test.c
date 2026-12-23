@@ -43,10 +43,10 @@ static void busy(int w, int h)
     flat_state(w, h); quad(1, 1); glDeleteTextures(1, &t); free(p);
 }
 static int px(const uint8_t *p, int x, int y, int r, int g, int b) { const uint8_t *q = p + (y * WW + x) * 3; int ok = abs(q[0] - r) < 4 && abs(q[1] - g) < 4 && abs(q[2] - b) < 4; if (!ok) printf("  at %d %d: %d %d %d\n", x, y, q[0], q[1], q[2]); return ok; }
-static int t_aa;
+static int t_aa, t_dither;
 static void newframe(const char *spec, int filter)
 {
-    os_init(spec, filter, t_aa, tlog); os_new_frame();
+    os_init(spec, filter, t_aa, t_dither, tlog); os_new_frame();
     glViewport(0, 0, WW, WH); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
 }
 /* a slanted edge: how many different greys along it */
@@ -55,6 +55,7 @@ static void slant(int w, int h) { flat_state(w, h); glDisable(GL_TEXTURE_2D); gl
 static PFN_RbStoreMs real_ms; static int ms_limit;
 static void APIENTRY few(GLenum t, GLsizei n, GLenum f, GLsizei w, GLsizei h) { real_ms(t, n > ms_limit ? 9999 : n, f, w, h); }
 static GLenum APIENTRY refuse(GLenum t) { (void)t; GLint w; glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w); return w > 700 ? 0x8CDD : 0x8CD5; }
+static GLenum APIENTRY refuse_fine(GLenum t) { (void)t; GLint f; glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &f); return f == 0x8059 ? 0x8CDD : 0x8CD5; }
 
 int main(void)
 {
@@ -134,6 +135,33 @@ int main(void)
         check("the panel is antialiased, at the window's size", panel);
         check("panel over an antialiased low level", px(g, 20, 100, 255, 255, 0) && px(g, 200, 100, 0, 0, 255)); free(g);
     }
+    /* dithering: a slope of 6 steps of brightness across the window, as dark fog, then colours 8 bits can hold
+       (exact with a card that rounds to 10 bits; Mesa's software drawing cuts off below 1/4 brightness) */
+    for (int i = 0; i < 4; i++) for (int aa = 0; aa <= 2; aa += 2) {
+        static const char *z[] = { "100", "150", "50", "50" }; double worst[2] = { 0 }; char b[110]; int moved = 0, far_off = 0;
+        for (t_dither = 0; t_dither < 2; t_dither++) {
+            t_aa = aa; newframe(z[i], i == 3 ? 2 : 1); os_begin(WW, WH, 0, &w, &h); flat_state(w, h); glDisable(GL_TEXTURE_2D);
+            glBegin(GL_QUADS); glColor3f(18 / 255.0f, 18 / 255.0f, 18 / 255.0f); glVertex2f(-1, -1); glVertex2f(-1, 1); glColor3f(24 / 255.0f, 24 / 255.0f, 24 / 255.0f); glVertex2f(1, 1); glVertex2f(1, -1); glEnd();
+            os_end(WW, WH); g = grab(WW, WH);
+            for (int x = 8; x + 24 < WW; x += 8) for (int c = 0; c < 3; c++) {       /* mean of 16 x 240 pixels against the true slope */
+                double m = 0; for (int y = 0; y < WH; y++) for (int u = 0; u < 16; u++) m += g[(y * WW + x + u) * 3 + c];
+                m = fabs(m / (16 * WH) - (18 + 6.0 * (x + 8) / WW)); if (m > worst[t_dither]) worst[t_dither] = m;
+            }
+            free(g);
+        }
+        t_dither = 1;
+        for (int v = 0; v < 256; v += 5) {
+            newframe(z[i], i == 3 ? 2 : 1); os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(-1, -1, 1, 1, v / 255.0f, (255 - v) / 255.0f, v / 255.0f); os_end(WW, WH); g = grab(WW, WH);
+            for (int k = 0; k < WW * WH; k++) moved += g[k * 3] != v || g[k * 3 + 1] != 255 - v || g[k * 3 + 2] != v, far_off += abs(g[k * 3] - v) > 1 || abs(g[k * 3 + 1] - 255 + v) > 1;
+            free(g);
+        }
+        snprintf(b, sizeof b, "dithering at %s%% AA %d: slope off by %.2f of a step at most (%.2f without)", z[i], aa, worst[1], worst[0]); check(b, worst[1] < 0.22 && worst[0] > 0.3);
+        snprintf(b, sizeof b, "and plain colours unchanged (%.1f%% of pixels one step off)", moved * 100.0 / (52.0 * WW * WH)); check(b, moved < 0.025 * 52 * WW * WH && !far_off && glGetError() == 0);
+    }
+    fb_status = refuse_fine; os_gl_lost(); t_aa = 0; newframe("100", 1); os_begin(WW, WH, 0, &w, &h);
+    fb_status = refuse_fine; g_pic[0].forw = 0; os_new_frame(); os_begin(WW, WH, 0, &w, &h); check("10-bit refused at 100% without AA: straight into the window", g_pic[0].direct);
+    t_aa = 2; newframe("100", 1); os_begin(WW, WH, 0, &w, &h); check("10-bit refused with AA: 8 bits, still antialiased", !g_pic[0].fine && os_samples() > 0); os_end(WW, WH);
+    fb_status = (PFN_Status)(void *)wglGetProcAddress("glCheckFramebufferStatus"); os_gl_lost(); t_dither = 1;
     static const char *all[] = { "100", "50", "150", "200", "400" };
     g_shw = WW; g_shh = WH; g_w = WW; g_h = WH; g_screen = calloc(WW * WH, 2);
     for (t_aa = 0; t_aa <= 4; t_aa += 2) for (int f = 0; f < 3; f++) for (int i = 0; i < 5; i++) for (int n = 0; n < 3; n++) {

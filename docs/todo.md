@@ -460,3 +460,6 @@ First public release will be 0.9 (Paul, 22 Dec).
 Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
 Test 105 (old decals after loading a save in the same level): waiting for Paul's test.
 - Rare hang at the start (2 of about 45 automated starts): dinput_proxy.log now says where (`[watch]` lines, watchdog.c). Look there if anyone reports a freeze.
+
+## 23 Dec, build 76 (renderer test 110, proxy v28, launcher test 29), waiting for Paul
+- Sky losing its fog in cutscenes (Beastmaster intro): fixed. Colour steps in dark fog: dithering. Our music player is the default on Windows too. (findings.md, end)

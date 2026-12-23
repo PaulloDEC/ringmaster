@@ -3639,13 +3639,16 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
 
 
 /* ------------------------------------------------------------ fog */
-typedef struct { int on, sky_on; float nearz, farz, sky_near, sky_far, rgb[3]; } Fog;
+/* The sky is fogged whenever the level is, only at distances of its own: the original's DrawSky (d3d.ren 0x1001eed0)
+   sets SkyFogNearZ / SkyFogFarZ and never looks at SkyFog, which exists only in cshell. SkyFog 0 therefore means
+   "keep the sky's distances as they were" (cshell 0x200d2aa0 doesn't send new ones), not "no fog": cutscene scripts
+   change the level's fog that way ("fog_fade 1 on 1 4000 22 99 46 off"). No fog when near = far (0x1001f230). */
+typedef struct { int on; float nearz, farz, sky_near, sky_far, rgb[3]; } Fog;
 static Fog g_fog;
 int g_fog_setting = 1;        /* [Display] Fog */
 static void fog_apply(int sky, int black)
 {
-    int on = sky ? g_fog.sky_on : g_fog.on;
-    if (!on) { glDisable(GL_FOG); return; }
+    if (!g_fog.on) { glDisable(GL_FOG); return; }
     float c[4] = { black ? 0 : g_fog.rgb[0], black ? 0 : g_fog.rgb[1], black ? 0 : g_fog.rgb[2], 1 };
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE, GL_LINEAR);
@@ -3839,8 +3842,8 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             Fog nf;
             nf.on = CVAR("FogEnable", 0) >= 0.5f;
             nf.nearz = CVAR("FogNearZ", 0); nf.farz = CVAR("FogFarZ", 2000);
+            if (nf.nearz == nf.farz) nf.on = 0;
             nf.rgb[0] = CVAR("FogR", 0) / 255.0f; nf.rgb[1] = CVAR("FogG", 0) / 255.0f; nf.rgb[2] = CVAR("FogB", 0) / 255.0f;
-            nf.sky_on = CVAR("SkyFog", 0) >= 0.5f;
             nf.sky_near = CVAR("SkyFogNearZ", 0); nf.sky_far = CVAR("SkyFogFarZ", 2000);
             /* chrome (environment map) variables; the game sets EnvMapEnable 1 */
             g_env_enable = CVAR("EnvMapEnable", 1) >= 0.5f;
@@ -3872,14 +3875,14 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
                 }
             }
 #undef CVAR
-            if (!g_fog_setting) { nf.on = 0; nf.sky_on = 0; }
+            if (!g_fog_setting) nf.on = 0;
             static int fog_logged_tick = -1000;
-            if ((nf.on != g_fog.on || nf.nearz != g_fog.nearz || nf.farz != g_fog.farz || nf.sky_on != g_fog.sky_on ||
+            if ((nf.on != g_fog.on || nf.nearz != g_fog.nearz || nf.farz != g_fog.farz || nf.sky_near != g_fog.sky_near || nf.sky_far != g_fog.sky_far ||
                  nf.rgb[0] != g_fog.rgb[0] || nf.rgb[1] != g_fog.rgb[1] || nf.rgb[2] != g_fog.rgb[2]) &&
                 tick - fog_logged_tick >= 64 && (fog_logged_tick = tick, 1))
-                g_log("fog: %s, %.0f-%.0f, colour %.0f %.0f %.0f; sky fog %s, %.0f-%.0f",
+                g_log("fog: %s, %.0f-%.0f, colour %.0f %.0f %.0f; sky %.0f-%.0f",
                       nf.on ? "on" : "off", nf.nearz, nf.farz, nf.rgb[0] * 255, nf.rgb[1] * 255, nf.rgb[2] * 255,
-                      nf.sky_on ? "on" : "off", nf.sky_near, nf.sky_far);
+                      nf.sky_near, nf.sky_far);
             g_fog = nf;
         }
     }

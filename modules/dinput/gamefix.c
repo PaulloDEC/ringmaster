@@ -205,7 +205,7 @@ void gamefix_install(const char *ini)
     if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
         logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
     { HMODULE nt = GetModuleHandleA("ntdll.dll"); int wine = nt && GetProcAddress(nt, "wine_get_version"), want = (int)GetPrivateProfileIntA("Sound", "MusicPlayer", 0, ini);
-      g_player = want == 1 || (want != 2 && wine); g_nomusic = wine && want != 2; }
+      g_player = want != 2; g_nomusic = wine && want != 2; }
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
     if (g_rate && g_rate < 11025) g_rate = 11025;
     if (g_rate > 48000) g_rate = 48000;

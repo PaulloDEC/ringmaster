@@ -952,3 +952,15 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
 - **Font**: Proton's `wine.inf` replaces Segoe UI with Times New Roman (`HKCU\\Software\\Wine\\Fonts\\Replacements`), and a font enumeration still finds "Segoe UI". So the launcher takes Selawik whenever it runs on Wine.
 - **Outlines and scroll bars**: under gamescope (window manager "steamcompmgr") `handle_nc_calc_size` in Proton's win32u returns before making any non-client area, for child windows too (all but pop-up tool windows).
   Number boxes lose their outline, pages and lists their scroll bars. `ui_edge` in launcher.c makes the area itself when the system didn't. Build with `-DTEST_NO_EDGE=2` to see the fault, `=1` the cure, without a Deck.
+
+## Sky fog and SkyFog; dithering (23 Dec 2026, renderer test 110)
+- **Paul's bug**: Beastmaster's fortune teller intro looks at a green sky, which snapped to dark blue and black after a moment.
+- The original's `DrawSky` (d3d.ren `0x1001eed0`) only swaps the fog distances to SkyFogNearZ / SkyFogFarZ. Whether there is fog is FogEnable's business alone. d3d.ren has no
+  `SkyFog` variable at all, and neither has client.exe: it is cshell's own. With SkyFog 0, cshell (`0x200d2aa0`) just doesn't send new sky distances, so the last ones stay.
+- Cutscene scripts change the level's fog with `fog_fade <s> on <near> <far> <r> <g> <b> <sky on|off> [<near> <far>]` (in KPCPatch.rez: `fog_fade 1 on 1 4000 22 99 46 off`, and more with
+  `off`). Ringmaster took that `off` for "no fog on the sky". Now as the original, for every level and script; also no fog when near = far (`0x1001f230`).
+- Levels with fog but SkyFog off now have fog on the sky too, at whatever distances were set last (0 to 2000 if none ever were), as in the original.
+- **Colour steps on dark, fogged buildings**: not a fog fault. The surfaces run from about 18 to 25 of 255 in green, so 8 bits have only seven shades for them. The original had
+  Direct3D's dithering on (`cv_Dither`, DITHERENABLE). The 3D picture now has 10 bits a colour (GL_RGB10_A2, the same memory) and is dithered to the window's 8 with a pattern that stands
+  still, under 3/8 of a step either way, so plain colours come out unchanged. At 100% without antialiasing the picture is made for this alone. `[Display] Dithering`, launcher: Graphics.
+  2 bits of alpha are enough: the original's 16-bit screen had none.

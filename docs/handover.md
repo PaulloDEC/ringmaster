@@ -1,13 +1,13 @@
-# Handover (23 Dec 2026, build 75)
+# Handover (23 Dec 2026, build 76)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
-- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 109)
-- `modules/dinput`: `dinput.dll` (proxy v27): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
-- `modules/launcher`: `Ringmaster.exe` (test 28), all settings and bindings, installer, removal
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 110)
+- `modules/dinput`: `dinput.dll` (proxy v28): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
+- `modules/launcher`: `Ringmaster.exe` (test 29), all settings and bindings, installer, removal
 
 ## Standing rules
 - Research the original's code before changing behaviour; no guessing. The original is the reference; deliberate differences are options or noted.
@@ -19,11 +19,11 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 - Music needn't be more exact than it is now (Paul, 23 Dec).
 
 ## Where things stand
-- Music: our player on Wine/Proton, DirectMusic on Windows by default (`[Sound] MusicPlayer` 0 automatic, 1 ours, 2 DirectMusic; also in the launcher's Sound tab). Matches in all 46 pieces.
+- Music: our player everywhere by default (Paul, 23 Dec, after listening on his PC; may be walked back after more playtesting). DirectMusic is an option (`[Sound] MusicPlayer` 0 ours, 2 DirectMusic; also in the launcher's Sound tab). Matches in all 46 pieces.
 - Deck, confirmed by Paul: music plays, HUD crisp, controller works without the launch option. Launcher font, outlines and scroll bars there fixed in build 74, not yet confirmed.
 
 ## Waiting for Paul
-1. How build 75's music sounds on his PC, then **whether our player becomes the default on Windows** (asked 23 Dec, no answer yet; DirectMusic would stay as an option).
+1. Build 76: the sky keeps its green in the Beastmaster intro; dark buildings without colour steps (dithering); frame rate unchanged.
 2. Launcher on the Deck (font, outlines, scroll bar on Graphics).
 3. Not reported back yet: lightning bolt fix; decals after loading into the same level; music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
    updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;
@@ -42,13 +42,15 @@ Nothing outside the repository carries over. Paul has four files to attach: `rin
 - Decompiled code: `/home/claude/decomp/{client,cshell,all,server}` (`all` = the original d3d.ren), one file per function. Disassembly: `python3 /tmp/dz.py cshell.dll 200d9960:80`.
   Bases: client.exe 0x1CA0000, cshell.dll 0x20000000, object.lto and d3d.ren 0x10000000.
 - Run Wine with a clean environment (`/tmp/w.sh wine ...`): inheriting the session's own makes it crash. "The input test all fails" or no window: Xvfb has died, `bash /tmp/xv.sh`. No sound: `bash /tmp/snd.sh`.
+- Build the modules first (`for m in renderer dinput launcher; do make -C modules/$m; done`): the launcher and installer tests use the results.
 - Checks before sending a build:
   - `make -C modules/dinput test`, `make -C modules/launcher test`
   - input, in Wine: `cd modules/dinput; WINEPREFIX=/tmp/wp DISPLAY=:98 ARCH=i686 bash test/wine/run.sh /tmp/eh` (53 PASS)
-  - installer: `bash /tmp/instt.sh` ("all passed")
+  - installer: `bash /tmp/instt.sh` ("all passed"; without the movies of zip 4, "a US 1.0 install is recognised" alone fails)
+  - renderer, in Wine: `modules/renderer/test/wine/world_test.c` (no argument, `x`, `fbo`, `aa`) and `offscreen_test.c`; how to build is at the top of each
   - in the game: `sh modules/music/test/run_game.sh /tmp/dtest.dll`, copy it to `/tmp/wp/drive_c/KPC/dinput.dll`, `bash /tmp/fulltest.sh`: goes through menu, song 2 and boss 1's music. The normal dll stays at the menu.
   - all music: `modules/music/test/render.c`; launcher picture: `/tmp/shot.sh <exe> <png>`; launcher as in the Deck's Game Mode: build with `-DTEST_NO_EDGE=1`
-- Release: `python3 tools/make_release.py --official /home/claude/rel/u113 --out /home/claude/rel/out/Ringmaster.exe --version 0.2`. Build number = commit count. Raise the test number of whatever changed first
+- Release: `python3 tools/make_release.py --official /home/claude/rel/u113 --out /home/claude/rel/out/Ringmaster.exe --version 0.2 --build N`. N = the last build given to Paul + 1 (without `--build` it is the commit count, which a partial clone gets wrong). Raise the test number of whatever changed first
   (launcher.c `RM_LAUNCHER_VERSION`, "proxy vNN" in dinput_proxy.c, the renderer's own).
 - If game files changed for the rig: `python3 tools/rig/bundle.py pack <folder>` and give Paul the new zips.
 - The full game's `psycho.rez` (about 450 MB) was never here; only its levels.
