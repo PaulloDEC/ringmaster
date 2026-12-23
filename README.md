@@ -1,6 +1,4 @@
-![Ringmaster: a compatibility project for KISS: Psycho Circus: The Nightmare Child](modules/launcher/art/banner.png)
-
-# Ringmaster
+![Ringmaster: a compatibility project for KISS: Psycho Circus: The Nightmare Child](docs/banner.jpg)
 
 **AI Disclosure: Pretty much the entire project was created by Claude AI.**
 
@@ -28,37 +26,26 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 
 **Changed your mind?** Open the **Check** tab and choose **Remove Ringmaster...** to put your original files back. Your saved games stay.
 
-## What's new
+## Features
 
-**Picture**
-- Any resolution and shape, from 4:3 to ultrawide, with a proper widescreen view
+- Any resolution and aspect ratio, with a proper widescreen view
 - Menus and HUD drawn in the right proportions, with adjustable HUD size
-- A choice of crosshairs, including one that came with the game but was never offered, and you can add your own
-- Smooth play at high frame rates, with VSync and an optional frame-rate cap
-- Anti-aliasing, better texture filtering, and 3D resolution above or below your screen's
+- High frame rates with smoothly interpolated animation, tested up to 120 fps
+- Separate field of view controls for the view and the weapon
+- Better image quality, with anti-aliasing and anisotropic filtering
 - Fullscreen or windowed, on the monitor of your choice
+- Modern input handling, for far better mouse control
+- Full controller support
+- A modern launcher with deep customisation
+- A choice of crosshairs, and you can add your own
+- Works with installs from the original CD and with copied game folders
+- Many tweaks specifically for the Steam Deck
+- Fixes for many decades-old bugs
 
-**Controls**
-- Smooth, precise mouse
-- Xbox, PS4 and PS5 controllers, in menus as well as in play
-- Every key and button can be changed, and the mouse wheel and side buttons work
-- A modern WASD layout by default (if you've already set up your own keys, they're kept)
-
-**Fixes**
-- The crash at startup on modern PCs
-- Cutscenes and animations that ran at the wrong speed at high frame rates
-- Characters that turned in visible jerks
-- Flames and scenery showing in front of nearer fences
-- Stray bolts of lightning, and other small things
-
-**A new launcher**
-- Every setting in one place, each with a plain explanation
-- A **Check** tab that finds problems with your install and fixes them
-
-## Good to know
+## Other Notes
 
 - Only the US release is supported. Ringmaster checks before it changes anything, and leaves other versions alone.
-- Multiplayer isn't something we've worked on or tested. Its files are all still there if you'd like to experiment.
+- Multiplayer hasn't been worked on or tested. Its files are all still there if you'd like to experiment.
 - The game runs on the Steam Deck, music included, but it's still being tested there.
 - The music comes from Ringmaster's own player, which reads the game's own music files. The original's way, an old part of Windows, is still there as an option on the Sound tab, but it doesn't work on the Steam Deck.
 
@@ -87,7 +74,7 @@ Bugs in the game's code are fixed in memory while it runs, so those files stay a
 1. **Working out the game's data.** The first renderer was built by studying the game's memory while it ran, to learn how levels, models, textures and lights are stored.
 2. **Decompiling the original.** Guesswork only went so far, so the original renderer was decompiled with [Ghidra](https://ghidra-sre.org/), followed by the engine and game code. Since then, the rule has been to find out how the original does something before changing it.
 3. **Rebuilding.** The new renderer follows the original's drawing order, blending and lighting closely. It departs from them only on purpose, such as for widescreen, or where the original had a fault.
-4. **Testing on the real thing.** Paul (PaulloDEC) played each build and reported what looked wrong. The renderer can save a snapshot of the game's memory, so a bug can be examined, and sometimes redrawn, exactly as it was on his screen.
+4. **Testing on the real thing.** Builds were played on real PCs and a Steam Deck to find anything that looked wrong. The renderer can save a snapshot of the game's memory, so a bug can be examined, and sometimes redrawn, exactly as it was on screen.
 
 The full findings, including addresses and data structures, are in [`docs/`](docs/).
 

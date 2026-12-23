@@ -21,6 +21,20 @@ def chevron(x, y): d = y - abs(x); return (2 if abs(x) < 2 else 1) if y > 0 and 
 SHAPES = {"Dot": dot, "Cross": cross, "T-shape": thin, "Circle": circle, "Corners": corners, "Chevron": chevron}
 
 
+def triangle():
+    """The picture that the game's triangle set lacks (its neutral.pcx is the default's cross): the same outline and
+    circle as its other four, in the originals' grey and without our dark edge."""
+    im = Image.new("RGB", (N, N), KEY); p = im.load(); g = (191, 191, 191)
+    for y in range(13):                                    # two sides, one step out every second line, and the base
+        d = (y + 1) // 2
+        p[7 - d, y] = p[7 + d, y] = g
+    for x in range(15): p[x, 13] = g
+    p[7, 1] = g
+    for y, xs in {6: (6, 7, 8), 7: (5, 9), 8: (4, 10), 9: (4, 10), 10: (4, 10), 11: (5, 9), 12: (6, 7, 8)}.items():
+        for x in xs: p[x, y] = g
+    return im
+
+
 def picture(shape, first, rest):
     im = Image.new("RGB", (N, N), KEY); p = im.load(); on = {}
     for j in range(N):
@@ -70,4 +84,5 @@ if __name__ == "__main__":
             (OUT / n).mkdir(parents=True, exist_ok=True)
             for k, im in s.items(): pcx(im, OUT / n / (k + ".pcx"))
         pcx(Image.new("RGB", (N, N), KEY), OUT / "blank.pcx")
+        pcx(triangle(), OUT / "triangle_neutral.pcx")
         print(len(sets), "sets written to", OUT)

@@ -1,4 +1,4 @@
-# Handover (23 Dec 2026, build 78)
+# Handover (23 Dec 2026, build 79)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
@@ -6,7 +6,7 @@ Read this first in a new session. Then only what the task needs: `findings.md` (
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
 - `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 111)
-- `modules/dinput`: `dinput.dll` (proxy v29): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
+- `modules/dinput`: `dinput.dll` (proxy v30): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
 - `modules/launcher`: `Ringmaster.exe` (test 31), all settings and bindings, installer, removal
 
 ## Standing rules
@@ -14,7 +14,7 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 - Once Paul has asked for a feature, build it and send it without asking again.
 - No third-party code except what the README lists (fonts, FluidR3 brass). No game files in the repo, hashes only. Decompiled reference code in `docs/decomp` stays. MIT.
 - US release, Windows 10/11, and the Steam Deck through Proton. `psycho.exe` is left alone. Don't damage the original install where avoidable. GameSpy left out, multiplayer files kept.
-- README opens with a bolded AI disclosure line. Commit as Claude <noreply@anthropic.com>, push to main. Paul uses GitHub Desktop and wants walkthroughs for GitHub features.
+- README opens with the banner (docs/banner.jpg, no heading), then a bolded AI disclosure line. It is written as from one unnamed maker: no "we", no names. Commit as Claude <noreply@anthropic.com>, push to main. Paul uses GitHub Desktop and wants walkthroughs for GitHub features.
 - Don't build or run GothicKit/dmusic or the Kron4ek Wine builds: not approved.
 - Music needn't be more exact than it is now (Paul, 23 Dec).
 
@@ -24,7 +24,7 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 - Build 76, confirmed by Paul (23 Dec): sky fog in the Beastmaster intro, dithering (banding practically gone, no change in performance), lightning bolts, old blood splats gone after loading a save in the same level.
 
 ## Waiting for Paul
-Build 77: the launcher's new layout (docs/todo.md, end). Build 78: crosshairs (Game tab): do they look right in play, near and on enemies, and with auto-aim? For a snapshot or the frame monitor, start `Ringmaster.exe -testing`.
+Build 77: the launcher's new layout (docs/todo.md, end). Build 78's crosshairs: confirmed (23 Dec). Build 79: the triangle's missing picture. For a snapshot or the frame monitor, start `Ringmaster.exe -testing`.
 
 Not reported back yet: music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
    updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;

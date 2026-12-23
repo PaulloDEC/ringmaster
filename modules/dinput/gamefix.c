@@ -199,6 +199,19 @@ int gamefix_crosshair(BYTE *cs, const char *game, const char *name)
     VirtualProtect(t, 32, prot, &prot);
     return 1;
 }
+/* The game's triangle was never finished: its neutral.pcx is the default's cross. Ours goes in its place, unless the player has one there. */
+int gamefix_triangle(BYTE *cs, const char *game)
+{
+    const char **t = (const char **)(cs + 0x123FCC); char path[MAX_PATH + 64]; DWORD prot;
+    if (IsBadReadPtr(t, 4) || IsBadStringPtrA(t[0], 96) || strcmp(t[0], "interface/crosshairs/triangle/neutral.pcx")) return 0;
+    snprintf(path, sizeof path, "%s\\interface\\crosshairs\\triangle\\neutral.pcx", game);
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return 0;
+    snprintf(path, sizeof path, "%s\\interface\\crosshairs\\triangle_neutral.pcx", game);
+    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES || !VirtualProtect(t, 4, PAGE_READWRITE, &prot)) return 0;
+    t[0] = "interface/crosshairs/triangle_neutral.pcx";
+    VirtualProtect(t, 4, prot, &prot);
+    return 1;
+}
 static char g_cross[128];
 
 static int g_nomusic, g_player;
@@ -213,9 +226,11 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
-    if (m && is_cshell((const BYTE *)m) && g_cross[0]) {
+    if (m && is_cshell((const BYTE *)m)) {
         char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;
-        logf_("[game] crosshair \"%s\": %s", g_cross, gamefix_crosshair((BYTE *)m, game, g_cross) ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");
+        int own = g_cross[0] && gamefix_crosshair((BYTE *)m, game, g_cross);
+        if (g_cross[0]) logf_("[game] crosshair \"%s\": %s", g_cross, own ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");
+        if (!own) logf_("[game] triangle crosshair: %s", gamefix_triangle((BYTE *)m, game) ? "its missing picture filled in" : "left as it is");
     }
     if (m && is_cshell((const BYTE *)m) && g_player) {
         g_player = music_install(m, g_rate ? g_rate : 22050, logf_);
