@@ -964,3 +964,9 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   Direct3D's dithering on (`cv_Dither`, DITHERENABLE). The 3D picture now has 10 bits a colour (GL_RGB10_A2, the same memory) and is dithered to the window's 8 with a pattern that stands
   still, under 3/8 of a step either way, so plain colours come out unchanged. At 100% without antialiasing the picture is made for this alone. `[Display] Dithering`, launcher: Graphics.
   2 bits of alpha are enough: the original's 16-bit screen had none.
+
+## Rooftop skylight that looks unfinished (23 Dec 2026, snapshot from a multiplayer map): original behaviour
+Paul: from one angle the flat top of a rooftop skylight is missing, and the far glass can't be seen through the near glass. The skylight is ordinary level geometry
+(surface flags 0x1081) of five surfaces, all facing outwards: two sides of glass (`swwin1`, x -3032..-2972 and -2932..-2872), the top (`swoutwal1`, y 264) and two ends. There are no inner faces.
+Distance of the eye (y 255.3) from each plane: near glass +67.9 (drawn), far glass -104.6, top -8.7 (both seen from behind, so not drawn). The original's test for level surfaces is the
+same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exception for textures with holes. So not a fault; the top appears once the eye is above 264.
