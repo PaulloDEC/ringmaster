@@ -991,3 +991,4 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
   c_Crosshair = 2, both set by the launcher's one list. Missing pictures: locked by near, near by neutral, `_center` by `blank.pcx`. Checked with the game's own loader in Wine (`modules/dinput/test/game/crosshair_probe.c`).
 - Ours: `tools/make_crosshairs.py` draws them into `modules/crosshairs`; the installer puts them there when missing.
 - The originals are in psycho.rez (`tools/collect_crosshairs.py` copies them out): default and triangle, 8 each, 16 x 16; no custom. Grey (191), red (223, 0, 41), green (0, 159, 98); triangle: red (255, 0, 0).
+  The triangle's neutral.pcx is the very same file as the default's (so are both `_center` pictures and the timer): aiming at nothing it shows the default cross. The original's artwork, not a fallback.
