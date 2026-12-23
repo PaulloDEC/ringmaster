@@ -73,6 +73,8 @@ void settings_new_session(void);             /* next save gets a new backup fold
 int  val_equal(const char *a, const char *b);
 const char *setting_default(const Setting *s);
 const char *setting_default2(const Setting *s);
+#define CROSSHAIR_KEY "Crosshair"           /* dinput_proxy.ini [Game]: a folder in interface\\crosshairs, used when c_Crosshair is 2 */
+Setting *crosshair_folder(void);
 int  setting_differs(const Setting *s);      /* current value differs from the default */
 void setting_reset(Setting *s);
 

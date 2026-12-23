@@ -30,6 +30,9 @@ CLIENT_PATCH = [(0x664ba, bytes.fromhex("c078d301"), bytes.fromhex("f474d301")),
                 (0x664cf, bytes.fromhex("c078d301"), bytes.fromhex("f474d301"))]
 OURS = [("d3d.ren", RINGMASTER, "modules/renderer/build/d3d.ren"), ("dinput.dll", RINGMASTER, "modules/dinput/build/dinput.dll"),
         ("ringmaster_ren.ini", INI, "modules/renderer/ringmaster_ren.ini"), ("dinput_proxy.ini", INI, "modules/dinput/build/dinput_proxy.ini")]
+# Ringmaster's crosshairs: like the ini files only put there when missing, so a changed picture is kept
+OURS += [("interface/crosshairs/" + p.relative_to(ROOT / "modules/crosshairs").as_posix(), INI, p.relative_to(ROOT).as_posix())
+         for p in sorted((ROOT / "modules/crosshairs").rglob("*")) if p.suffix in (".pcx", ".txt")]
 
 
 def sha(d): return hashlib.sha256(d).digest()

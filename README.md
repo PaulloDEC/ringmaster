@@ -33,6 +33,7 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 **Picture**
 - Any resolution and shape, from 4:3 to ultrawide, with a proper widescreen view
 - Menus and HUD drawn in the right proportions, with adjustable HUD size
+- A choice of crosshairs, including one that came with the game but was never offered, and you can add your own
 - Smooth play at high frame rates, with VSync and an optional frame-rate cap
 - Anti-aliasing, better texture filtering, and 3D resolution above or below your screen's
 - Fullscreen or windowed, on the monitor of your choice

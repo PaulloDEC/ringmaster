@@ -13,7 +13,7 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 30)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 31)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_ADVANCED, ID_HIDDEN, ID_SETTING0 = 1000 };
@@ -223,6 +223,25 @@ static void game_window_size(int *w, int *h)
     else { *w = 1920; *h = 1080; }
 }
 
+/* The player's crosshairs: folders in interface\crosshairs with a neutral.pcx (the game's own two are in psycho.rez). */
+static char g_cross[64][64]; static int g_ncross;
+static int cross_cmp(const void *a, const void *b) { return _stricmp(a, b); }
+static void cross_list(void)
+{
+    char p[MAX_PATH + 160]; WIN32_FIND_DATAA d; g_ncross = 0;
+    snprintf(p, sizeof p, "%s\\interface\\crosshairs\\*", g_game);
+    HANDLE h = FindFirstFileA(p, &d);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || d.cFileName[0] == '.' || strlen(d.cFileName) > 63 || !_stricmp(d.cFileName, "default") || !_stricmp(d.cFileName, "triangle")) continue;
+        snprintf(p, sizeof p, "%s\\interface\\crosshairs\\%s\\neutral.pcx", g_game, d.cFileName);
+        if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) strcpy(g_cross[g_ncross++], d.cFileName);
+    } while (g_ncross < 64 && FindNextFileA(h, &d));
+    FindClose(h);
+    qsort(g_cross, g_ncross, sizeof g_cross[0], cross_cmp);
+}
+#define CROSS_ITEM 100      /* list entries from here on are g_cross[] */
+
 static void fill_combo(int i)
 {
     Setting *s = &g_settings[i];
@@ -293,6 +312,20 @@ static void fill_combo(int i)
             int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
             SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)k);
             if (!(s->flags & F_LATER) && val_equal(v, s->cur)) { sel = idx; any = 1; }
+        }
+        if (s->key && !strcmp(s->key, "c_Crosshair")) {
+            const char *now = val_equal(s->cur, "2") ? crosshair_folder()->cur : ""; int found = !now[0];
+            cross_list();
+            for (int k = 0; k < g_ncross; k++) {
+                int idx = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)g_cross[k]);
+                SendMessageA(c, CB_SETITEMDATA, idx, (LPARAM)(CROSS_ITEM + k));
+                if (now[0] && !_stricmp(now, g_cross[k])) { sel = idx; found = 1; }
+            }
+            if (!found) {
+                char l[160]; snprintf(l, sizeof l, "%s (not found: the triangle is used)", now);
+                sel = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
+                SendMessageA(c, CB_SETITEMDATA, sel, (LPARAM)-1);
+            }
         }
         if (s->flags & F_LATER) sel = 0;
         else if (!any) {   /* a value the list doesn't know: show it as it is */
@@ -974,6 +1007,8 @@ static void on_setting(int i, int code)
         int sel = (int)SendMessageA(c, CB_GETCURSEL, 0, 0);
         int k = (int)SendMessageA(c, CB_GETITEMDATA, sel, 0);
         if (k < 0) return;
+        if (!strcmp(s->key, "c_Crosshair")) snprintf(crosshair_folder()->cur, RM_VAL, "%s", k >= CROSS_ITEM ? g_cross[k - CROSS_ITEM] : "");
+        if (k >= CROSS_ITEM) { snprintf(s->cur, RM_VAL, "2"); break; }
         char items[16][160]; split(s->choices, items, 16);
         char v[RM_VAL], l[160]; choice_value(items[k], v, sizeof v, l, sizeof l);
         snprintf(s->cur, RM_VAL, "%s", v);

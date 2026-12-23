@@ -980,12 +980,14 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
   "really close" flag and goes through `draw_world_models` with `ModelFlip`. A left-handed weapon needs the whole close pass mirrored (projection x -1, face winding turned), so that muzzle
   flashes stay on the barrel. Shots and tracers belong to the level and would still start from the right.
 
-## Crosshairs (23 Dec 2026, research; nothing built)
+## Crosshairs (23 Dec 2026, proxy v29, launcher test 31)
 - `c_Crosshair` is 0 to 2 (`0x200e3140`, re-read every frame, so a change shows at once): 0 none, 1 `interface/crosshairs/default/`, 2 `interface/crosshairs/triangle/`. Anything else is ignored.
   A third set, `custom/`, is in the table of names (`0x20123f8c`, 8 pointers a set, the first set empty) but the loop that reads it stops one set short (`0x200e2ff8`).
 - A set is 8 pictures, and all must load or there is no crosshair (`0x200e3020`): neutral; target_near + target_near_center; target_locked + target_locked_center; clue_near; clue_locked; timer.
 - Which one (`0x200e3390`, 20 times a second): five rays, the middle one and four 25 units above, below, left and right of it. Middle ray on an enemy: target_locked; an outer one: target_near;
   the same with clue_ for clues; else neutral. timer isn't chosen here. The `_center` pictures are a second piece, drawn on top; with auto-aim it moves onto the target (`0x200e3da0`).
 - Drawing (`0x200e2d80`): in the middle, at the picture's own size (any size), magenta (255, 0, 255) see-through, no half-transparency. It is part of the 2D screen, so HUD size and UiFilter apply.
-- More than two: point the 8 pointers of set 2 at another folder's files before the game reads them (from our dinput.dll, as for other cshell changes), the folder chosen in the launcher.
-- The pictures are in psycho.rez, not in KPCPatch.rez and not here: `tools/collect_crosshairs.py` copies them out. Whether the triangle set is really in there is not known yet.
+- **More than two** (`gamefix_crosshair`): our dinput.dll points the 8 names of set 2 at `interface/crosshairs/<name>/` right after cshell.dll loads, before the game copies them; `[Game] Crosshair` = name,
+  c_Crosshair = 2, both set by the launcher's one list. Missing pictures: locked by near, near by neutral, `_center` by `blank.pcx`. Checked with the game's own loader in Wine (`modules/dinput/test/game/crosshair_probe.c`).
+- Ours: `tools/make_crosshairs.py` draws them into `modules/crosshairs`; the installer puts them there when missing.
+- The originals are in psycho.rez (`tools/collect_crosshairs.py` copies them out): default and triangle, 8 each, 16 x 16; no custom. Grey (191), red (223, 0, 41), green (0, 159, 98); triangle: red (255, 0, 0).

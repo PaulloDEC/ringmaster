@@ -468,3 +468,6 @@ Test 105 (old decals after loading a save in the same level): confirmed by Paul 
 Options sorted with Paul (his sheet "Ringmaster launcher options"): 32 core, 47 advanced (shown with "Show advanced options", in their places), 21 on the Testing tab (`-testing` only).
 - Removed, from the renderer too: Invert camera rotation, Mirror models, Mirror weapon (Paul: a left-handed look isn't needed), Opaque sky.
 - Movies -> "Skip intro movies" (ticked = skip). Damage bars -> a list: all / all but the horde / bosses only / none. Window size greyed out in fullscreen.
+
+## Crosshairs (23 Dec): build 78 (proxy v29, launcher test 31), waiting for Paul
+Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corners, Cross, Dot, T-shape. A folder in interface\crosshairs with a neutral.pcx is a crosshair (readme.txt there). Possible later: a picture of the choice in the launcher.

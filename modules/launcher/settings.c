@@ -187,7 +187,8 @@ Setting g_settings[] = {
       "game has no speeds in between). 0 = always run.", "GentleTilt", ST_NUMBER, "50", NULL, 0, 95, F_ADVANCED),
 
     /* ---- Game */
-    A(TAB_GAME, "Play", "Crosshair", NULL, "c_Crosshair", ST_COMBO, "1", "0=None|1=Default", 0, 0, 0),
+    A(TAB_GAME, "Play", "Crosshair", "The game's own two, Ringmaster's, and any you add: each folder in interface\\crosshairs with a neutral.pcx is one.",
+      "c_Crosshair", ST_COMBO, "1", "0=None|1=Default|2=Triangle", 0, 0, 0),
     A(TAB_GAME, "Play", "Auto-switch weapons", NULL, "c_AutoSwitch", ST_CHECK, "1", ONOFF, 0, 0, 0),
     A(TAB_GAME, "Play", "Auto-aim", NULL, "c_AutoAim", ST_CHECK, "0", ONOFF, 0, 0, 0),
     A(TAB_GAME, "Play", "Hint time (seconds)", NULL, "c_HintBoxTime", ST_NUMBER, "3.0", NULL, 0, 30, F_FLOAT | F_ADVANCED),
@@ -241,6 +242,7 @@ Setting g_settings[] = {
     P(TAB_TESTING, "Input proxy", "Mouse lines logged", "Frames of mouse data logged in full.", "DrainLogLines", ST_NUMBER, "6000", NULL, 0, 1000000, 0),
 
     /* ---- hidden: values Ringmaster needs, and dead switches that should sit at their defaults */
+    G(TAB_HIDDEN, NULL, "Crosshair folder", NULL, CROSSHAIR_KEY, ST_COMBO, "", NULL, 0, 0, 0),      /* goes with c_Crosshair 2 */
     A(TAB_HIDDEN, NULL, "Renderer file", "Must be d3d.ren (Ringmaster's renderer).", "RenderDLL", ST_COMBO, "d3d.ren", NULL, 0, 0, F_REQUIRED),
     A(TAB_HIDDEN, NULL, "Joysticks switched off in the game", "Controllers are switched on and off by Controls > Use a controller; "
       "this must be off for them to work.", "c_DisableJoystick", ST_CHECK, "0", ONOFF, 0, 0, F_REQUIRED),
@@ -762,8 +764,15 @@ static int add_row(CheckRow *rows, int *n, int max, int kind, const char *what, 
 }
 
 /* the label a combo or check value shows */
+Setting *crosshair_folder(void)
+{
+    for (int i = 0; i < g_nsettings; i++) if (g_settings[i].src == SRC_PROXY && !strcmp(g_settings[i].key, CROSSHAIR_KEY)) return &g_settings[i];
+    return NULL;
+}
+
 static void value_label(const Setting *s, const char *v, char *out, int len)
 {
+    if (s->key && !strcmp(s->key, "c_Crosshair") && val_equal(v, "2") && crosshair_folder()->cur[0]) { snprintf(out, len, "%s", crosshair_folder()->cur); return; }
     if (s->type == ST_RES) { snprintf(out, len, "%s x %s", v, s->cur2); return; }
     if (s->type == ST_MONITOR) { snprintf(out, len, "%s", *v ? v : "the primary monitor"); return; }
     if (s->type == ST_CHECK && s->choices) {

@@ -211,6 +211,8 @@ void inst_scan(const char *dir, Scan *s, Progress pr)
         const PackFile *f = &g_pack[i];
         if (f->kind == PK_BASE || k[i] == F_NOW) continue;
         if (f->kind == PK_INI && k[i] != F_GONE) continue;
+        /* a crosshair that this very build put there and the player threw out stays out */
+        if (f->kind == PK_INI && !_strnicmp(f->path, "interface\\crosshairs\\", 21) && inst_done_build(dir) == (int)g_pack_build) continue;
         /* on a 1.13 game, changed texts, settings and the original launcher are the player's own doing */
         if (f->kind == PK_OFFICIAL && s->st == GS_113 && k[i] == F_OTHER && !is_program(f) && !ext_is(f->path, ".rez")) continue;
         add_step(s, f->path, k[i] == F_GONE ? DO_ADD : DO_REPLACE, f);

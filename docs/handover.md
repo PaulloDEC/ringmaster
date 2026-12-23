@@ -1,4 +1,4 @@
-# Handover (23 Dec 2026, build 77)
+# Handover (23 Dec 2026, build 78)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
@@ -6,8 +6,8 @@ Read this first in a new session. Then only what the task needs: `findings.md` (
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
 - `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 111)
-- `modules/dinput`: `dinput.dll` (proxy v28): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
-- `modules/launcher`: `Ringmaster.exe` (test 30), all settings and bindings, installer, removal
+- `modules/dinput`: `dinput.dll` (proxy v29): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
+- `modules/launcher`: `Ringmaster.exe` (test 31), all settings and bindings, installer, removal
 
 ## Standing rules
 - Research the original's code before changing behaviour; no guessing. The original is the reference; deliberate differences are options or noted.
@@ -24,7 +24,7 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 - Build 76, confirmed by Paul (23 Dec): sky fog in the Beastmaster intro, dithering (banding practically gone, no change in performance), lightning bolts, old blood splats gone after loading a save in the same level.
 
 ## Waiting for Paul
-Build 77: the launcher's new layout (docs/todo.md, end). For a snapshot or the frame monitor, start `Ringmaster.exe -testing`.
+Build 77: the launcher's new layout (docs/todo.md, end). Build 78: crosshairs (Game tab): do they look right in play, near and on enemies, and with auto-aim? For a snapshot or the frame monitor, start `Ringmaster.exe -testing`.
 
 Not reported back yet: music after the end of Boss 1; Remove Ringmaster, after which the original should still start; installing in Program Files;
    updating a game already at 1.13; PS4/PS5 controllers; level effects (R1M3A water, R3M4A steps, R1M4A/B confetti, R4M3A lava, R2M2C rotating mirror); HUD on 4K; intermission portrait; auto-aim marker;

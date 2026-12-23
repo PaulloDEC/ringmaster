@@ -171,6 +171,36 @@ int gamefix_nomusic(BYTE *cs)
     static const BYTE old[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D, 0xF8 }, fix[] = { 0x31, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
     return put_code(cs + 0xCE646, old, fix, sizeof old);
 }
+/* Crosshairs. The game has two sets of 8 pictures, "default" (c_Crosshair 1) and "triangle" (2), named by a table of pointers
+ * (cshell 0x20123fcc for the second) that it copies when it starts. Here the second set's names are exchanged for those of
+ * another folder. All 8 must load or the game shows no crosshair, so a picture that isn't there is stood in for: locked by near, near by
+ * neutral, and the second piece (the _center ones, which auto-aim moves onto the target) by an empty picture. */
+int gamefix_crosshair(BYTE *cs, const char *game, const char *name)
+{
+    static const char *const pic[8] = { "neutral", "target_near", "target_near_center", "target_locked", "target_locked_center", "clue_near", "clue_locked", "timer" };
+    static const signed char instead[8] = { -1, 0, 8, 1, 2, 0, 5, 0 };      /* 8 = empty */
+    static char use[8][128]; char path[MAX_PATH + 160]; const char **t = (const char **)(cs + 0x123FCC); int from[8]; DWORD prot;
+    if (!name[0] || strlen(name) > 63 || strpbrk(name, "\\/:*?\"<>|") || strstr(name, "..")) return 0;
+    if (IsBadReadPtr(t, 32)) return 0;
+    for (int i = 0; i < 8; i++) {
+        char want[96]; snprintf(want, sizeof want, "interface/crosshairs/triangle/%s.pcx", pic[i]);
+        if (IsBadStringPtrA(t[i], 96) || strcmp(t[i], want)) return 0;
+    }
+    int empty = (snprintf(path, sizeof path, "%s\\interface\\crosshairs\\blank.pcx", game), GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES);
+    for (int i = 0; i < 8; i++) {
+        snprintf(path, sizeof path, "%s\\interface\\crosshairs\\%s\\%s.pcx", game, name, pic[i]);
+        from[i] = GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? i : instead[i] == 8 ? 8 : instead[i] < 0 ? -1 : from[(int)instead[i]];
+        if (from[i] < 0) return 0;                          /* no neutral.pcx: not a crosshair */
+        if (from[i] == 8 && empty) snprintf(use[i], sizeof use[i], "interface/crosshairs/blank.pcx");
+        else snprintf(use[i], sizeof use[i], "interface/crosshairs/%s/%s.pcx", name, pic[from[i] == 8 ? 0 : from[i]]);
+    }
+    if (!VirtualProtect(t, 32, PAGE_READWRITE, &prot)) return 0;
+    for (int i = 0; i < 8; i++) t[i] = use[i];
+    VirtualProtect(t, 32, prot, &prot);
+    return 1;
+}
+static char g_cross[128];
+
 static int g_nomusic, g_player;
 
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
@@ -183,6 +213,10 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
+    if (m && is_cshell((const BYTE *)m) && g_cross[0]) {
+        char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;
+        logf_("[game] crosshair \"%s\": %s", g_cross, gamefix_crosshair((BYTE *)m, game, g_cross) ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");
+    }
     if (m && is_cshell((const BYTE *)m) && g_player) {
         g_player = music_install(m, g_rate ? g_rate : 22050, logf_);
         logf_("[music] Ringmaster's own player: %s", g_player ? "in DirectMusic's place" : "not applied");
@@ -204,6 +238,7 @@ void gamefix_install(const char *ini)
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");
     if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
         logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
+    GetPrivateProfileStringA("Game", "Crosshair", "", g_cross, sizeof g_cross, ini);
     { HMODULE nt = GetModuleHandleA("ntdll.dll"); int wine = nt && GetProcAddress(nt, "wine_get_version"), want = (int)GetPrivateProfileIntA("Sound", "MusicPlayer", 0, ini);
       g_player = want != 2; g_nomusic = wine && want != 2; }
     g_rate = (int)GetPrivateProfileIntA("Sound", "MusicRate", 44100, ini);
