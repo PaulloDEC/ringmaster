@@ -123,24 +123,11 @@ static int snap(int argc, char **argv)
 static uint8_t *whole(void) { uint8_t *p = malloc(512 * 512 * 3); average(); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, 512, 512, GL_RGB, GL_UNSIGNED_BYTE, p); averaged(); return p; }
 static void aa_tests(void)
 {
-    /* a grate: holes in the texture. Only one surface, turned a little */
-    static uint8_t im[64 * 64 * 4]; int soft[2];
-    for (int k = 0; k < 4096; k++) { memset(im + k * 4, 200, 3); im[k * 4 + 3] = (k & 15) < 6 || ((k >> 6) & 15) < 6 ? 255 : 0; }
-    Tex *t = *(Tex **)(shared[2] + 0x10); glBindTexture(GL_TEXTURE_2D, t->id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
-    memset(surf, 0, sizeof surf); *(uint32_t *)(bsp + 0x50) = 1; mkpoly(0, 0, 0, 2);
-    for (int k = 0; k < 4; k++) { float *p = pts[0][k], x = p[0], y = p[1]; p[0] = x * 2.4f + y * 0.6f; p[1] = y * 2.4f - x * 0.6f; }
-    glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
-    for (int c = 0; c < 2; c++) {
-        t->cut = c; lm_free(); frame(); uint8_t *p = whole(); soft[c] = 0;
-        for (int k = 0; k < 512 * 512; k++) soft[c] += p[k * 3] > 6 && p[k * 3] < 190;
-        free(p);
-    }
-    printf("  smoothed pixels: %d with the flag off, %d on\n", soft[0], soft[1]);
-    check("holes in textures are smoothed", soft[1] > soft[0] * 2); check("only while drawing them", !glIsEnabled(0x8C36) && glGetError() == 0);
+    static uint8_t im[64 * 64 * 4];
+    Tex *t = *(Tex **)(shared[2] + 0x10); memset(surf, 0, sizeof surf); glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
     /* lightmaps: a dark one next to white ones on the page; no light pixel may show along its surface's edges,
        seen at a shallow angle */
-    t->cut = 0; memset(im, 255, sizeof im); glBindTexture(GL_TEXTURE_2D, t->id); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
+    memset(im, 255, sizeof im); glBindTexture(GL_TEXTURE_2D, t->id); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
     static uint8_t dark[2 + 3 * 3 * 2]; dark[0] = dark[1] = 3;      /* 40 / 20 + 1 texels, all black */
     *(uint32_t *)(bsp + 0x50) = 3; int worst = 0;
     for (int turn = 0; turn < 40; turn++) {
@@ -337,6 +324,17 @@ int main(int argc, char **argv)
         }
         g_tex_filter = tf; g_mirrors_on = 1; *(const uint8_t **)(surf[0] + 0x44) = keep; *(uint32_t *)(surf[0] + 0x4c) = 0; *(uint32_t *)(bsp + 0x50) = 4;
         mkpoly(0, 0, 0, 0); lm_free();
+    }
+    /* a texture with holes on a surface that isn't a see-through world model: opaque, as in the original */
+    {
+        static uint8_t im[64 * 64 * 4]; for (int q = 0; q < 4096; q++) { im[q * 4] = 40; im[q * 4 + 1] = 0; im[q * 4 + 2] = 160; im[q * 4 + 3] = 0; }
+        Tex *t = *(Tex **)(shared[2] + 0x10); GLuint keep = t->id; glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, im);
+        memset(surf[0], 0, sizeof surf[0]); mkpoly(0, 0, 0, 2); *(uint32_t *)(bsp + 0x50) = 1; g_ndl = 0; lm_free();
+        glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
+        frame(); at(0, 0); check("holes don't show on a solid surface", is(40, 0, 160)); check("alpha test back on for the models", glIsEnabled(GL_ALPHA_TEST));
+        *(uint32_t *)(surf[0] + 0x4c) = 8; lm_free(); frame(); at(0, 0); check("nor by the surface's own flag", is(40, 0, 160));
+        *(uint32_t *)(surf[0] + 0x4c) = 0; glDeleteTextures(1, &t->id); t->id = keep; *(uint32_t *)(bsp + 0x50) = 4; lm_free();
     }
     /* the sky's fog, through a whole scene: a white sky square 100 away, sky fog from 0 to 200 */
     {

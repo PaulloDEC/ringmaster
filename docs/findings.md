@@ -1001,6 +1001,12 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 - Now the level's view starts from that colour (`w3d_clear_rgb`), at every 3D resolution. Black with `[Display] Fog=0`. The log has `Clear: colour`.
 - Not seen in the level itself: the level files weren't in the workspace, so that this level draws no sky there is inferred from the black.
 
-## Windows that break (CWindow, object.lto), for "a window shows its broken state" (26 Dec 2026, open)
-- A window is one brush model. Breaking (`0x100483b0`) and hiding (`0x10048620`) take away flags 0x2001 (visible, and hit by rays); reset (`0x10048580`) and show (`0x10048670`) give them back. +0x279 = broken, +0x154 = hidden.
-  So a "broken" picture is something else that shows once the intact brush is hidden, or in front of it. Which of the two happens in Waste Wharf 1 needs a snapshot with the fault on screen.
+## Whole windows drawn broken: holes in a texture on solid surfaces (26 Dec 2026, renderer test 113)
+- **Paul's bug**: in the flythrough of the first level, two doors with a corridor between them, both with the purple window. The original: near one broken (the camera flies through), far one whole. Ringmaster: both broken.
+- Snapshot: **one texture** (128 x 64, with holes in its mask) on both. Near: one see-through brush (surface flags 0x1089). Far: the same kind of brush, and right in front of it a solid pane (0x1081, z 1287..1289).
+  The level itself has 16 more surfaces with this texture.
+- The original has blending off for the level and for world models whose first polygon lacks flag 0x8, and its alpha test lets everything through (render-state-map.md), so the mask counts for nothing there. Even flag 0x8 on a surface of the
+  level or of a solid world model changes nothing (`0x10036df0`, `0x10030900` don't look at it). Ringmaster cut the holes out with an alpha test on every surface.
+- Now `draw_bsp` draws solid surfaces without the alpha test. The antialiasing of holes on them (`cut_smooth`) is gone with its reason; fences are see-through brushes and were blended already (test 106).
+- Checked by drawing the snapshot again before and after (`scene_replay.c`, which now shows holes in textures whose pixels aren't in the snapshot).
+- Breaking windows (CWindow, object.lto): one brush, shown or hidden (flags 0x2001): break `0x100483b0`, hide `0x10048620`, reset `0x10048580`, show `0x10048670`; +0x279 broken, +0x154 hidden. Not involved here.

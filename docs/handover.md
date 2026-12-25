@@ -1,15 +1,16 @@
-# Handover (26 Dec 2026, build 80)
+# Handover (26 Dec 2026, build 81)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
-- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 112)
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 113)
 - `modules/dinput`: `dinput.dll` (proxy v30): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
 - `modules/launcher`: `Ringmaster.exe` (test 31), all settings and bindings, installer, removal
 
 ## Standing rules
+- **GitHub Actions minutes are short** (Paul, 26 Dec): every push costs about 2. Bundle fixes, push once per batch, and put `[skip ci]` in the commit message; the checks below cover more than the workflow does. Fewer builds for Paul too.
 - Research the original's code before changing behaviour; no guessing. The original is the reference; deliberate differences are options or noted.
 - Once Paul has asked for a feature, build it and send it without asking again.
 - No third-party code except what the README lists (fonts, FluidR3 brass). No game files in the repo, hashes only. Decompiled reference code in `docs/decomp` stays. MIT.

@@ -63,19 +63,23 @@ int main(int argc, char **argv)
     uint32_t ns = *(uint32_t *)(desc + 0xa4); const uint8_t *sl = ns <= 256 ? copy_of(*(uint32_t *)(desc + 0xa0), ns * 4) : NULL;
     if (sl) { memcpy(sky, sl, ns * 4); *(void **)(desc + 0xa0) = sky; } else *(uint32_t *)(desc + 0xa4) = 0;
     /* every texture the game had bound (+0x10, the old renderer's Tex: id, width, height, alpha 0/1). The engine keeps the
-       pixels (+0xc) of a few only; the others become plain grey */
+       pixels (+0xc) of a few only; the others become plain grey, or grey and violet squares where the violet ones are holes if the real one has holes */
     unsigned nt = 0, ng = 0; ok_ptr_flush();
     for (int i = 0; i < g_nr; i++) if (g_r[i].placed) for (uint32_t k = 0; k + 0x14 <= g_r[i].n; k += 4) {
         uint8_t *s = g_r[i].p + k; uint32_t td = *(uint32_t *)(s + 0xc), ta = *(uint32_t *)(s + 0x10);
         if ((td && !here(td, 0xe0)) || !here(ta, 24)) continue;
         const Tex *t = (const Tex *)(uintptr_t)ta;
         if (t->w < 1 || t->w > 1024 || t->h < 1 || t->h > 1024 || (t->w & (t->w - 1)) || (t->h & (t->h - 1)) || (t->alpha | t->cut) & ~1 || !t->id || t->id > 20000 || (t->kid && t->kid > 20000)) continue;
-        int tw = t->w, th = t->h;
+        int tw = t->w, th = t->h, holes = t->cut;
         *(void **)(s + 0x10) = NULL;
         if (td && *(const int *)((uint8_t *)(uintptr_t)td + 0xc8) == tw && *(const int *)((uint8_t *)(uintptr_t)td + 0xcc) == th) { w3d_bind_texture(s, 0); if (*(void **)(s + 0x10)) { nt++; continue; } }
         Tex *g = calloc(1, sizeof *g); g->w = tw; g->h = th; static uint8_t grey[4] = { 96, 96, 96, 255 };
         glGenTextures(1, &g->id); glBindTexture(GL_TEXTURE_2D, g->id); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, grey);
+        if (holes) {
+            static uint8_t sq[8 * 8 * 4]; for (int q = 0; q < 64; q++) { int o = (q ^ q >> 3) & 1; uint8_t c[4] = { o ? 150 : 110, o ? 150 : 40, o ? 150 : 220, o ? 255 : 0 }; memcpy(sq + q * 4, c, 4); }
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, sq); g->alpha = g->cut = 1; g->solid = 0.5f;
+        }
         *(Tex **)(s + 0x10) = g; ng++;
     }
     printf("%u textures, %u grey ones\n", nt, ng);

@@ -164,7 +164,7 @@ void w3d_bind_texture(void *shared, int force)
         uint8_t a = 255;
         if (has_alpha) { uint8_t n = am[i >> 1]; n = (i & 1) ? (n >> 4) : (n & 15); a = (uint8_t)(n * 17); }
         rgba[i * 4 + 3] = a;
-        cut |= a < 128;                 /* fails the level's alpha test: a hole */
+        cut |= a < 128;                 /* a hole */
         hist[a >> 4]++;
     }
     Tex *t = calloc(1, sizeof *t);
@@ -739,30 +739,7 @@ static void mesh_animate(Mesh *m)
 static int g_bsp_nolm;
 static int g_wm_part;                /* of those: 1 only what is solid, 2 only the rest, 0 everything */
 
-/* Antialiasing smooths the edges of polygons, not of the holes in a texture (grates, fences, foliage). For
-   textures with holes the card is told to shade every sample by itself, so the alpha test cuts each one
-   separately. Not for see-through surfaces: they are blended, their edges are soft already. */
 int g_aa_samples;                    /* of the picture being drawn to; set before each view */
-static int g_cut_on;
-static void cut_smooth(int on)
-{
-    static void (APIENTRY *min_ss)(GLfloat); static int known;
-    on = on && g_aa_samples > 1 && !g_bsp_nolm;
-    if (on == g_cut_on) return;
-    if (!known) {
-        known = -1;
-        const char *ext = (const char *)glGetString(GL_EXTENSIONS), *ver = (const char *)glGetString(GL_VERSION);
-        if ((ver && atof(ver) >= 4.0) || (ext && strstr(ext, "GL_ARB_sample_shading"))) {
-            min_ss = (void *)wglGetProcAddress("glMinSampleShading");
-            if (!min_ss) min_ss = (void *)wglGetProcAddress("glMinSampleShadingARB");
-        }
-        if (min_ss) known = 1;
-        g_log("antialiasing of cut-out textures: %s", min_ss ? "yes" : "not possible with this driver");
-    }
-    if (known < 0) return;
-    if (on) { min_ss(1.0f); glEnable(0x8C36 /* GL_SAMPLE_SHADING */); } else glDisable(0x8C36);
-    g_cut_on = on;
-}
 
 static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
 {
@@ -793,7 +770,6 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
                 glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id);
                 glLoadIdentity(); glScalef(1.0f / t->w, 1.0f / t->h, 1.0f);
             } else glDisable(GL_TEXTURE_2D);
-            cut_smooth(t && t->cut);
             bound = id;
         }
         if (b->lm != lm_bound) {
@@ -807,7 +783,6 @@ static void draw_mesh(const Mesh *m, unsigned *drawn, unsigned *lit)
         *drawn += b->polys;
         if (b->lm >= 0) *lit += b->polys;
     }
-    cut_smooth(0);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
 
@@ -837,7 +812,7 @@ static void face_cull(int on)
 /* Draw one BSP's polygons (level geometry or a world model's world-space copy). */
 static const float *g_cull_eye;      /* set while drawing the sky: object-space eye position */
 int g_sky_sharp = 1;                 /* [Renderer] SkySharp */
-static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
+static void draw_bsp_as_is(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
 {
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
     uint8_t **polys = *(uint8_t ***)(bsp + 0x4c);
@@ -907,7 +882,6 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
                 if (g_cull_eye && g_sky_sharp) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, g_tex_filter == 0 ? GL_NEAREST : GL_LINEAR);
             }
             else glDisable(GL_TEXTURE_2D);
-            cut_smooth(t && t->cut);
             bound = id;
         }
         const LmSlot *ls = use_lm ? &slots[i] : NULL;
@@ -945,10 +919,20 @@ static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, 
         else (*lit)++;
         (*drawn)++;
     }
-    cut_smooth(0);
     if (use_lm) { glActiveTex(GL_TEXTURE1_); glDisable(GL_TEXTURE_2D); glActiveTex(GL_TEXTURE0_); }
 }
 
+/* Holes in a texture show only on see-through world models. The level and every other world model are opaque, whatever
+   the texture's mask or the surface's own flag 0x8: the original has blending off there and its alpha test lets everything
+   through (docs/render-state-map.md). The same window texture is broken glass on a see-through brush and whole on a solid
+   one. Until test 112 the holes were cut out everywhere. */
+static void draw_bsp(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
+{
+    GLboolean at = !g_bsp_nolm && glIsEnabled(GL_ALPHA_TEST);
+    if (at) glDisable(GL_ALPHA_TEST);
+    draw_bsp_as_is(world, bsp, drawn, lit);
+    if (at) glEnable(GL_ALPHA_TEST);
+}
 
 /* ------------------------------------------------------------ models
  * KPC model objects (type 1), layouts in docs/world-data.md:
@@ -2058,7 +2042,7 @@ static GLenum d3dblend(uint32_t v)
 static GLuint g_ci_plain, g_ci_keyed, g_ci_bound;   /* current canvas texture: as is / black-keyed */
 /* The GL context is going away (renderer restart): forget texture names made in it. The
    renderer now stays loaded across restarts, so these would otherwise be stale. */
-void w3d_gl_lost(void) { g_cut_on = 0; g_falloff_tex = 0; g_ci_plain = g_ci_keyed = g_ci_bound = 0; }
+void w3d_gl_lost(void) { g_falloff_tex = 0; g_ci_plain = g_ci_keyed = g_ci_bound = 0; }
 static void ci_apply(void)
 {
     /* Added glow (dest factor ONE) uses the texture as is, so black adds nothing and bright
