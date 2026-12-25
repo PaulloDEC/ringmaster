@@ -13,5 +13,6 @@ void w3d_skybox_enable(int on);           /* render table +0xf8 */
 /* Draws the level for one SceneDesc into the current GL back buffer.
    gw/gh = game screen size, ww/wh = window client size. Returns 1 if drawn. */
 extern int g_aa_samples;       /* antialiasing samples of the picture the next view is drawn to; 0 = none */
+extern float w3d_clear_rgb[3]; extern int w3d_clear_due;      /* what a level's view is cleared to; set once a frame */
 int  w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh);
 #endif

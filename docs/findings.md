@@ -993,3 +993,14 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 - The originals are in psycho.rez (`tools/collect_crosshairs.py` copies them out): default and triangle, 8 each, 16 x 16; no custom. Grey (191), red (223, 0, 41), green (0, 159, 98); triangle: red (255, 0, 0).
   The triangle's neutral.pcx is the very same file as the default's (so are both `_center` pictures and the timer): aiming at nothing it shows the default cross. The original's artwork, not a fallback.
   Since proxy v30 `gamefix_triangle` uses our `triangle_neutral.pcx` for that one picture, unless there is a `triangle\neutral.pcx` in the game folder.
+
+## The screen's clear colour: black sky in a foggy level (26 Dec 2026, renderer test 112)
+- **Paul's bug**: Waste Wharf 1 (the Celestial's first level) is thick grey-white fog in the original, sky included. Ringmaster fogged the level and left the sky black.
+- The renderer's Clear (`0x1001bd00`) has a **third argument**: float rgb[3], 0..1, NULL = black. client.exe passes it on (`0x1cac054`). Every frame cshell calls ClearScreen(NULL, 3, camera +0x57c)
+  (`0x200e2c30`), and its fog function (`0x200d2aa0`) sets that colour to FogR/G/B / 256, or to 0 0 0 when fog goes off. So wherever no sky is drawn, the fog's colour shows. Ringmaster took two arguments.
+- Now the level's view starts from that colour (`w3d_clear_rgb`), at every 3D resolution. Black with `[Display] Fog=0`. The log has `Clear: colour`.
+- Not seen in the level itself: the level files weren't in the workspace, so that this level draws no sky there is inferred from the black.
+
+## Windows that break (CWindow, object.lto), for "a window shows its broken state" (26 Dec 2026, open)
+- A window is one brush model. Breaking (`0x100483b0`) and hiding (`0x10048620`) take away flags 0x2001 (visible, and hit by rays); reset (`0x10048580`) and show (`0x10048670`) give them back. +0x279 = broken, +0x154 = hidden.
+  So a "broken" picture is something else that shows once the intact brush is hidden, or in front of it. Which of the two happens in Waste Wharf 1 needs a snapshot with the fault on screen.

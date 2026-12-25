@@ -361,6 +361,14 @@ int main(int argc, char **argv)
             averaged(); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); w3d_render_scene(desc, 512, 512, 512, 512);
             at(0, 0); check(c[i].what, is(c[i].r, c[i].g, c[i].b));
         }
+        /* no sky at all: black, or the colour the game has the screen cleared to; once a frame */
+        *(uint32_t *)(desc + 0xa4) = 0; t_fog[0] = 1; t_fog[1] = 1; t_fog[2] = 4000;
+#define SCENE averaged(); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); w3d_render_scene(desc, 512, 512, 512, 512); at(0, 0)
+        w3d_clear_rgb[0] = w3d_clear_rgb[1] = 100 / 255.0f; w3d_clear_rgb[2] = 200 / 255.0f;
+        w3d_clear_due = 1; SCENE; check("no sky: the colour the game clears to (the fog's)", is(100, 100, 200) && !w3d_clear_due);
+        SCENE; check("not again for a second view in the frame", is(0, 0, 0));
+        g_fog_setting = 0; w3d_clear_due = 1; SCENE; check("no sky and [Display] Fog=0: black", is(0, 0, 0)); g_fog_setting = 1;
+        *(uint32_t *)(desc + 0xa4) = 1; w3d_clear_due = 1; t_fog[0] = 0; SCENE; check("a sky covers the clear colour", is(200, 200, 200));
     }
     if (g_ms) aa_tests();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

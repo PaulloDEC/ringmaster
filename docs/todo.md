@@ -471,3 +471,7 @@ Options sorted with Paul (his sheet "Ringmaster launcher options"): 32 core, 47 
 
 ## Crosshairs (23 Dec): build 78 (proxy v29, launcher test 31): ours confirmed by Paul (23 Dec)
 Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corners, Cross, Dot, T-shape. A folder in interface\crosshairs with a neutral.pcx is a crosshair (readme.txt there). Possible later: a picture of the choice in the launcher.
+
+## 26 Dec, build 80 (renderer test 112)
+- Black sky in Waste Wharf 1's fog: the game's clear colour is used now (findings.md, "The screen's clear colour"). TO BE CONFIRMED by Paul in the level.
+- Purple window at the start of Waste Wharf 1 sometimes shows its broken state where the original shows it whole: OPEN, waiting for a snapshot with the fault on screen (and workspace zip 3, the levels).

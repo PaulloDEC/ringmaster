@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 111 (unused test switches removed)"
+#define REN_VERSION "Ringmaster renderer test 112 (levels start from the fog colour, not black)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1139,6 +1139,7 @@ static void present(void)
     perf_frame_done();
 
     os_new_frame();
+    w3d_clear_due = 1;           /* a frame the game doesn't clear keeps the last colour */
     pm_gpu_begin();
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
     glViewport(0, 0, ww, wh);
@@ -1312,7 +1313,7 @@ static void *__cdecl r_CreateContext(void *init)
 }
 static void __cdecl r_DeleteContext(void *c)          { CALL_LOG("DeleteContext", "%p", c); w3d_forget_world(); g_shot_ok = 0; free(c); }
 
-static void __cdecl r_Clear(LTRect *r, uint32_t flags)
+static void __cdecl r_Clear(LTRect *r, uint32_t flags, const float *rgb)     /* rgb: 0..1, NULL = black */
 {
     CALL_LOG("Clear", "rect %p (%d,%d,%d,%d) flags %u", (void *)r,
              r ? r->x1 : 0, r ? r->y1 : 0, r ? r->x2 : 0, r ? r->y2 : 0, flags);
@@ -1321,6 +1322,13 @@ static void __cdecl r_Clear(LTRect *r, uint32_t flags)
         if (flags < 32 && !(seen & (1u << flags))) { seen |= 1u << flags; logf_("Clear: first use of flags %u", flags); }
     }
     if (!(flags & 1) || !g_screen) return;
+    {
+        float c[3] = { 0, 0, 0 };
+        if (rgb) for (int k = 0; k < 3; k++) { int v = (int)(rgb[k] * 255.0f); c[k] = (v < 0 ? 0 : v > 255 ? 255 : v) / 255.0f; }
+        static int logged;
+        if (memcmp(c, w3d_clear_rgb, sizeof c) && logged < 40) { logged++; logf_("Clear: colour %.0f %.0f %.0f", c[0] * 255, c[1] * 255, c[2] * 255); }
+        memcpy(w3d_clear_rgb, c, sizeof c); w3d_clear_due = 1;
+    }
     g_drawn2d = 1;
     int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;
     if (r) { x1 = r->x1; y1 = r->y1; x2 = r->x2; y2 = r->y2; }

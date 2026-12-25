@@ -75,7 +75,7 @@ camera/FOV, HUD).
 | +0x74 | `0x10025880` | SetMasterPalette | "Unable to set master palette" |
 | +0x78 | `0x10020300` | CreateContext(RenderContextInit*) (allocates 0x448) | |
 | +0x7c | `0x10020360` | DeleteContext | |
-| +0x80 | `0x1001bd00` | Clear(Rect*, flags: 1 colour, 2 depth) — "ClearScreen" | |
+| +0x80 | `0x1001bd00` | Clear(Rect*, flags: 1 colour, 2 depth, float rgb[3] or NULL = black) — "ClearScreen" | |
 | +0x84 | `0x10020980` | Start3D | |
 | +0x88 | `0x100209b0` | End3D | |
 | +0x8c | `0x100209e0` | IsIn3D | returns flag `0x10167240` |

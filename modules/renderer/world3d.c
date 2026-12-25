@@ -3631,6 +3631,10 @@ static int draw_object_list(const uint8_t *desc, int gw, int gh, int ww, int wh)
 typedef struct { int on; float nearz, farz, sky_near, sky_far, rgb[3]; } Fog;
 static Fog g_fog;
 int g_fog_setting = 1;        /* [Display] Fog */
+/* What a level's view starts as. The game has the screen cleared every frame to a colour it passes along (r_Clear's third
+   argument, d3d.ren 0x1001bd00), and cshell makes that the fog's (0x200d2aa0, 0x200e2c30). A level without a sky, or with
+   gaps in it, shows it there. 0..1; once a frame, before the level. */
+float w3d_clear_rgb[3]; int w3d_clear_due;
 static void fog_apply(int sky, int black)
 {
     if (!g_fog.on) { glDisable(GL_FOG); return; }
@@ -3798,6 +3802,13 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glViewport(vx, vy, vw, vh);
     glEnable(GL_SCISSOR_TEST);
     glScissor(vx, vy, vw, vh);
+    if (w3d_clear_due && g_fog_setting) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(w3d_clear_rgb[0], w3d_clear_rgb[1], w3d_clear_rgb[2], 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glClearColor(0, 0, 0, 1);
+    }
+    w3d_clear_due = 0;
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
     {

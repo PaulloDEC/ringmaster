@@ -135,6 +135,13 @@ int main(void)
         check("the panel is antialiased, at the window's size", panel);
         check("panel over an antialiased low level", px(g, 20, 100, 255, 255, 0) && px(g, 200, 100, 0, 0, 255)); free(g);
     }
+    {   /* the engine's clear: the colour is its third argument, or none = black */
+        static uint16_t scr[64 * 48]; uint16_t *was = g_screen; int gw = g_w, gh = g_h; float c[3] = { 211 / 256.0f, 219 / 256.0f, 0 };
+        g_screen = scr; g_w = 64; g_h = 48; w3d_clear_due = 0; r_Clear(NULL, 3, c);
+        check("clear colour kept", w3d_clear_due && fabsf(w3d_clear_rgb[0] * 255 - 210) < .01f && fabsf(w3d_clear_rgb[1] * 255 - 218) < .01f && w3d_clear_rgb[2] == 0);
+        r_Clear(NULL, 2, c); r_Clear(NULL, 1, NULL); check("no colour given: black", w3d_clear_rgb[0] == 0 && w3d_clear_rgb[1] == 0);
+        g_screen = was; g_w = gw; g_h = gh;
+    }
     /* dithering: a slope of 6 steps of brightness across the window, as dark fog, then colours 8 bits can hold
        (exact with a card that rounds to 10 bits; Mesa's software drawing cuts off below 1/4 brightness) */
     for (int i = 0; i < 4; i++) for (int aa = 0; aa <= 2; aa += 2) {
