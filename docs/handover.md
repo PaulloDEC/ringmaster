@@ -21,7 +21,7 @@ Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5
 
 ## Where things stand
 - Music: our player everywhere by default (Paul, 23 Dec, after listening on his PC; may be walked back after more playtesting). DirectMusic is an option (`[Sound] MusicPlayer` 0 ours, 2 DirectMusic; also in the launcher's Sound tab). Matches in all 46 pieces.
-- Deck, confirmed by Paul: music plays, HUD crisp, controller works without the launch option. Launcher there: font, outlines and scroll bars confirmed (23 Dec).
+- Deck, confirmed by Paul: updating there, by replacing the exe in the game folder (26 Dec; first install untested, see installer.md); music plays, HUD crisp, controller works without the launch option. Launcher there: font, outlines and scroll bars confirmed (23 Dec).
 - Build 76, confirmed by Paul (23 Dec): sky fog in the Beastmaster intro, dithering (banding practically gone, no change in performance), lightning bolts, old blood splats gone after loading a save in the same level.
 
 ## Waiting for Paul

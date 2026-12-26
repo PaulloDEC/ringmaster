@@ -54,4 +54,6 @@ pack (test builds) is only the launcher. The program is not signed: SmartScreen 
 - `test/wine/inst_test.py` on real files: each kind of folder, a failure at each of the 31 steps, a stopped update, undo, a damaged download, a file
   in use, VirtualStore. Every file compared before and after.
 - By hand under Wine: the window, the handover to the installed copy, removal, the elevated copy (`-DRM_TEST_ELEVATE`).
+- On a real Steam Deck (Paul, 26 Dec 2026): the new exe put over the old one inside the game folder and started through Steam updated itself and the game's files. A first install on a
+  game without Ringmaster hasn't been tried there; it runs the same code as an update, and passes under Wine. Getting the original game onto Linux without Windows (its own CD installer) is untested too.
 - Not testable here: real UAC and folder rights, SmartScreen, antivirus programs, the real psycho.rez (a stand-in took its place).
