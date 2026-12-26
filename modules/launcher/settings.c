@@ -72,6 +72,10 @@ Setting g_settings[] = {
       "frames below the screen's highest refresh rate (117 for 120 Hz, for example): frames then reach the screen sooner. "
       "Ringmaster's own cap holds the rate exactly (the engine's MaxFPS lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
       "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
+    R(TAB_DISPLAY, "Timing", "Reduce black flashes", "For large black flashes with a checkered edge, seen now and then with some graphics "
+      "drivers. On: the screen is cleared at the last moment, so a frame shown too early holds the previous picture "
+      "and not black. The finished picture is the same either way.",
+      "Display", "LateClear", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
     G(TAB_DISPLAY, "Timing", "Smooth turning", "Characters turn smoothly in cutscenes and in play. The original smooths how they move, but "
       "turns them in up to 30 jumps a second.", "SmoothTurns", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
     R(TAB_DISPLAY, "Switching away", "Overscan by one pixel", "On: the fullscreen window is one pixel taller than the "

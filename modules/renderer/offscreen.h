@@ -13,6 +13,9 @@ void os_begin(int ww, int wh, int full, int *rw, int *rh);
 void os_end(int ww, int wh);
 int  os_samples(void);                      /* antialiasing where drawing goes now: samples a pixel, 0 = none */
 void os_new_frame(void);                    /* after the swap */
+/* The window still holds an old frame and must be black (or covered) before anything is drawn into it. */
+void os_black_due(void);
+void os_black_now(void);                    /* makes it black, if that is still due */
 void os_gl_lost(void);                      /* before the GL context goes */
 void os_last(int *w, int *h, int *aa);      /* the last level's 3D size and antialiasing, for the frame monitor */
 #endif

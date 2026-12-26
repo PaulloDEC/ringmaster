@@ -481,6 +481,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 - Tooltip text in the menus: letters no longer run together.
 
 ## 26 Dec, smoothness (findings.md, end)
-- Launcher test 32: the Frame-rate cap's tooltip tells G-Sync/FreeSync users to stay a few frames below the maximum. For the next build (83); not worth one alone.
+- Launcher test 32: the Frame-rate cap's tooltip tells G-Sync/FreeSync users to stay a few frames below the maximum. In build 83.
 - Decided by Paul: no new way of presenting frames (DXGI) for now, nothing risky in the rendering; no automatic cap.
-- Offered, not approved: clearing the window to black just before the final picture instead of right after the swap (black flashes, findings.md).
+- Build 83, renderer test 115, TO BE CONFIRMED: the window is cleared late (`[Display] LateClear`, default 1; launcher: Display, "Reduce black flashes", advanced). For the black flashes with NVIDIA's layered method (findings.md).
+  Paul played a whole level without any, before this change, with no other windows open: what sets them off is unknown. If it helps, Invaluable could have the same.

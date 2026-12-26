@@ -256,6 +256,18 @@ static void quad(float u, float v)
     glEnd();
 }
 
+/* [Display] LateClear: the window isn't cleared right after the swap but only before the first drawing into it, and
+   not at all when the 3D view's picture covers it. */
+static int g_black;
+void os_black_due(void) { g_black = 1; }
+void os_black_now(void)
+{
+    if (!g_black) return;
+    g_black = 0;
+    glDisable(GL_SCISSOR_TEST); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+}
+
 void os_begin(int ww, int wh, int full, int *rw, int *rh)
 {
     *rw = ww; *rh = wh;
@@ -265,6 +277,7 @@ void os_begin(int ww, int wh, int full, int *rw, int *rh)
     if (g_active && (g_p != want || want->direct)) os_end(ww, wh);     /* over what the other picture holds so far */
     g_p = want;
     if (want->direct) {                         /* straight into the window */
+        os_black_now();
         g_windrawn = 1;
         if (!full) { g_lastw = ww; g_lasth = wh; g_lastaa = 0; }
         return;
@@ -323,7 +336,7 @@ static int plain_program(void)
 void os_end(int ww, int wh)
 {
     if (!g_active) return;
-    g_active = 0; g_windrawn = 1;
+    g_active = 0; g_windrawn = 1; g_black = 0;     /* covers the whole window */
     if (g_p->msfb) {                               /* the samples of each pixel -> their average */
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

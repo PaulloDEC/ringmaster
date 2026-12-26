@@ -1039,3 +1039,5 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
 - **Black flashes with layered** (Paul, in Ringmaster, Invaluable and other community ports, not in commercial games): the bottom half or third black for moments, with a checkerboard of black squares at the edge, a few seconds at a time, minutes
   apart; not seen with native. The driver goes back to layered after every restart. **A guess, not tested**: the screen shows a frame before the graphics card has finished it. The card draws in square tiles, and `present()` clears the window to
   black right after the swap and fills it only at the very end of the next frame, so an unfinished one would be black with a tiled edge.
+- Since test 115 (`LateClear`): after the swap only the depth is cleared. The window goes black just before the first drawing into it (`os_black_now`), and not at all when the 3D view's own picture covers it (`os_end`), which is the usual case
+  (antialiasing, dithering or another 3D resolution). A frame shown early would then hold an older picture. How frames are handed to the driver is unchanged.

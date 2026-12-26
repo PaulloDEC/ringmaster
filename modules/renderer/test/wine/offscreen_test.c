@@ -10,7 +10,10 @@ static BOOL shown(HDC dc)
 {
     if (g_shw) { free(g_shown); g_shown = malloc(g_shw * g_shh * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1);
                  glReadBuffer(GL_BACK); glReadPixels(0, 0, g_shw, g_shh, GL_RGB, GL_UNSIGNED_BYTE, g_shown); }
-    return SwapBuffers(dc);
+    BOOL r = SwapBuffers(dc);
+    /* what the window holds after a swap is anyone's guess: make sure it never shows */
+    glDisable(GL_SCISSOR_TEST); glColorMask(1, 1, 1, 1); glClearColor(1, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT);
+    return r;
 }
 #define SwapBuffers shown
 #include "../../ren_main.c"
@@ -47,7 +50,8 @@ static int t_aa, t_dither;
 static void newframe(const char *spec, int filter)
 {
     os_init(spec, filter, t_aa, t_dither, tlog); os_new_frame();
-    glViewport(0, 0, WW, WH); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+    glViewport(0, 0, WW, WH); glClearColor(g_late_clear, 0, g_late_clear, 1); glClear(GL_COLOR_BUFFER_BIT);
+    if (g_late_clear) os_black_due();
 }
 /* a slanted edge: how many different greys along it */
 static int greys(const uint8_t *p) { int seen[256] = { 0 }, n = 0; for (int i = 0; i < WW * WH; i++) seen[p[i * 3]] = 1; for (int i = 1; i < 255; i++) n += seen[i]; return n; }
@@ -57,8 +61,10 @@ static void APIENTRY few(GLenum t, GLsizei n, GLenum f, GLsizei w, GLsizei h) { 
 static GLenum APIENTRY refuse(GLenum t) { (void)t; GLint w; glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w); return w > 700 ? 0x8CDD : 0x8CD5; }
 static GLenum APIENTRY refuse_fine(GLenum t) { (void)t; GLint f; glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &f); return f == 0x8059 ? 0x8CDD : 0x8CD5; }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    g_late_clear = argc > 1;       /* any argument: [Display] LateClear=1 */
+    printf("late clear %d\n", g_late_clear);
     setvbuf(stdout, NULL, _IONBF, 0);
     WNDCLASSA wc = { 0 }; wc.lpfnWndProc = DefWindowProcA; wc.lpszClassName = "ot"; RegisterClassA(&wc);
     g_hwnd = CreateWindowA("ot", "ot", WS_POPUP | WS_VISIBLE, 0, 0, WW, WH, NULL, NULL, NULL, NULL);
@@ -202,6 +208,20 @@ int main(void)
         flat(-1, -1, 1, 1, 1, 1, 1); present();
         int dark = 0; for (int k = 0; k < WW * WH * 3; k++) dark += g_shown[k] < 250;
         printf("  %d dark\n", dark); check("no dark rim where the view meets the page", dark == 0);
+    }
+    /* frames with no 3D view, and a view straight into the window over part of it: black where nothing is drawn */
+    for (int m = 0; m < 3; m++) {
+        t_aa = 0; t_dither = 0; newframe("100", 1); g_ui_filter = 1;
+        for (int n = 0; n < 3; n++) {
+            fill16(g_screen, WW * 2, WW, WH, 0, 0, WW, WH, KEY565);
+            if (m) fill16(g_screen, WW * 2, WW, WH, 0, 0, 80, 60, 0xFFFF);
+            if (m == 2) { os_begin(WW, WH, 0, &w, &h); flat_state(w, h); flat(0, -1, 1, 1, 0, 1, 0); }
+            present();
+            char b[90]; snprintf(b, sizeof b, "%s, frame %d", m == 0 ? "nothing drawn: black" : m == 1 ? "2D only: black round it" : "view straight into the window: black round it", n + 1);
+            check(b, px(g_shown, 100, 20, 0, 0, 0) && px(g_shown, 300, 20, 0, m == 2 ? 255 : 0, 0) && px(g_shown, 20, 220, m ? 255 : 0, m ? 255 : 0, m ? 255 : 0));
+        }
+        uint8_t *after = grab(WW, WH);
+        check(g_late_clear ? "after the swap the old frame stays" : "after the swap: black", px(after, 100, 20, 255 * g_late_clear, 0, 255 * g_late_clear)); free(after);
     }
     g_shw = 0;
     g_pm_on = 1; for (int i = 0; i < 8; i++) { pm_gpu_begin(); busy(WW, WH); pm_gpu_end(); SwapBuffers(g_hdc); } pm_gpu_begin(); pm_gpu_end();

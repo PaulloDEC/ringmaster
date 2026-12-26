@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 114 (one fog colour for sprites and flares; fogged portal frames)"
+#define REN_VERSION "Ringmaster renderer test 115 (window cleared late)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -959,6 +959,7 @@ static void gamma_pass(int ww, int wh)
    into a level. The original read the picture then on the monitor. We can't rely on reading that back, so the
    middle 4:3 part of the last frame of a level is kept in a texture, renewed a few times a second. */
 static GLuint g_shot_tex; static int g_shot_w, g_shot_h, g_shot_ok; static double g_shot_at;
+static int g_late_clear = 1;                /* [Display] LateClear */
 static int g_level_frame;                   /* this frame shows a level */
 static struct { char file[MAX_PATH]; int w, h; } g_shot_ask;    /* wanted before there was one */
 
@@ -1059,6 +1060,7 @@ static void present(void)
     g_drawn2d = 0;
 
     os_end(ww, wh);              /* the 3D view, if it has its own resolution */
+    os_black_now();              /* a frame without one */
     {   /* [Display] PictureShape: a view sliding out of the picture (the information panel's ball) used to be
            cut off by the edge of the screen; the bars beside the picture must do it now */
         UiRect p = ui_fit((double)g_w / g_h, ww, wh);
@@ -1144,7 +1146,8 @@ static void present(void)
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
     glViewport(0, 0, ww, wh);
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (g_late_clear) { os_black_due(); glClear(GL_DEPTH_BUFFER_BIT); }     /* black only when it's needed: see findings.md, black flashes */
+    else glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
 /* ------------------------------------------------------------ functions */
@@ -1250,6 +1253,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         g_frame_cap = (int)GetPrivateProfileIntA("Display", "FrameCap", 0, ini);
+        g_late_clear = (int)GetPrivateProfileIntA("Display", "LateClear", 1, ini) != 0;
+        logf_("window clear: %s", g_late_clear ? "late" : "right after the swap");
         { extern int g_weapon_fov; g_weapon_fov = (int)GetPrivateProfileIntA("Display", "WeaponFOV", 0, ini); }
         { extern int g_chrome_fallback; g_chrome_fallback = (int)GetPrivateProfileIntA("Display", "ChromeFallback", 1, ini); }
         if (g_frame_cap < 0 || g_frame_cap > 1000) g_frame_cap = 0;
