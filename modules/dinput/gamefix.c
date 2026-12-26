@@ -246,8 +246,21 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     return m;
 }
 
+/* ---- tooltips and other text drawn by Windows. The engine draws it with TextOut into a picture of its own and then paints
+ * every pixel that isn't quite black (client.exe 0x1d19be0). Windows 98 drew letters with hard edges; today's smooths them, so
+ * the faint edges became solid too and the letters ran together. Ask for hard edges. */
+typedef HFONT (WINAPI *PFN_CreateFontA)(int, int, int, int, int, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPCSTR);
+static PFN_CreateFontA g_font;
+HFONT WINAPI gamefix_font(int h, int w, int esc, int ori, int wt, DWORD it, DWORD un, DWORD st, DWORD cs, DWORD op, DWORD cp, DWORD q, DWORD pf, LPCSTR face)
+{
+    (void)q;
+    return g_font(h, w, esc, ori, wt, it, un, st, cs, op, cp, NONANTIALIASED_QUALITY, pf, face);
+}
+int gamefix_fonts(void) { void *was = iat_replace("GDI32.dll", "CreateFontA", (void *)gamefix_font); if (was && was != (void *)gamefix_font) g_font = (PFN_CreateFontA)was; return g_font != NULL; }
+
 void gamefix_install(const char *ini)
 {
+    logf_("[game] text drawn by Windows: %s", gamefix_fonts() ? "hard edges" : "left alone (no such import)");
     BYTE *exe = (BYTE *)GetModuleHandleA(NULL);
     if (GetPrivateProfileIntA("Sound", "SmoothPanning", 1, ini))
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");

@@ -2459,7 +2459,12 @@ static unsigned draw_sprites(void)
         const uint8_t *o = g_sprites[i];
         uint32_t ofl = *(const uint32_t *)(o + 40);
         if (((o[118] == 3 && (ofl & 0x80)) ? 1 : 0) != pass) continue;
-        if (o[118] == 8) { n += draw_ribbons(o); continue; }
+        if (o[118] == 8) {          /* line systems: no fog (0x10027890) */
+            GLboolean fog = glIsEnabled(GL_FOG); if (fog) glDisable(GL_FOG);
+            n += draw_ribbons(o);
+            if (fog) glEnable(GL_FOG);
+            continue;
+        }
         if (o[118] == 10) {
             n += draw_canvas(o);
             /* restore the sprite pass's state */
@@ -3008,7 +3013,7 @@ static void draw_mirrors(const uint8_t *world, const uint8_t *bsp)
         unsigned first = g_spr_first;
         g_spr_first = g_nsprites;             /* keep the main view's sprites for later */
         { int ph = g_wm_phase; g_wm_phase = 0; draw_world_models(world, bsp, &dr, &li); g_wm_phase = ph; }
-        fog_apply(0, !g_sprite_blend);
+        fog_apply(0, 0);
         draw_sprites();
         g_spr_first = first;
         glDisable(GL_FOG);
@@ -3923,6 +3928,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     g_wm_phase = 2;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     draw_mirrors(world, bsp);
+    fog_apply(0, 0);             /* it ends with the fog off; the see-through frame round a portal is fogged like the rest */
     if (world != g_decal_world) { decals_reset(); g_decal_world = world; g_env_frames = 0; }
     chrome_fallback();
     {   /* Pass_PolygonDecals: after the solid scene, before the see-through models */
@@ -3936,7 +3942,9 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     g_wm_phase = 4;
     nobj += draw_world_models(world, bsp, &drawn, &lit);
     g_wm_phase = 0;
-    fog_apply(0, !g_sprite_blend);       /* glows fade to nothing, not to the fog colour */
+    /* Sprites get the fog's own colour, added ones too: the original has one fog colour for everything (0x1001f230), so
+       far flames in a pale fog are white. Fading them to black made smudges of the blended ones, such as lens flares. */
+    fog_apply(0, 0);
     unsigned nspr = draw_sprites();
     glDisable(GL_FOG);
     if (g_close_seen) {
@@ -3960,7 +3968,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         g_wm_phase = 3;
         nobj += draw_world_models(world, bsp, &drawn, &lit);
         g_wm_phase = 0;
-        fog_apply(0, !g_sprite_blend);
+        fog_apply(0, 0);
         nspr += draw_sprites();
         glDisable(GL_FOG);
         g_close_pass = 0;

@@ -62,6 +62,19 @@ static int __attribute__((noinline)) lightning(BYTE *cs, int type, int obj1, int
     return mgr.n;
 }
 
+/* the engine's way with text (client.exe 0x1d199b0, 0x1d19be0): how many pixels of a tooltip come out solid? */
+extern HFONT WINAPI gamefix_font(int, int, int, int, int, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPCSTR);
+static int text_pixels(HFONT f, int *mixed, const char *out)
+{
+    BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), 160, -16, 1, 16, 0, 0, 0, 0, 0, 0 } }; WORD *px = NULL; int n = 0; HDC dc = CreateCompatibleDC(NULL);
+    HBITMAP bm = CreateDIBSection(dc, &bi, 0, (void **)&px, NULL, 0); HGDIOBJ ob = SelectObject(dc, bm), of = SelectObject(dc, f);
+    SetTextColor(dc, 0xffffff); SetBkColor(dc, 0); TextOutA(dc, 0, 0, "Quit The Nightmare Child.", 25); GdiFlush(); *mixed = 0;
+    FILE *o = out ? fopen(out, "wb") : NULL; if (o) fprintf(o, "P5 160 16 255\n");
+    for (int i = 0; i < 160 * 16; i++) { n += px[i] != 0; *mixed += px[i] && px[i] != 0x7fff; if (o) fputc(px[i] ? 0 : 255, o); }
+    if (o) fclose(o);
+    SelectObject(dc, of); SelectObject(dc, ob); DeleteObject(bm); DeleteDC(dc); DeleteObject(f); return n;
+}
+
 int main(int argc, char **argv)
 {
     static BYTE me[0x1000]; if (argc < 3) return 2; setvbuf(stdout, NULL, _IONBF, 0);
@@ -109,6 +122,14 @@ int main(int argc, char **argv)
         CHECK(lightning(cs, 0x19, A, B, e, &w) == 1 && w == b, "between two objects as before");
         CHECK(lightning(cs, 0x19, 0, B, e, &w) == 0, "no first object: none, as before");
         CHECK(lightning(cs, 0x1A, 0, 0, e, &w) == 1, "from place to place as before"); CHECK(lightning(cs, 0x1B, A, 0, e, &w) == 1, "from an object to a place as before");
+    }
+    {
+        /* a font Wine smooths at this size (its Arial says no smoothing there; Windows does it all the same) */
+        int m0, m1, n0, n1; CHECK(gamefix_fonts() == 1, "CreateFontA caught"); CHECK(gamefix_fonts() == 1, "a second time does no harm");
+        HFONT (WINAPI *plain)(int, int, int, int, int, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPCSTR) = (void *)GetProcAddress(GetModuleHandleA("gdi32.dll"), "CreateFontA");
+        n0 = text_pixels(plain(12, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, CLEARTYPE_QUALITY, 0, "DejaVu Sans"), &m0, "tip_before.pgm");
+        n1 = text_pixels(CreateFontA(12, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, CLEARTYPE_QUALITY, 0, "DejaVu Sans"), &m1, "tip_after.pgm");
+        CHECK(m0 > 0 && m1 == 0 && n1 < n0, "tooltip text: %d solid pixels smoothed (%d half ones), %d with hard edges (%d half)", n0, m0, n1, m1);
     }
     CHECK(cs != NULL, "cshell.dll loaded for real at %p (error %lu)", cs, cs ? 0 : GetLastError());
     if (cs) {

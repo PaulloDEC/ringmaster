@@ -27,6 +27,15 @@ static void *__cdecl get_tex(void *shared, void *out) { (void)out; return *(void
 static void __cdecl free_tex(void *shared) { (void)shared; }
 static uint8_t *__cdecl pal_colours(void *pal) { return (uint8_t *)pal + 0x18; }
 static void *__cdecl nothing(void) { return NULL; }
+/* the level's fog isn't in the scene: a file fog.txt here, "near far red green blue skynear skyfar", from the log's "fog: on" line */
+static float g_ft[8];
+static void *__cdecl fog_var(const char *n)
+{
+    static const char *const k[8] = { "FogNearZ", "FogFarZ", "FogR", "FogG", "FogB", "SkyFogNearZ", "SkyFogFarZ", "FogEnable" };
+    for (int i = 0; i < 8; i++) if (g_ft[7] && !strcmp(n, k[i])) return &g_ft[i];
+    return NULL;
+}
+static float __cdecl fog_value(void *v) { return *(float *)v; }
 static int here(uint32_t a, uint32_t n) { return !(a & 3) && a + n > a && g_page[a >> 12] && g_page[(a + n - 1) >> 12]; }
 int main(int argc, char **argv)
 {
@@ -56,7 +65,8 @@ int main(int argc, char **argv)
     SetPixelFormat(dc, ChoosePixelFormat(dc, &pf), &pf); wglMakeCurrent(dc, wglCreateContext(dc));
     static uint8_t rs[0x400], desc[0x120]; static uint32_t sky[256];
     *(void **)(rs + 0x04) = (void *)get_tex; *(void **)(rs + 0x08) = (void *)free_tex; *(void **)(rs + 0x10) = (void *)pal_colours;
-    *(void **)(rs + 0x1c) = (void *)nothing; *(void **)(rs + 0x24) = (void *)nothing; *(void **)(rs + 0x28) = (void *)nothing;
+    *(void **)(rs + 0x1c) = (void *)nothing; *(void **)(rs + 0x24) = (void *)fog_var; *(void **)(rs + 0x28) = (void *)fog_value;
+    { FILE *ff = fopen("fog.txt", "r"); if (ff) { int n = 0; while (n < 7 && fscanf(ff, "%f", &g_ft[n]) == 1) n++; g_ft[7] = n == 7; fclose(ff); printf("fog: %s\n", n == 7 ? "yes" : "can't read fog.txt"); } }
     w3d_init(rs, tlog, 1);
     const uint8_t *d = copy_of(strtoul(argv[2], 0, 16), sizeof desc); if (!d) { printf("no SceneDesc there\n"); return 1; }
     memcpy(desc, d, sizeof desc);

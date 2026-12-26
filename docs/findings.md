@@ -1010,3 +1010,14 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 - Now `draw_bsp` draws solid surfaces without the alpha test. The antialiasing of holes on them (`cut_smooth`) is gone with its reason; fences are see-through brushes and were blended already (test 106).
 - Checked by drawing the snapshot again before and after (`scene_replay.c`, which now shows holes in textures whose pixels aren't in the snapshot).
 - Breaking windows (CWindow, object.lto): one brush, shown or hidden (flags 0x2001): break `0x100483b0`, hide `0x10048620`, reset `0x10048580`, show `0x10048670`; +0x279 broken, +0x154 hidden. Not involved here.
+
+## Fog on sprites and portal frames; tooltip text (26 Dec 2026, renderer test 114, proxy v31)
+- **Lens flares glowing black in Waste Wharf 1** (Paul): flares are blended normally (flags 0xa3, no 0x10), but Ringmaster fogged every sprite towards black, a habit of its own for added glows. A flare 1219 away in fog 32-1632 was three
+  quarters black. The original has one fog colour for everything (`0x1001f230`; DrawSky changes only the distances), so blended sprites go to the fog's colour, and added ones have that colour added: Paul's screenshot of the
+  original shows far flames in the pale fog as pure white. Now the same. Line systems are drawn without fog (`0x10027890`), canvases with flag 0x80 too (as before). All sprite textures in three snapshots have an alpha mask, so no squares show.
+  Blending itself was right: 0x10 = source alpha / one, otherwise source alpha / inverse.
+- **Mirror frame not fogged** in the Celestial's fortune teller scene (Paul): the frame round the portal is a see-through world model, drawn after the mirrors, and `draw_mirrors` ends with the fog off (`draw_sky` too). Everything see-through
+  and every decal in a view with a mirror was unfogged. Fog goes back on after it.
+- Checked by drawing both snapshots again; `scene_replay.c` takes the fog from a `fog.txt` now.
+- **Tooltip letters run together** (Paul): the engine draws this text with TextOut (Arial 12 x 5, cshell `0x200240ad`) into its own bitmap and paints every pixel that isn't 0 (client.exe `0x1d19be0`). Windows smooths letters today, so their faint
+  edges became solid. The proxy catches client.exe's CreateFontA and asks for NONANTIALIASED_QUALITY (`gamefix_font`). The original has the same fault on a modern Windows.

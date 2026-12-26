@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 113 (texture holes only on see-through surfaces; levels start from the fog colour)"
+#define REN_VERSION "Ringmaster renderer test 114 (one fog colour for sprites and flares; fogged portal frames)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
