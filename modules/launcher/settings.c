@@ -68,8 +68,9 @@ Setting g_settings[] = {
       "Display", "WeaponFOV", ST_NUMBER, "0", NULL, 0, 170, F_ADVANCED),
     R(TAB_DISPLAY, "Timing", "VSync", "On: in step with the monitor's refresh, no tearing. Off: as fast as possible.",
       "Display", "VSync", ST_COMBO, "1", "1=On|0=Off|-1=Driver decides", 0, 0, 0),
-    R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. Ringmaster's own cap holds the rate exactly "
-      "(the engine's MaxFPS waits in whole milliseconds and lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
+    R(TAB_DISPLAY, "Timing", "Frame-rate cap", "Frames per second, 0 = no cap. With a G-Sync or FreeSync screen, set it a few "
+      "frames below the screen's highest refresh rate (117 for 120 Hz, for example): frames then reach the screen sooner. "
+      "Ringmaster's own cap holds the rate exactly (the engine's MaxFPS lands 5-15 fps short); the Check tab makes sure MaxFPS is off.",
       "Display", "FrameCap", ST_NUMBER, "0", NULL, 0, 1000, 0),
     G(TAB_DISPLAY, "Timing", "Smooth turning", "Characters turn smoothly in cutscenes and in play. The original smooths how they move, but "
       "turns them in up to 30 jumps a second.", "SmoothTurns", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),

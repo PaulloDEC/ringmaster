@@ -13,7 +13,7 @@
 #include "../dinput/padsrc.h"
 #include "setup.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 31)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 32)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_ADVANCED, ID_HIDDEN, ID_SETTING0 = 1000 };

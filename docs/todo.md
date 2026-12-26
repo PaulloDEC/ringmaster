@@ -475,7 +475,12 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 ## 26 Dec, builds 80 and 81 (renderer tests 112, 113)
 - Black sky in Waste Wharf 1's fog, and whole purple windows drawn broken: fixed, confirmed by Paul (26 Dec).
 
-## 26 Dec, build 82 (renderer test 114, proxy v31), TO BE CONFIRMED by Paul
+## 26 Dec, build 82 (renderer test 114, proxy v31), confirmed by Paul
 - Dark lens flares in Waste Wharf 1; far flames in fog are white now, as in the original.
 - The mirror's frame in the Celestial's fortune teller scene is fogged.
 - Tooltip text in the menus: letters no longer run together.
+
+## 26 Dec, smoothness (findings.md, end)
+- Launcher test 32: the Frame-rate cap's tooltip tells G-Sync/FreeSync users to stay a few frames below the maximum. For the next build (83); not worth one alone.
+- Decided by Paul: no new way of presenting frames (DXGI) for now, nothing risky in the rendering; no automatic cap.
+- Offered, not approved: clearing the window to black just before the final picture instead of right after the swap (black flashes, findings.md).

@@ -1021,3 +1021,21 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 - Checked by drawing both snapshots again; `scene_replay.c` takes the fog from a `fog.txt` now.
 - **Tooltip letters run together** (Paul): the engine draws this text with TextOut (Arial 12 x 5, cshell `0x200240ad`) into its own bitmap and paints every pixel that isn't 0 (client.exe `0x1d19be0`). Windows smooths letters today, so their faint
   edges became solid. The proxy catches client.exe's CreateFontA and asks for NONANTIALIASED_QUALITY (`gamefix_font`). The original has the same fault on a modern Windows.
+
+## Smoothness measured with CapFrameX (26 Dec 2026, build 82)
+Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing, VSync on, first level, about 2 minutes a run. "Layered" = NVIDIA Control Panel, Vulkan/OpenGL present method, Prefer layered on DXGI Swapchain.
+
+| Run | frames held for two refreshes, per s | until displayed, median / 95th percentile | presents within 1 ms of the median |
+|---|---|---|---|
+| Native, cap 120 | 2.2 to 2.6 | 11 / 18 ms | 97% |
+| Layered, cap 120 | 0.07 | 2.1 / 9.5 ms | 79% |
+| Layered, cap 120, no overscan | 0.04 | 2.4 / 7.9 ms | 81% |
+| Layered, cap 117 | 0.07 | 0.7 / 1.8 ms | 97% |
+
+- Native goes through the desktop compositor (Composed: Copy with GPU GDI); layered goes straight to the screen (independent flip), with overscan too.
+- The screen refreshes at about 119.95 Hz, so a cap of 120 slowly fills the queue: the delay climbs to 10 ms and drops back. 117 ends that. Variable refresh looks active in the layered runs (inferred from the timing).
+- 3D time on the processor: 4.8 ms average at 120 (no overscan), 3.5 at 117; part of the first was probably waiting for the full queue.
+- Not measured: the engine's clock is timeGetTime in whole ms (client.exe `0x1cc3db0`), so steps are 8 or 9 ms at 120 fps.
+- **Black flashes with layered** (Paul, in Ringmaster, Invaluable and other community ports, not in commercial games): the bottom half or third black for moments, with a checkerboard of black squares at the edge, a few seconds at a time, minutes
+  apart; not seen with native. The driver goes back to layered after every restart. **A guess, not tested**: the screen shows a frame before the graphics card has finished it. The card draws in square tiles, and `present()` clears the window to
+  black right after the swap and fills it only at the very end of the next frame, so an unfinished one would be black with a tiled edge.
