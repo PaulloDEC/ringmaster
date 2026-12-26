@@ -1041,3 +1041,11 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
   black right after the swap and fills it only at the very end of the next frame, so an unfinished one would be black with a tiled edge.
 - Since test 115 (`LateClear`): after the swap only the depth is cleared. The window goes black just before the first drawing into it (`os_black_now`), and not at all when the 3D view's own picture covers it (`os_end`), which is the usual case
   (antialiasing, dithering or another 3D resolution). A frame shown early would then hold an older picture. How frames are handed to the driver is unchanged.
+
+## An active spawner whose top half hasn't risen (26 Dec 2026, R2M2): the game's own behaviour, nothing changed
+- **Paul's report**: a spawner that makes enemies but looks shut. Snapshot: the server's own object is there too, so it isn't the drawing. CSpawner (object.lto, update `0x1009b060`) +0x2b8: 0 dormant, 1 rising, 2 active, 3 dying. This one is 2.
+- Awaken (`0x1009b9f0`) takes gravity (flag 0x20000) off the top and starts it upwards; state 1 (`0x1009b810`) adds 350 a second to its speed until it is 128 above the base **or 3 seconds are up**, then stops it where it is and goes active for good.
+  Its top should be at y 374; it is at 273.5 (closed: 255) and 4 units off to the side.
+- The spawner stands on a walkway between two rails 112 apart, and the top is 112 wide. The snapshot's collision data run through the original code (`tools/physics_replay.py`):
+  nothing in the way: up in 0.77 s at every rate from 10 to 500 fps, and with uneven frames; 0.01 to the side: never moves; a character standing on it: held down for the whole 3 s; a character landing on it on the way up: stopped at 265 to 278.
+- So somebody was probably on it or landed on it as it woke. Not reproduced: the 4 units sideways (perhaps enemies, which appear at y 310, right on a top that is stuck). Not checked in the original game, but this is all original code that Ringmaster doesn't touch.
