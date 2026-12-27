@@ -485,3 +485,6 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 - Decided by Paul: no new way of presenting frames (DXGI) for now, nothing risky in the rendering; no automatic cap.
 - Build 83, renderer test 115, TO BE CONFIRMED: the window is cleared late (`[Display] LateClear`, default 1; launcher: Display, "Reduce black flashes", advanced). For the black flashes with NVIDIA's layered method (findings.md).
   Paul played a whole level without any, before this change, with no other windows open: what sets them off is unknown. If it helps, Invaluable could have the same.
+
+## 27 Dec, build 84 (renderer test 116), TO BE CONFIRMED by Paul
+- R2M2, end-of-level mirror: an empty frame until alt-tab. R2M2, a broken picture in front of a glass case. Both redrawn from his snapshots before and after (findings.md, end).

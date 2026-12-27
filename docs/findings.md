@@ -1049,3 +1049,12 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
 - The spawner stands on a walkway between two rails 112 apart, and the top is 112 wide. The snapshot's collision data run through the original code (`tools/physics_replay.py`):
   nothing in the way: up in 0.77 s at every rate from 10 to 500 fps, and with uneven frames; 0.01 to the side: never moves; a character standing on it: held down for the whole 3 s; a character landing on it on the way up: stopped at 265 to 278.
 - So somebody was probably on it or landed on it as it woke. Not reproduced: the 4 units sideways (perhaps enemies, which appear at y 310, right on a top that is stuck). Not checked in the original game, but this is all original code that Ringmaster doesn't touch.
+
+## An empty mirror and a picture in front of the glass (27 Dec 2026, R2M2, renderer test 116): both ours
+- **Mirror**: `mirror_scan` remembered at most 64 pieces of level (BSPs); R2M2 has 122. After 64 had been seen, a new piece's mirror was never found, and as mirror surfaces are left to `draw_mirrors`, nothing was drawn: an empty frame.
+  Alt-tab emptied the list. Now a table of 4096 by address. Any level with more than 64 pieces could lose its end mirror, depending on the way walked.
+- **Picture**: broken pictures (`ct_pict2`) and glass cases (`ct_glassreinforced`) are see-through world models. `draw_see_through` draws the solid part before all glass, with the alpha test telling the two parts apart. `draw_decals` left the alpha test off,
+  so from the first splat in a level onwards every see-through world model was drawn whole, twice, in list order: the picture on top of the glass, and holes in fences wrote depth. The fence fix of 22 Dec was undone by blood in the same way.
+  Now `draw_decals` puts the state back and `wm_blend_begin` sets the alpha test itself.
+- Soft edges and glass against glass are still in list order, as in the original (`0x10030ce0`).
+- In a replay (`scene_replay.c`), splats aren't in the snapshot's scene: set `g_ndecal` to 1 to see what they change.

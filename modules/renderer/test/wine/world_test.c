@@ -253,6 +253,9 @@ int main(int argc, char **argv)
         lm_free(); mirror_forget();
         *(uint32_t *)(surf[3] + 0x4c) = sky ? 0x10 : 0x14;
         frame(); g_nmirrors = 0; mirror_collect(bsp, NULL); check("mirror found", g_nmirrors == 1);
+        {   static uint8_t others[1000][0x80]; mirror_forget(); int same = 1;
+            for (int q = 0; q < 1000; q++) same &= mirror_scan(others[q])->n == 0;
+            g_nmirrors = 0; mirror_collect(bsp, NULL); check("and after a thousand other pieces of level", same && g_nmirrors == 1 && mirror_scan(bsp) == mirror_scan(bsp)); }
         draw_mirrors(world, bsp);
         at(0, 0);
         if (sky == 1) check("inside the sky rectangle: not the room", !is(0, 0, 200));
@@ -306,6 +309,8 @@ int main(int argc, char **argv)
                 *(uint32_t *)(bsp + 0x50) = 0; frame(); *(uint32_t *)(bsp + 0x50) = 1;
                 glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f);
                 unsigned a = 0, l = 0; static uint8_t obj[0x200];
+                g_ndecal = 1; draw_decals(); g_ndecal = 0;          /* a splat just before (test 116) */
+                if (!two && !k) check("splats leave the drawing state alone", glIsEnabled(GL_ALPHA_TEST) && !glIsEnabled(GL_BLEND));
                 g_wm_phase = 5; draw_see_through(obj, world, bsp, &a, &l); g_wm_phase = 4; draw_see_through(obj, world, bsp, &a, &l); g_wm_phase = 0;
                 glDisable(GL_ALPHA_TEST);
                 if (two) { glDisable(GL_TEXTURE_2D); glColor4f(1, 0, 0, 1); glBegin(GL_QUADS); glVertex3f(-30, -30, 150); glVertex3f(30, -30, 150); glVertex3f(30, 30, 150); glVertex3f(-30, 30, 150); glEnd(); glColor4f(1, 1, 1, 1); }

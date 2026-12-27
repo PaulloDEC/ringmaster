@@ -1,11 +1,11 @@
-# Handover (26 Dec 2026, build 83)
+# Handover (27 Dec 2026, build 84)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
 ## What it is
 Ringmaster, Paul's (PaulloDEC) modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
-- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 115)
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 116)
 - `modules/dinput`: `dinput.dll` (proxy v31): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
 - `modules/launcher`: `Ringmaster.exe` (test 32), all settings and bindings, installer, removal
 

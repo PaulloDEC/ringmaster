@@ -2404,6 +2404,9 @@ static void decal_keep(void *shared, const uint8_t *rgba, const DecalV *v, int n
 static unsigned draw_decals(void)
 {
     if (!g_ndecal) return 0;
+    /* everything goes back as it was: with the alpha test left off, see-through world models lost their two parts
+       (draw_see_through) as soon as there was one splat, and came out on top of the glass in front of them */
+    GLboolean at = glIsEnabled(GL_ALPHA_TEST), bl = glIsEnabled(GL_BLEND), cf = glIsEnabled(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
     glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2427,6 +2430,9 @@ static unsigned draw_decals(void)
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDepthMask(GL_TRUE);
+    if (at) glEnable(GL_ALPHA_TEST);
+    if (!bl) glDisable(GL_BLEND);
+    if (cf) glEnable(GL_CULL_FACE);
     return n;
 }
 
@@ -2681,18 +2687,19 @@ static unsigned draw_particle_systems(void)
  * (clipped to the room side), then lay the mirror's own texture on top if it has alpha.
  */
 typedef struct { const uint8_t *bsp; int n; uint32_t idx[8]; } MirrorCache;
-static MirrorCache g_mcache[64]; static int g_nmcache;
+static MirrorCache g_mcache[4096];       /* by address: a level has well over a hundred pieces (R2M2: 122), and a mirror left out is an empty frame */
 typedef struct { const uint8_t *poly; float xf[16]; int has_xf; } Mirror;
 static Mirror g_mirrors[8]; static int g_nmirrors;
 
 static void vsky_forget(void);
-static void mirror_forget(void) { g_nmcache = 0; vsky_forget(); }
+static void mirror_forget(void) { memset(g_mcache, 0, sizeof g_mcache); vsky_forget(); }
 
 static const MirrorCache *mirror_scan(const uint8_t *bsp)
 {
-    for (int i = 0; i < g_nmcache; i++) if (g_mcache[i].bsp == bsp) return &g_mcache[i];
-    if (g_nmcache >= 64) return NULL;
-    MirrorCache *c = &g_mcache[g_nmcache++];
+    unsigned h = (unsigned)(((uintptr_t)bsp >> 3) * 2654435761u) >> 20, tries = 0;
+    while (g_mcache[h].bsp && g_mcache[h].bsp != bsp && ++tries < 64) h = (h + 1) & 4095;
+    MirrorCache *c = &g_mcache[h];
+    if (c->bsp == bsp) return c;            /* 64 taken in a row, which won't happen: this one is looked at again each time */
     c->bsp = bsp; c->n = 0;
     uint32_t npoly = *(const uint32_t *)(bsp + 0x50);
     uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
@@ -3094,12 +3101,13 @@ static int wm_see_through(const uint8_t *o)
    drawn just before left on: source alpha / inverse source alpha. Checked against Paul's
    screenshots: ct_water1 texture x its alpha = (3.6, 54.2, 39.3), ripple spread 11.7 in green;
    vanilla on screen (10.6, 59.1, 51.0), spread 11.7. */
-static GLfloat g_wm_saved_aref;
+static GLfloat g_wm_saved_aref; static GLboolean g_wm_saved_at;
 static void wm_blend_begin(const uint8_t *o)
 {
     static int logged;
     g_bsp_nolm = 1;
     glGetFloatv(GL_ALPHA_TEST_REF, &g_wm_saved_aref);
+    g_wm_saved_at = glIsEnabled(GL_ALPHA_TEST); glEnable(GL_ALPHA_TEST);      /* the two parts depend on it */
     glAlphaFunc(GL_GREATER, 0.0f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -3114,6 +3122,7 @@ static void wm_blend_end(void)
 {
     g_bsp_nolm = 0;
     glAlphaFunc(GL_GREATER, g_wm_saved_aref);
+    if (!g_wm_saved_at) glDisable(GL_ALPHA_TEST);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

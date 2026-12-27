@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 115 (window cleared late)"
+#define REN_VERSION "Ringmaster renderer test 116 (mirrors in big levels; see-through things after blood)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
