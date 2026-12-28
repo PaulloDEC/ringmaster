@@ -1058,3 +1058,12 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
   Now `draw_decals` puts the state back and `wm_blend_begin` sets the alpha test itself.
 - Soft edges and glass against glass are still in list order, as in the original (`0x10030ce0`).
 - In a replay (`scene_replay.c`), splats aren't in the snapshot's scene: set `g_ndecal` to 1 to see what they change.
+
+## Less work a frame (28 Dec 2026, renderer test 117)
+From Transfusion (Blood II, whose renderer is a copy of this one), its test 12. `glstate.h` keeps the OpenGL state instead of asking the driver, what is outside the picture is left out (`points_out`, `box_out`, `ball_out`),
+the level's object lists are walked once a view (`objs_list`), and a particle system is one call. In `world3d.c` every change to a tracked state must go through the macros; use `glMultMatrixf`, not `glTranslatef` or `glRotatef`.
+- **Checked on seven of Paul's snapshots**, 73 directions each (24 round, 3 up and down, and his own), old against new: no pixel differs, also with time running (two have mirrors, one with the player in it). A view test narrowed to 0.8 on purpose shows up at once.
+  With `-DGLS_CHECK` the kept state never differs from the driver's. Not covered: water, cutscenes, character select, intermission, canvases.
+- Average a view, before and after: questions to the driver 222 and under 1 (68 to 501 before; most in the end mirror's room of R2M2), models 68 and 18.
+- **Before, on Paul's PC** (build 84, busy fights, layered, cap 117, 71 s): 3D 5.3 ms on average and up to 6.0 in five seconds, 6.7 to 7.4 of the 8.5 ms busy, 18 pictures on screen for more than 12.5 ms, 76% of presents within 1 ms of the median (97% in the first
+  level), graphics card busy 3.4 ms. The unevenness goes with the processor's time.

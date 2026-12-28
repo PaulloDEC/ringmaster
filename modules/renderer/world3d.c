@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "glstate.h"
 #include <string.h>
 #include "world3d.h"
 #include "ui.h"
@@ -99,6 +100,22 @@ void w3d_init(uint8_t *rs, void (*log)(const char *, ...), int hor_plus)
         g_log("Texture filter: %s (anisotropy up to %.0fx available)", names[f], g_aniso_max);
     }
     g_log("GL multitexture: %s", glActiveTex && glMultiTC2f ? "yes" : "NO (lightmaps off)");
+}
+
+/* Where the time of the 3D view goes: for the log's "3D parts" line. A part begun inside another is taken out of that one. */
+enum { TM_OTHER, TM_LEVEL, TM_LIGHTS, TM_SKY, TM_SHAPES, TM_MODELS, TM_SHADOWS, TM_WALK, TM_SPRITES, TM_PARTICLES, TM_DECALS, TM_N };
+static double g_tm[TM_N], g_tm_at; static int g_tm_cur; static unsigned g_tm_frames, g_seen_models, g_seen_out;
+static double tm_now(void) { static double f; LARGE_INTEGER q; if (!f) { QueryPerformanceFrequency(&q); f = 1000.0 / (double)q.QuadPart; } QueryPerformanceCounter(&q); return (double)q.QuadPart * f; }
+static int tm_go(int part) { double t = tm_now(); int was = g_tm_cur; g_tm[was] += t - g_tm_at; g_tm_at = t; g_tm_cur = part; return was; }
+void w3d_parts_log(void)
+{
+    if (g_tm_frames) {
+        double n = g_tm_frames; const double *t = g_tm;
+        g_log("3D parts (ms): level %.2f, lights %.2f, sky %.2f, doors and other shapes %.2f, models %.2f, shadows %.2f, sprites %.2f, particles %.2f, decals %.2f, lists %.2f, rest %.2f; "
+              "models drawn %.0f, out of view %.0f", t[TM_LEVEL] / n, t[TM_LIGHTS] / n, t[TM_SKY] / n, t[TM_SHAPES] / n, t[TM_MODELS] / n, t[TM_SHADOWS] / n, t[TM_SPRITES] / n,
+              t[TM_PARTICLES] / n, t[TM_DECALS] / n, t[TM_WALK] / n, t[TM_OTHER] / n, g_seen_models / n, g_seen_out / n);
+    }
+    memset(g_tm, 0, sizeof g_tm); g_tm_frames = g_seen_models = g_seen_out = 0;
 }
 
 /* ------------------------------------------------------------ textures */
@@ -526,6 +543,37 @@ static void set_camera(const uint8_t *desc, float aspect)
     glLoadMatrixf(m);
     lt_view_params(r, pos, tx, ty, nearz, farz);
     memcpy(g_cam_pos, pos, sizeof g_cam_pos);
+}
+
+/* ------------------------------------------------------------ what is in view
+ * Up to test 116 everything in the level was handed to the driver whichever way the player looked. These say whether something is
+ * surely outside the picture. Measured against the matrix in force, so they hold for mirrors too. Not used for the gun's pass, which has angles
+ * of its own, nor for views without a level. */
+int g_view_cull = 1;           /* [Debug] ViewCulling */
+static int g_close_pass; static const uint8_t *g_cur_world;
+static int cull_now(void) { return g_view_cull && g_cur_world && !g_close_pass; }
+/* n points: 1 = all of them on the far side of one edge of the picture */
+static int points_out(const float *p, int n, int stride, const float *mv)
+{
+    unsigned all = 31;
+    for (int i = 0; i < n && all; i++, p = (const float *)((const uint8_t *)p + stride)) {
+        float x = mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12], y = mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13], d = -(mv[2] * p[0] + mv[6] * p[1] + mv[10] * p[2] + mv[14]);
+        float w = d * g_proj_tx, h = d * g_proj_ty;
+        all &= (x < -w - 0.01f ? 1u : 0) | (x > w + 0.01f ? 2u : 0) | (y < -h - 0.01f ? 4u : 0) | (y > h + 0.01f ? 8u : 0) | (d < g_proj_near ? 16u : 0);
+    }
+    return all != 0;
+}
+static int box_out(const float mn[3], const float mx[3], const float *own)       /* own: the box's own matrix, NULL = none */
+{
+    float c[8][3], m[16]; const float *mv = gls_modelview();
+    for (int i = 0; i < 8; i++) { c[i][0] = i & 1 ? mx[0] : mn[0]; c[i][1] = i & 2 ? mx[1] : mn[1]; c[i][2] = i & 4 ? mx[2] : mn[2]; }
+    if (own) { gls_mul(m, mv, own); mv = m; }
+    return points_out(c[0], 8, sizeof c[0], mv);
+}
+static int ball_out(const float p[3], float r)
+{
+    float mn[3] = { p[0] - r, p[1] - r, p[2] - r }, mx[3] = { p[0] + r, p[1] + r, p[2] + r };
+    return box_out(mn, mx, NULL);
 }
 
 /* ------------------------------------------------------------ drawing */
@@ -1214,6 +1262,7 @@ static unsigned dlights_world(const uint8_t *bsp)
     float sat = g_saturate ? 2.0f : 1.0f;
     for (int li = 0; li < g_ndl; li++) {
         const DLight *L = &g_dl[li];
+        if (cull_now() && ball_out(L->p, L->r)) continue;
         /* colour bytes under 128 take light away (2b - 255): that part is subtracted in a second
            round, which gives the original's texture x (lightmap + light) for those channels */
         for (int neg = 0; neg < 2; neg++) {
@@ -1316,7 +1365,7 @@ static void draw_blob_shadow(const uint8_t *o)
     float c[3] = { hit[0] + n[0] * 0.25f, hit[1] + n[1] * 0.25f, hit[2] + n[2] * 0.25f };
 
     GLboolean blend = glIsEnabled(GL_BLEND), at = glIsEnabled(GL_ALPHA_TEST);
-    GLboolean dm; glGetBooleanv(GL_DEPTH_WRITEMASK, &dm);
+    GLboolean dm; dm = gls.depth_mask;
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_ALPHA_TEST);
     glDepthMask(GL_FALSE);
@@ -1508,6 +1557,35 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         }
     }
 
+    /* object transform: position, rotation (same quaternion convention as the camera), scale */
+    const float *op = mpos, *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
+    Mat34 W; m34_from(&W, op, oq);
+    for (int r = 0; r < 3; r++) { W.m[r * 4 + 0] *= os[0]; W.m[r * 4 + 1] *= os[1]; W.m[r * 4 + 2] *= os[2]; }
+    float gm[16] = { W.m[0], W.m[4], W.m[8], 0, W.m[1], W.m[5], W.m[9], 0,
+                     W.m[2], W.m[6], W.m[10], 0, W.m[3], W.m[7], W.m[11], 1 };
+    /* Hidden nodes: object +0x194 points to a list of node indices ending in 0xff. The player
+       model uses it to hide the upper body that the separate torso and head models replace. */
+    uint8_t hidden[MDL_MAXNODES];
+    int any_hidden = 0;
+    memset(hidden, 0, sizeof hidden);
+    const uint8_t *hl = *(const uint8_t *const *)(o + 0x194);
+    if (hl && ok_ptr(hl, 1)) {
+        for (int k = 0; k < 64 && ok_ptr(hl + k, 1) && hl[k] != 0xff; k++)
+            if (hl[k] < nn) { hidden[hl[k]] = 1; any_hidden = 1; }
+    }
+    if (cull_now()) {           /* as it stands now, is any of it in the picture? */
+        float mn[3], mx[3];
+        memcpy(mn, pos[0], 12); memcpy(mx, pos[0], 12);
+        for (uint32_t v = 1; v < nv; v++) for (int k = 0; k < 3; k++) { float x = pos[v][k]; if (x < mn[k]) mn[k] = x; if (x > mx[k]) mx[k] = x; }
+        if (box_out(mn, mx, gm)) {
+            g_seen_out++;
+            void *sh = *(void *const *)(o + 328);       /* its texture is made ready all the same, so that turning round doesn't stall */
+            if (sh && ok_ptr(sh, 0x14) && !*(Tex **)((uint8_t *)sh + 0x10)) w3d_bind_texture(sh, 0);
+            if (*(const uint32_t *)(o + 40) & 0x2) { tm_go(TM_SHADOWS); draw_blob_shadow(o); tm_go(TM_MODELS); }
+            return 0;
+        }
+    }
+
     /* texture */
     void *shared = *(void *const *)(o + 328);
     Tex *tex = NULL;
@@ -1529,12 +1607,6 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         }
     }
 
-    /* object transform: position, rotation (same quaternion convention as the camera), scale */
-    const float *op = mpos, *oq = (const float *)(o + 76), *os = (const float *)(o + 92);
-    Mat34 W; m34_from(&W, op, oq);
-    for (int r = 0; r < 3; r++) { W.m[r * 4 + 0] *= os[0]; W.m[r * 4 + 1] *= os[1]; W.m[r * 4 + 2] *= os[2]; }
-    float gm[16] = { W.m[0], W.m[4], W.m[8], 0, W.m[1], W.m[5], W.m[9], 0,
-                     W.m[2], W.m[6], W.m[10], 0, W.m[3], W.m[7], W.m[11], 1 };
     glPushMatrix();
     glMultMatrixf(gm);
     /* Model textures' alpha masks mark the shiny (environment-mapped) parts, not holes:
@@ -1568,16 +1640,6 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         float cr = (have_grid ? grid[0] : lv) + dl[0], cg = (have_grid ? grid[1] : lv) + dl[1], cb = (have_grid ? grid[2] : lv) + dl[2];
         cr = cr < 0 ? 0 : cr > 1 ? 1 : cr; cg = cg < 0 ? 0 : cg > 1 ? 1 : cg; cb = cb < 0 ? 0 : cb > 1 ? 1 : cb;
         glColor4f(cr, cg, cb, alpha / 255.0f);
-    }
-    /* Hidden nodes: object +0x194 points to a list of node indices ending in 0xff. The player
-       model uses it to hide the upper body that the separate torso and head models replace. */
-    uint8_t hidden[MDL_MAXNODES];
-    int any_hidden = 0;
-    memset(hidden, 0, sizeof hidden);
-    const uint8_t *hl = *(const uint8_t *const *)(o + 0x194);
-    if (hl && ok_ptr(hl, 1)) {
-        for (int k = 0; k < 64 && ok_ptr(hl + k, 1) && hl[k] != 0xff; k++)
-            if (hl[k] < nn) { hidden[hl[k]] = 1; any_hidden = 1; }
     }
     /* chrome: decided per model, as the original 0x1000fb0d */
     uint32_t ofl = *(const uint32_t *)(o + 40), ofl2 = *(const uint32_t *)(o + 44);
@@ -1811,7 +1873,7 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         if (!(ofl2 & 0x40)) {
             if (tex) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tex->id); }
             else glDisable(GL_TEXTURE_2D);
-            GLint df; glGetIntegerv(GL_DEPTH_FUNC, &df);
+            GLint df = gls.depth_func;
             glDepthFunc(GL_LEQUAL);
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1831,7 +1893,7 @@ static int draw_model(const uint8_t *o, unsigned *tris)
     if (at) glEnable(GL_ALPHA_TEST);
     glPopMatrix();
     glColor4f(1, 1, 1, 1);
-    if (ofl & 0x2) draw_blob_shadow(o);
+    if (ofl & 0x2) { tm_go(TM_SHADOWS); draw_blob_shadow(o); tm_go(TM_MODELS); }
     *tris += nf;
     return 1;
 }
@@ -2442,7 +2504,7 @@ static unsigned draw_sprites(void)
 {
     if (g_nsprites <= g_spr_first) { g_nsprites = g_spr_first; return 0; }
     float mv[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    memcpy(mv, gls_modelview(), 16 * sizeof(float));
     /* the view's right and up axes in world space (rows of the rotation part) */
     float cr[3] = { mv[0], mv[4], mv[8] }, cu[3] = { mv[1], mv[5], mv[9] };
     glEnable(GL_DEPTH_TEST);
@@ -2524,6 +2586,7 @@ static unsigned draw_sprites(void)
         } else {
             memcpy(r, cr, sizeof r); memcpy(u, cu, sizeof u);
         }
+        if (!(ofl & 0x8) && cull_now() && ball_out(p, sqrtf(hw * hw + hh * hh))) continue;        /* flat ones may still have to be kept as decals */
         if (g_sprite_blend || !(ofl & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         GLuint sprite_tex = (g_key_flat && (ofl & 0x8) && !t->alpha) ? tex_keyed(shared, t) : t->id;
@@ -2611,7 +2674,7 @@ static unsigned draw_particle_systems(void)
     g_npsys = 0;
     if (!ns) return 0;
     float mv[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    memcpy(mv, gls_modelview(), 16 * sizeof(float));
     float cr[3] = { mv[0], mv[4], mv[8] }, cu[3] = { mv[1], mv[5], mv[9] };
     GLboolean at = glIsEnabled(GL_ALPHA_TEST);
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
@@ -2645,21 +2708,32 @@ static unsigned draw_particle_systems(void)
         if (left > 20000) left = 20000;
         const uint8_t *p = *(const uint8_t *const *)(o + 0x158);
         unsigned n = 0;
-        glBegin(GL_QUADS);
+        static struct { float x, y, z, u, v, c[4]; } *pv; static unsigned npv;
+        if (npv < 4u * (unsigned)(left > 0 ? left : 0)) {
+            free(pv); npv = 4u * (unsigned)left + 1024; pv = malloc(npv * sizeof *pv);
+            if (!pv) { npv = 0; continue; }
+        }
         for (; left > 0 && p != o + 0x140 && ok_ptr(p, 0x30); left--, p = *(const uint8_t *const *)(p + 0x18)) {
             const float *c = (const float *)(p + 0x0c);
             float w[3]; m34_apply(&W, (const float *)(p + 0x1c), w);
-            glColor4f(c[0] * cs[0], c[1] * cs[1], c[2] * cs[2], a);
             static const float q[4][2] = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
             for (int k = 0; k < 4; k++) {
-                glTexCoord2f(q[k][0] < 0 ? u0 : u1, q[k][1] > 0 ? v0 : v1);
-                glVertex3f(w[0] + (cr[0] * q[k][0] + cu[0] * q[k][1]) * h,
-                           w[1] + (cr[1] * q[k][0] + cu[1] * q[k][1]) * h,
-                           w[2] + (cr[2] * q[k][0] + cu[2] * q[k][1]) * h);
+                pv[n * 4 + k].u = q[k][0] < 0 ? u0 : u1; pv[n * 4 + k].v = q[k][1] > 0 ? v0 : v1;
+                pv[n * 4 + k].x = w[0] + (cr[0] * q[k][0] + cu[0] * q[k][1]) * h;
+                pv[n * 4 + k].y = w[1] + (cr[1] * q[k][0] + cu[1] * q[k][1]) * h;
+                pv[n * 4 + k].z = w[2] + (cr[2] * q[k][0] + cu[2] * q[k][1]) * h;
+                for (int j = 0; j < 3; j++) pv[n * 4 + k].c[j] = c[j] * cs[j];
+                pv[n * 4 + k].c[3] = a;
             }
             n++;
         }
-        glEnd();
+        if (n && !(cull_now() && points_out(&pv[0].x, (int)n * 4, sizeof *pv, mv))) {
+            if (glClientActiveTex) glClientActiveTex(GL_TEXTURE0_);
+            glEnableClientState(GL_VERTEX_ARRAY); glEnableClientState(GL_COLOR_ARRAY); glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glVertexPointer(3, GL_FLOAT, sizeof *pv, &pv[0].x); glTexCoordPointer(2, GL_FLOAT, sizeof *pv, &pv[0].u); glColorPointer(4, GL_FLOAT, sizeof *pv, pv[0].c);
+            glDrawArrays(GL_QUADS, 0, (GLsizei)n * 4);
+            glDisableClientState(GL_VERTEX_ARRAY); glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        }
         total += n;
         static int logged;
         if (n && logged < 6) {
@@ -2877,7 +2951,7 @@ static int screen_rect(const float (*w)[3], unsigned n, const float *mv, float R
 static int mirror_shows_sky(const Mirror *m, const uint8_t *bsp)
 {
     float mv[16], G[4] = { 9, 9, -9, -9 }, S[4] = { 9, 9, -9, -9 }, w[64][3];
-    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    memcpy(mv, gls_modelview(), 16 * sizeof(float));
     unsigned nv = *(const uint16_t *)(m->poly + 0x44);
     if (nv > 64) return 0;
     for (unsigned k = 0; k < nv; k++) mirror_vert(m, *(const float *const *)(m->poly + 0x48 + 24 * k), w[k]);
@@ -3106,7 +3180,7 @@ static void wm_blend_begin(const uint8_t *o)
 {
     static int logged;
     g_bsp_nolm = 1;
-    glGetFloatv(GL_ALPHA_TEST_REF, &g_wm_saved_aref);
+    g_wm_saved_aref = gls.alpha_ref;
     g_wm_saved_at = glIsEnabled(GL_ALPHA_TEST); glEnable(GL_ALPHA_TEST);      /* the two parts depend on it */
     glAlphaFunc(GL_GREATER, 0.0f);
     glEnable(GL_BLEND);
@@ -3291,14 +3365,19 @@ done:
     }
 }
 
-static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
+/* Everything in the level, read off the BSP's nodes once per view: in the nodes' order, each object once (one that reaches into several
+   nodes hangs on each of them), with the polygon of the first. Mirrors and all passes use the same list. */
+typedef struct { const uint8_t *o, *poly; } LevelObj;
+static LevelObj *g_objs; static unsigned g_nobjs, g_maxobjs, g_objs_stamp; static const uint8_t *g_objs_bsp;
+static int objs_list(const uint8_t *bsp)
 {
-    static const uint8_t *seen[8192];
-    memset(seen, 0, sizeof seen);
-    unsigned count = 0;
+    if (g_objs_bsp == bsp && g_objs_stamp == g_frame_stamp) return 1;
+    g_objs_bsp = NULL; g_nobjs = 0;
     const uint8_t *nodes = *(const uint8_t **)(bsp + 0x10);
     uint32_t nn = *(const uint32_t *)(bsp + 0x14);
     if (!nodes || nn > 2000000 || !ok_ptr(nodes, (size_t)nn * 0x34)) return 0;
+    static const uint8_t *seen[8192]; unsigned nseen = 0;
+    memset(seen, 0, sizeof seen);
     for (uint32_t i = 0; i < nn; i++) {
         const uint8_t *head = *(const uint8_t **)(nodes + (size_t)i * 0x34 + 0x28);
         if (!head) continue;
@@ -3306,6 +3385,56 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
         for (int guard = 0; cur && cur != head && guard < 4096; guard++, cur = *(const uint8_t **)cur) {
             const uint8_t *o = *(const uint8_t **)(cur + 8);
             if (o && node_list_end(o)) break;     /* the rest of the list is the server's copies */
+            if (!o || nseen >= 8000) continue;
+            unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
+            while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
+            if (seen[h] == o) continue;
+            seen[h] = o; nseen++;
+            if (g_nobjs == g_maxobjs) {
+                unsigned m = g_maxobjs ? g_maxobjs * 2 : 1024; LevelObj *p = realloc(g_objs, m * sizeof *p);
+                if (!p) return 0;
+                g_objs = p; g_maxobjs = m;
+            }
+            g_objs[g_nobjs].o = o; g_objs[g_nobjs++].poly = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x04);
+        }
+    }
+    g_objs_bsp = bsp; g_objs_stamp = g_frame_stamp;
+    return 1;
+}
+
+/* The box round a door or other shape, as stored (before its matrix), from its polygons; kept per level. */
+static int shape_bounds(const uint8_t *bsp, const float **mn, const float **mx)
+{
+    static struct { const uint8_t *bsp, *polys; uint32_t npoly; float mn[3], mx[3]; } B[1024]; static const uint8_t *level;
+    if (level != g_cur_world) { memset(B, 0, sizeof B); level = g_cur_world; }
+    uint32_t npoly = *(const uint32_t *)(bsp + 0x50); uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
+    unsigned h = (unsigned)(((uintptr_t)bsp >> 3) * 2654435761u) >> 22;
+    if (B[h].bsp != bsp || B[h].polys != (const uint8_t *)polys || B[h].npoly != npoly) {
+        if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return 0;
+        float a[3] = { 1e30f, 1e30f, 1e30f }, b[3] = { -1e30f, -1e30f, -1e30f };
+        for (uint32_t i = 0; i < npoly; i++) {
+            const uint8_t *p = polys[i]; if (!p || !ok_ptr(p, 0x48)) continue;
+            unsigned nv = *(const uint16_t *)(p + 0x44); if (nv > 256 || !ok_ptr(p, 0x48 + 24 * nv)) return 0;
+            for (unsigned k = 0; k < nv; k++) {
+                const float *v = *(const float *const *)(p + 0x48 + 24 * k); if (!ok_ptr(v, 12)) return 0;
+                for (int j = 0; j < 3; j++) { if (v[j] < a[j]) a[j] = v[j]; if (v[j] > b[j]) b[j] = v[j]; }
+            }
+        }
+        if (!(b[0] >= a[0])) return 0;
+        B[h].bsp = bsp; B[h].polys = (const uint8_t *)polys; B[h].npoly = npoly; memcpy(B[h].mn, a, 12); memcpy(B[h].mx, b, 12);
+        return 0;                    /* drawn once wherever it is: that makes its lightmaps and vertices ready */
+    }
+    *mn = B[h].mn; *mx = B[h].mx; return 1;
+}
+
+static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsigned *drawn, unsigned *lit)
+{
+    int tm_was = tm_go(TM_WALK);
+    unsigned count = 0;
+    if (!objs_list(bsp)) { tm_go(tm_was); return 0; }
+    {
+        for (unsigned at = 0; at < g_nobjs; at++) {
+            const uint8_t *o = g_objs[at].o;
             if (!o || (o[118] != 2 && o[118] != 9 && o[118] != 1 && o[118] != 3 && o[118] != 8 && o[118] != 10 && o[118] != 7 && o[118] != 6)) continue;
             if (o[118] == 6) {
                 /* with the see-through models (Pass_Particles follows Pass_TranslucentModels), which is
@@ -3325,10 +3454,6 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 if (!(of & 1) || g_close_pass || !ok_ptr(o, 0x190)) continue;
                 if (g_in_mirror && (*(const uint32_t *)(o + 44) & 0x8)) continue;
                 if (g_wm_phase && g_wm_phase != (o[59] == 255 ? 2 : 4)) continue;
-                unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
-                while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
-                if (seen[h] == o) continue;
-                seen[h] = o;
                 draw_polygrid(o);
                 continue;
             }
@@ -3387,25 +3512,24 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                     if (!is_wm && g_wm_phase == 3 && solid_model) continue;
                 }
             }
-            unsigned h = (unsigned)(((uintptr_t)o >> 3) * 2654435761u) & 8191;
-            while (seen[h] && seen[h] != o) h = (h + 1) & 8191;
-            if (seen[h] == o) continue;
-            seen[h] = o;
             if (o[118] == 3 || o[118] == 8 || o[118] == 10) {
                 if (g_nsprites < MAX_SPRITES) g_sprites[g_nsprites++] = o;
                 continue;
             }
             if (o[118] == 1) {
-                g_model_node_poly = *(const uint8_t *const *)(nodes + (size_t)i * 0x34 + 0x04);
+                g_model_node_poly = g_objs[at].poly;
+                tm_go(TM_MODELS);
                 /* bit 2 of the model flags marks the server's copy of an object (no texture) */
                 if (g_models_on && !(*(const uint32_t *)(o + 360) & 4) && draw_model(o, &g_model_tris)) g_models_drawn++;
                 g_model_node_poly = NULL;
+                tm_go(TM_WALK);
                 continue;
             }
             const uint8_t *wd = *(const uint8_t **)(o + 320);
             if (!wd || !ok_ptr(wd, 8)) continue;
             const uint8_t *wbsp = *(const uint8_t **)(wd + 4);
             if (!wbsp || wbsp == bsp || !ok_ptr(wbsp, 0x70)) continue;
+            tm_go(TM_SHAPES);
             {
                 const float *ma = (const float *)(o + 324);
                 if (!wm_trans)   /* see-through ones were collected in phase 1 */
@@ -3414,10 +3538,12 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
             /* +324: 4x4 row-major transform from the stored geometry to where the object is now
                (+388 holds its inverse). The engine does not move the geometry itself. */
             const float *a = (const float *)(o + 324);
+            const float *bmn, *bmx; int bounded = cull_now() && shape_bounds(wbsp, &bmn, &bmx);
             if (g_door_xform && ok_ptr(a, 64) && a[15] == 1.0f) {
                 float m[16];
                 for (int r = 0; r < 4; r++)
                     for (int c = 0; c < 4; c++) m[c * 4 + r] = a[r * 4 + c];
+                if (bounded && box_out(bmn, bmx, m)) { tm_go(TM_WALK); continue; }
                 static int moved_logged;
                 if (moved_logged < 8 && (fabsf(a[3]) > 1.0f || fabsf(a[7]) > 1.0f || fabsf(a[11]) > 1.0f || a[0] < 0.999f)) {
                     moved_logged++;
@@ -3431,13 +3557,17 @@ static unsigned draw_world_models(const uint8_t *world, const uint8_t *bsp, unsi
                 else draw_bsp(world, wbsp, drawn, lit);
                 glPopMatrix();
             } else {
+                if (bounded && box_out(bmn, bmx, NULL)) { tm_go(TM_WALK); continue; }
                 if (wm_trans) draw_see_through(o, world, wbsp, drawn, lit);
                 else draw_bsp(world, wbsp, drawn, lit);
             }
+            tm_go(TM_WALK);
             count++;
         }
     }
+    tm_go(TM_PARTICLES);
     draw_particle_systems();
+    tm_go(tm_was);
     return count;
 }
 
@@ -3786,6 +3916,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         if ((++fr & 255) == 0) ok_ptr_flush();
     }
     g_frame_stamp++;
+    gls_sync();
     if (*(const uint32_t *)desc == 2) return draw_object_list(desc, gw, gh, ww, wh);
     if (!world || !ok_ptr(world, 0xd0)) return 0;
     uint8_t *bsp = *(uint8_t **)(world + 0x08);
@@ -3794,6 +3925,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     uint8_t **polys = *(uint8_t ***)(bsp + 0x4c);
     if (!npoly || npoly > 1000000 || !ok_ptr(polys, npoly * 4)) return 0;
 
+    g_tm_cur = TM_OTHER; g_tm_at = tm_now(); g_tm_frames++;
     int vx, vy, vw, vh;
     viewport_for((const int *)(desc + 0xa8), gw, gh, ww, wh, &vx, &vy, &vw, &vh);
     g_line_px = g_line_scale && vh > 480 ? vh / 480.0f : 1.0f;
@@ -3898,7 +4030,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
         const int *vr = (const int *)(desc + 0xa8);
         float aspect = (vr[3] - vr[1]) > 0 ? (float)(vr[2] - vr[0]) / (float)(vr[3] - vr[1]) : 0;
         g_cur_desc = desc; g_cur_aspect = aspect; g_cur_world = world;
-        unsigned ns = draw_sky(desc, world, aspect);
+        tm_go(TM_SKY); unsigned ns = draw_sky(desc, world, aspect); tm_go(TM_OTHER);
         static int sky_logged;
         if (ns && sky_logged < 2) { sky_logged++; g_log("sky: %u objects", ns); }
     }
@@ -3916,14 +4048,18 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     }
 
     unsigned drawn = 0, lit = 0;
+    tm_go(TM_WALK);
     dlights_collect(bsp);
     fog_apply(0, 0);
+    tm_go(TM_LEVEL);
     draw_bsp(world, bsp, &drawn, &lit);
+    tm_go(TM_LIGHTS);
     if (g_ndl) {
         unsigned nl = dlights_world(bsp);
         static int dl_logged;
         if (nl && dl_logged < 4) { dl_logged++; g_log("dynamic lights: %u world polygon passes", nl); }
     }
+    tm_go(TM_OTHER);
     g_models_drawn = g_model_tris = 0;
     g_model_light = g_saturate ? 1.0f : 0.75f;
     g_nsprites = 0;
@@ -3941,7 +4077,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     if (world != g_decal_world) { decals_reset(); g_decal_world = world; g_env_frames = 0; }
     chrome_fallback();
     {   /* Pass_PolygonDecals: after the solid scene, before the see-through models */
-        unsigned nd = draw_decals();
+        tm_go(TM_DECALS); unsigned nd = draw_decals(); tm_go(TM_OTHER);
         static int dl; if (nd && dl < 2) { dl++; g_log("decals: %u drawn", nd); }
     }
     g_wm_phase = 5;
@@ -3954,7 +4090,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     /* Sprites get the fog's own colour, added ones too: the original has one fog colour for everything (0x1001f230), so
        far flames in a pale fog are white. Fading them to black made smudges of the blended ones, such as lens flares. */
     fog_apply(0, 0);
-    unsigned nspr = draw_sprites();
+    tm_go(TM_SPRITES); unsigned nspr = draw_sprites(); tm_go(TM_OTHER);
     glDisable(GL_FOG);
     if (g_close_seen) {
         /* the close pass: fresh depth over the view, then the close models and effects */
@@ -4019,6 +4155,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             g_log("models: %u drawn (%u triangles)", g_models_drawn, g_model_tris);
         }
     }
+    g_seen_models += g_models_drawn; tm_go(TM_OTHER);
     if (logged == 2) { logged++; g_log("render: drew %u polygons, %u lightmapped, %u world models, %u models (%u triangles)", drawn, lit, nobj, g_models_drawn, g_model_tris); }
     return 1;
 }

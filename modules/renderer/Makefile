@@ -15,7 +15,7 @@ OUT := build
 
 all: $(OUT)/d3d.ren
 
-$(OUT)/d3d.ren: $(SRC) blit16.h fakedd.h world3d.h ui.h thumb.h offscreen.h res3d.h rmgl.h perfmon.h | $(OUT)
+$(OUT)/d3d.ren: $(SRC) blit16.h fakedd.h world3d.h ui.h thumb.h offscreen.h res3d.h rmgl.h glstate.h perfmon.h | $(OUT)
 	$(CROSS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(LIBS)
 
 $(OUT):

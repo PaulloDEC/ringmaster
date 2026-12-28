@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 116 (mirrors in big levels; see-through things after blood)"
+#define REN_VERSION "Ringmaster renderer test 117 (less work a frame)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -413,6 +413,7 @@ static void perf_frame_done(void)
         logf_("perf: %.1f fps, frame %.2f ms (worst %.1f, 1%% low %.1f fps, jitter %.2f ms, %u hitches): 3D %.2f ms, 2D convert+upload %.2f ms, swap %.2f ms",
               n * 1000.0 / (t - g_perf.start), (t - g_perf.start) / n, g_perf.worst, ps.low1, ps.jitter, hit,
               g_perf.t3d / n, g_perf.t2d / n, g_perf.tswap / n);
+        w3d_parts_log();
         memset(&g_perf, 0, sizeof g_perf);
         g_perf.last = t;
     }
@@ -1251,6 +1252,7 @@ static int __cdecl r_Init(RenderInit *in)
         g_sky_parallax = (int)GetPrivateProfileIntA("Display", "SkyParallax", 1, ini);
         g_sky_sharp = (int)GetPrivateProfileIntA("Display", "SkySharp", 1, ini);
         g_models_on = (int)GetPrivateProfileIntA("Debug", "Models", 1, ini);
+        { extern int g_view_cull; g_view_cull = (int)GetPrivateProfileIntA("Debug", "ViewCulling", 1, ini); }
         g_vsync = (int)GetPrivateProfileIntA("Display", "VSync", 1, ini);
         g_frame_cap = (int)GetPrivateProfileIntA("Display", "FrameCap", 0, ini);
         g_late_clear = (int)GetPrivateProfileIntA("Display", "LateClear", 1, ini) != 0;

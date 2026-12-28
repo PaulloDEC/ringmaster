@@ -216,6 +216,7 @@ Setting g_settings[] = {
     R(TAB_TESTING, "Frame monitor", "Frame trace key", "Writes the next 600 frames to the log (145 = Scroll Lock).", "Display", "FrameTraceKey", ST_NUMBER, "145", NULL, 1, 254, 0),
     R(TAB_TESTING, "Renderer debugging", "Snapshots (F11)", "Writes game memory to ringmaster_snapshot.bin (100-200 MB each).", "Debug", "Snapshot", ST_CHECK, "0", ONOFF, 0, 0, 0),
     R(TAB_TESTING, "Renderer debugging", "Draw models", NULL, "Debug", "Models", ST_CHECK, "1", ONOFF, 0, 0, 0),
+    R(TAB_TESTING, "Renderer debugging", "Leave out what isn't in view", "Off: draw everything in the level, in view or not. Slower; for finding things that go missing at the edges of the picture.", "Debug", "ViewCulling", ST_CHECK, "1", ONOFF, 0, 0, 0),
     R(TAB_TESTING, "Renderer debugging", "Move doors and lifts", "Off: draw them where they started.", "Debug", "DoorTransform", ST_CHECK, "1", ONOFF, 0, 0, 0),
     R(TAB_TESTING, "Renderer, for comparison",
       "Lens flares", "Off: drawn as ordinary sprites.", "Display", "LensFlares", ST_CHECK, "1", ONOFF, 0, 0, 0),

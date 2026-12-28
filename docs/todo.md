@@ -488,3 +488,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 
 ## 27 Dec, build 84 (renderer test 116), TO BE CONFIRMED by Paul
 - R2M2, end-of-level mirror: an empty frame until alt-tab. R2M2, a broken picture in front of a glass case. Both redrawn from his snapshots before and after (findings.md, end).
+
+## 28 Dec, build 85 (renderer test 117, launcher test 33), TO BE CONFIRMED by Paul
+- Less work a frame (findings.md, end). To repeat: the busy fights of 28 Dec, layered, cap 117, capture and log; the log's "3D parts" line says what is left. To look at: edges of the picture when turning, water, cutscenes, character select, intermission, turning mirrors.
+- Switch: `[Debug] ViewCulling`, launcher Testing tab.
