@@ -11,6 +11,7 @@ int  gamefix_cshell(BYTE *cshell, int rate);
 int  gamefix_turns(BYTE *client);         /* 1 = characters' turns are smoothed like their movement */
 int gamefix_charselect(BYTE *cshell);      /* 1 = character select no longer skips a frame */
 int gamefix_fonts(void);                   /* text drawn by Windows without smoothing; 1 = done */
+int gamefix_quit(BYTE *cshell);            /* 1 = closing the menus no longer writes to freed memory */
 int gamefix_lightning(BYTE *cshell);       /* 1 = no lightning to the middle of the level when its target is missing */
 int gamefix_crosshair(BYTE *cshell, const char *game, const char *name);   /* pictures of set 2 from interface\crosshairs\<name>; 0 = left as it is */
 int gamefix_triangle(BYTE *cshell, const char *game);      /* the triangle's missing picture; 0 = left as it is */

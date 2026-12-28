@@ -114,6 +114,19 @@ int main(int argc, char **argv)
         }
         CHECK(cs[0x8C24] == 0x80 && cs[0x8C25] == 0xBE, "normal drawing follows");
     }
+    if (cs) {       /* the menus' end, run for real: the object with the pictures is closed, but may still be written to afterwards */
+        static BYTE ui[0x1100]; void *(__cdecl *mk)(size_t) = NULL; for (int k = 0; k < 0x200000 && !mk; k++) if (cs[0x2A735 + k] == 0x68 && *(DWORD *)(cs + 0x2A736 + k) == 0xA4 && cs[0x2A73A + k] == 0xE8) mk = (void *)(cs + 0x2A73F + k + *(LONG *)(cs + 0x2A73B + k));
+        void (__cdecl *rel)(void *) = (void *)(cs + 0xE541E);
+        for (int fixed = 0; fixed < 2; fixed++) {
+            if (fixed) { CHECK(gamefix_quit(cs) == 1, "crash on quitting: changed"); CHECK(gamefix_quit(cs) == 0, "not twice"); }
+            BYTE *o = mk ? mk(0xA4) : NULL; if (!o) { CHECK(0, "the game's own operator new"); break; }
+            memset(o, 0, 0xA4); memset(ui, 0, sizeof ui); *(BYTE **)(ui + 0x18) = o;
+            __asm__ volatile("call *%0" : : "r"(cs + 0x2A560), "c"(ui) : "eax", "edx", "memory", "cc");
+            BYTE *again = mk(0xA4);         /* freed memory comes straight back */
+            CHECK(*(void **)(ui + 0x18) == NULL && (again == o) == !fixed, fixed ? "its memory is kept until the game is gone" : "unpatched: its memory is given back while a page still uses it: that is the fault");
+            rel(again); if (fixed) rel(o);
+        }
+    }
     if (cs) {
         float e[3] = { 9, 9, 9 }; void *w = NULL; static BYTE a[0x200], b[0x200]; int A = (int)(INT_PTR)a, B = (int)(INT_PTR)b;
         int n = lightning(cs, 0x19, A, 0, e, &w), by = g_bytes; CHECK(n == 1 && !w && !e[0] && !e[1] && !e[2], "lightning to a missing object, unpatched: %d bolt, to %g %g %g: that is the fault", n, e[0], e[1], e[2]);

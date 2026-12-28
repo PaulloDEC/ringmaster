@@ -142,6 +142,17 @@ int gamefix_charselect(BYTE *cs)
     return put_code(cs + 0x8BCE, old, fix, N);
 }
 
+/* ---- crash on quitting. The end of the menus (cshell 0x2002a560) first deletes the object with the menus' cursor and crosshair
+ * pictures (0xa4 bytes), then the pages; character select's end (0x200088a0) still clears four fields of that object. Mostly nothing
+ * happens; when Windows has taken the memory back, the game crashes at 0x20023e81 (Paul, 28 Dec, on quitting). The object is closed
+ * as before and only its memory isn't given back: 164 bytes each time the menus close. */
+int gamefix_quit(BYTE *cs)
+{
+    static const BYTE old[] = { 0x57, 0xE8, 0x84, 0xAE, 0x0B, 0x00, 0x83, 0xC4, 0x04, 0x89, 0x5E, 0x18 };       /* 0x2002a594: push edi; call free; add esp, 4; mov [esi+0x18], ebx */
+    BYTE fix[sizeof old]; memcpy(fix, old, sizeof old); memset(fix + 1, 0x90, 5);
+    return put_code(cs + 0x2A594, old, fix, sizeof old);
+}
+
 /* ---- lightning to nowhere. The server's "lightning from this object to that one" (type 0x19; cshell 0x20060c50) makes
  * the effect even when the second object isn't on this PC, as with an enemy spawner whose top is out of sight: the server
  * hasn't sent it. The far end is then never filled in and the bolt runs to 0, 0, 0, the middle of the level (R2M1, Paul,
@@ -225,6 +236,7 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     if (m && is_cshell((const BYTE *)m))
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m))
+        logf_("[game] crash on quitting: %s", gamefix_quit((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
     if (m && is_cshell((const BYTE *)m)) {
         char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;

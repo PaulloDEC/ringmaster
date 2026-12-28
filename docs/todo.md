@@ -492,3 +492,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 ## 28 Dec, build 85 (renderer test 117, launcher test 33), TO BE CONFIRMED by Paul
 - Less work a frame (findings.md, end). To repeat: the busy fights of 28 Dec, layered, cap 117, capture and log; the log's "3D parts" line says what is left. To look at: edges of the picture when turning, water, cutscenes, character select, intermission, turning mirrors.
 - Switch: `[Debug] ViewCulling`, launcher Testing tab.
+
+## 28 Dec, after build 85
+- Build 85's speed-up confirmed by Paul's second capture; nothing missing at the edges of the picture. Still to be looked at: water, cutscenes, character select, intermission, turning mirrors.
+- **For build 86** (proxy v32, committed, not sent): the game's crash on quitting (findings.md, end). Not worth a build alone.

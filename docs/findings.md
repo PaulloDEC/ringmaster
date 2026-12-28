@@ -1067,3 +1067,11 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - Average a view, before and after: questions to the driver 222 and under 1 (68 to 501 before; most in the end mirror's room of R2M2), models 68 and 18.
 - **Before, on Paul's PC** (build 84, busy fights, layered, cap 117, 71 s): 3D 5.3 ms on average and up to 6.0 in five seconds, 6.7 to 7.4 of the 8.5 ms busy, 18 pictures on screen for more than 12.5 ms, 76% of presents within 1 ms of the median (97% in the first
   level), graphics card busy 3.4 ms. The unevenness goes with the processor's time.
+- **After, on Paul's PC** (build 85, the same fights, 68 s): 3D 4.2 ms on average (5.3 before), 5.5 of 8.5 ms busy (6.7), 1 picture on screen for more than 12.5 ms (18), longest present 13.9 ms (18.6), presents within 1 ms 79% (76%), graphics card 3.4 ms (same).
+  By part: level 2.7, models 1.0, sprites 0.2, everything else 0.25. The level is a handful of draws from one vertex buffer, so most of its 2.7 ms is probably the driver waiting, not work (not measured).
+
+## The game's crash on quitting (28 Dec 2026, proxy v32)
+- **Paul's log** (build 85, at the very end): c0000005 at cshell `0x20023e81`, writing 045ba130, just after the level was closed; then once more while the first was being dealt with.
+- When the menus are taken down (`0x2002a560`), the object with their cursor and crosshair pictures (0xa4 bytes, interface +0x18) is deleted first, then the open page. Character select's end (`0x200088a0`), always part of it, still clears four fields of that object (`0x20023e70`).
+  So the game writes to freed memory whenever it is quit from the menus; it crashes only if Windows has taken that memory back. In the official 1.13 file; not ours. (Leaving a menu during play deletes the page first: no fault.)
+- `gamefix_quit`: the object is closed as before, but its memory isn't given back (164 bytes each time). `gamefix_test.c` runs the game's own function before and after.
