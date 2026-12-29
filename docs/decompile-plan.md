@@ -1,6 +1,6 @@
 # Plan: decompile the original renderer (d3d.ren, US 1.13) as reference
 
-Agreed with Paul, 18 Dec 2026: next session, before more renderer fixes. Reason: too many fixes
+Agreed with PaulloDEC, 18 Dec 2026: next session, before more renderer fixes. Reason: too many fixes
 were built on partial understanding (water took tests 64-68). Work from the original's code
 first, then implement once.
 

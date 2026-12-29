@@ -99,7 +99,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | Option | Default | Status |
 |---|---|---|
 | `c_MouseLook`, `c_MouseInvert`, `c_MouseSensitivity`, `c_LookSpring`, `c_AlwaysWalk`, `c_NormalTurnRate`, `c_FastTurnRate` | 1, 0, 2.5, 0, 0, 1.5, 2.3 | **Game-side** |
-| `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). **Works at 0** with the proxy: Paul's setup runs 0 and the frame monitor confirmed smooth turning (18 Dec); 1 was also smooth in earlier tests. Leave at the default |
+| `InputRate` | 0 | The engine's mouse smoothing floor (client.exe 0x1cd44c1). **Works at 0** with the proxy: PaulloDEC's setup runs 0 and the frame monitor confirmed smooth turning (18 Dec); 1 was also smooth in earlier tests. Leave at the default |
 | `c_JoyLook`, `c_JoyInvert`, `c_DisableJoystick`, `c_JoyDeadZone`, `c_JoySensitivity` | | Since 22 Dec: `c_DisableJoystick` must be 0 and `c_JoyDeadZone` 0.01; the proxy allows for `c_JoySensitivity`; the other two do nothing. The controller's settings are in dinput_proxy.ini |
 
 **Sound and music**
@@ -109,7 +109,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
 | `c_DisableSound`, `c_SoundVolume`, `c_Sound16Bit`, `c_DisableMusic`, `c_MusicVol` | 0, 80, 1, 0, 50 | **Game-side** |
 | `3DSoundProvider`, `3DSoundProviderName` | 0, None | **Test**: Miles 3D providers (A3D, EAX, DirectSound 3D) date from 1999; hardware ones won't exist now |
 | `Max3DVoices`, `MaxSWVoices`, `MinStreamTime`, `ReverbLevel` | 16, 32, 1.0, 1.0 | **Game-side** |
-| `c_MusicType` | DirectMusic | Works for Paul; DirectMusic is a legacy Windows component (findings.md, "Sound and music") |
+| `c_MusicType` | DirectMusic | Works for PaulloDEC; DirectMusic is a legacy Windows component (findings.md, "Sound and music") |
 
 **Gameplay and interface**
 
@@ -218,7 +218,7 @@ are saved to `autoexec.cfg` except `c_ShowMapErrors`.
   sound and music volume / on-off, movies, subtitles, mouse sensitivity / invert, blood / gibs,
   detail options, the `[Display]` Ringmaster options. Keep debug settings out of sight.
 
-## 9. Paul's autoexec.cfg (18 Dec)
+## 9. PaulloDEC's autoexec.cfg (18 Dec)
 
 No stale values: every `c_Enable...` option and `c_DrawPortals` are at their defaults (1), so the
 old launcher's Advanced options haven't been changed. Deliberate changes: `c_MouseSensitivity`
@@ -232,9 +232,9 @@ not in cshell's option table: `BitDepth 16` (**Dead**), `ModelWarble 0`, `Warble
 
 Turning per mouse count = 0.04625 (`scale` in default.cfg) x `c_MouseSensitivity` x 0.05 radians (cshell 0x200e4840). At the original 2.5 that is
 0.33 degrees a count: a full turn in 3.5 cm at 800 dpi, 1.7 cm at 1600, and visible jumps. Ringmaster's default for a game without an autoexec.cfg
-is therefore 1.0 (0.13 degrees; 8.6 cm at 800 dpi), close to Paul's 0.97. An existing value is never changed.
+is therefore 1.0 (0.13 degrees; 8.6 cm at 800 dpi), close to PaulloDEC's 0.97. An existing value is never changed.
 
-### Paul's default.cfg (18 Dec)
+### PaulloDEC's default.cfg (18 Dec)
 
 Not the shipped file: lines were added during the earlier crash testing.
 
@@ -250,7 +250,7 @@ Not the shipped file: lines were added during the earlier crash testing.
 Recommendation: put the shipped default.cfg back (keeping `ErrorLog` / `AlwaysFlushLog` if error.log
 is wanted). The patcher should check default.cfg against the shipped file.
 
-## 10. Graphics options the launcher should offer (Paul, 18 Dec)
+## 10. Graphics options the launcher should offer (PaulloDEC, 18 Dec)
 
 | Option | Today | Work needed |
 |---|---|---|

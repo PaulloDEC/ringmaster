@@ -1,6 +1,6 @@
 # Ringmaster's music player (researched and built 23 Dec 2026)
 
-Question (Paul): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Built the same day, `modules/music`, proxy v25, corrected in v26.
+Question (PaulloDEC): how hard would our own music player be, the way we replaced the renderer? Answer: much smaller. Built the same day, `modules/music`, proxy v25, corrected in v26.
 
 ## Where the music code is
 There is no music module to replace. `cshell.dll` talks to Windows' DirectMusic directly (class at `0x201c8e00`, about 60 short functions,
@@ -29,7 +29,7 @@ Over all files 99.4% of the chord notes land in a key range with the chord's roo
 
 ## What is still open
 1. **Faithfulness.** No recording of the original here. Needed: the synthesiser's curves (volume, envelopes), the root, the order in which patterns and
-   variations are picked (never the same twice?), what is cut at a change of intensity. Reference: a loopback recording from Paul's Windows PC, or a debug build
+   variations are picked (never the same twice?), what is cut at a change of intensity. Reference: a loopback recording from PaulloDEC's Windows PC, or a debug build
    that logs the notes DirectMusic plays.
 2. **boss1** uses five General MIDI instruments from Windows' own bank (`gm.dls`, Roland; can't be shipped). On Windows the file is there; on the Deck a free
    replacement or leaving them out. `song5-8` asks for three instruments its bank doesn't have (82 notes).
@@ -50,7 +50,7 @@ froze before the menu: one log goes silent after 9 s, the other start sat for ov
 with proxy v25 opening the sound device at start-up. Cause not found; no thread state was caught. The device was meant to open only with the first piece, but until build 70 it still opened for
 3 s at start-up; put right in build 71. 18 starts with Escape pressed from the first moment (9 without the player, 9 with): no freeze.
 
-## Measured against DirectMusic (23 Dec, Paul's Windows PC, `tools/music_compare`: menus1 and song1-2)
+## Measured against DirectMusic (23 Dec, PaulloDEC's Windows PC, `tools/music_compare`: menus1 and song1-2)
 - **Notes**: all 489 that DirectMusic played are in our reading of the files, none missing, loudness and length included. So chord root 0, variations, patterns: proven.
 - **Loudness**: a full-scale sample at full volume is 1.0, not the 0.5 first assumed. Volume, velocity and the attack hold on the instruments heard.
 - **Pitch**: the synthesizer works in whole cents and 1/4096ths, always rounded down (`ratio`), up to 1.5 cents flat away from a sample's own key. Copied: without it layered pads drift apart
@@ -68,7 +68,7 @@ with proxy v25 opening the sound device at start-up. Cause not found; no thread 
 - boss1-4 played alone is silent in DirectMusic too.
 - Credits music (tallyscreen-1): the folder has two banks, `tallydls.dls` (a left-over with other instrument numbers) and `tallyscreendls.dls`, the one the style names. The game keeps the last `.dls` of a file list
   that is built back to front (client 01cd3420, cshell 200d9050), so the left-over, and DirectMusic plays nothing. Ours goes by the style and plays it. Kept: it is what was meant.
-- Good enough: Paul doesn't want exactness beyond this. Not settled: whether a pattern may come twice in a row (only two changes were recorded, both to another pattern).
+- Good enough: PaulloDEC doesn't want exactness beyond this. Not settled: whether a pattern may come twice in a row (only two changes were recorded, both to another pattern).
 
 ## Does it behave like the original? (read in the code and the levels, 23 Dec)
 Which piece plays, when it changes and how loud it is are decided by the game's code and the levels' scripts; both players only carry it out.
@@ -79,9 +79,9 @@ Which piece plays, when it changes and how loud it is are decided by the game's 
 
 ## Not our own code
 - GothicKit/dmusic (MIT licence, C, about 6,500 lines with its synthesiser, still maintained, made for Gothic): plays styles, has no composer from templates (we don't
-  need one). Read, not built or used. Worth comparing with; or a base, if Paul prefers.
+  need one). Read, not built or used. Worth comparing with; or a base, if PaulloDEC prefers.
 - Microsoft's DLLs by `protontricks <id> directmusic`: works for other games, among them No One Lives Forever, also LithTech. A step each player has to do by hand, and not ours to ship.
   Whether this game plays that way is not tested (needs `MusicUnderWine=1`).
 
 ## Next
-Compare with Paul's recordings, adjust. When it matches: ours by default on Windows too, DirectMusic kept as a choice.
+Compare with PaulloDEC's recordings, adjust. When it matches: ours by default on Windows too, DirectMusic kept as a choice.

@@ -2945,7 +2945,7 @@ static int screen_rect(const float (*w)[3], unsigned n, const float *mv, float R
    0x1002deb0), and the level after that. Where the rectangle covers a mirror, the reflection is
    painted over and the mirror looks like a window on the sky: the fortune teller's tent (R1M0,
    R2M0, R4M0), whose roof is open to the sky. The mirrors at the end of the ordinary levels
-   have no sky surface in reach and reflect the room (Paul's screenshot of the original, 22 Dec).
+   have no sky surface in reach and reflect the room (PaulloDEC's screenshot of the original, 22 Dec).
    A partly covered mirror (rare, and never a level-end one straight on) keeps its reflection here;
    the original would show a square patch of sky in it. */
 static int mirror_shows_sky(const Mirror *m, const uint8_t *bsp)
@@ -3172,7 +3172,7 @@ static int wm_see_through(const uint8_t *o)
    the polygon's own vertex colour through the light-scale tables (white for the water), vertex
    alpha always 255 (0x101666f0), so the see-through amount is the texture's own alpha mask;
    the object's alpha (178 for the water) is not used. Blending is whatever the line systems
-   drawn just before left on: source alpha / inverse source alpha. Checked against Paul's
+   drawn just before left on: source alpha / inverse source alpha. Checked against PaulloDEC's
    screenshots: ct_water1 texture x its alpha = (3.6, 54.2, 39.3), ripple spread 11.7 in green;
    vanilla on screen (10.6, 59.1, 51.0), spread 11.7. */
 static GLfloat g_wm_saved_aref; static GLboolean g_wm_saved_at;
@@ -3204,7 +3204,7 @@ static void wm_blend_end(void)
 
 /* Fences, grates, ladders and the like are see-through world models too: one flat texture with holes. The
    original draws them like the water, without writing depth and in no particular order, so whatever comes
-   later shows on top of a nearer fence: flames, sprites, another fence (Paul, 22 Dec). Here in two parts:
+   later shows on top of a nearer fence: flames, sprites, another fence (PaulloDEC, 22 Dec). Here in two parts:
    what is solid in the texture (Tex.solid) goes first, right after the solid scene, and writes depth; the
    rest, soft edges and all of the water and glass, is blended where the original does it, without depth.
    A pixel belongs to exactly one part and is blended the same way in both, so the fence itself looks as before. */

@@ -32,7 +32,7 @@ def game10(name, saves=True):
     d = W / name; shutil.rmtree(d, ignore_errors=True); shutil.copytree(G10, d, ignore=lambda a, n: [x for x in n if x.lower() in ("music", "movies")] if Path(a) == G10 else [])
     for sub in ("Music", "Movies"): os.symlink(G10 / sub, d / sub)
     (d / "PSYCHO.REZ").write_bytes(REZ)
-    if saves: (d / "autoexec.cfg").write_text('"ScreenWidth" "640"\r\n'); (d / "save/Paul/1").mkdir(parents=True); (d / "save/Paul/1/a.sav").write_text("old save"); (d / "profiles").mkdir(); (d / "profiles/Paul.cfg").write_text("p")
+    if saves: (d / "autoexec.cfg").write_text('"ScreenWidth" "640"\r\n'); (d / "save/Player/1").mkdir(parents=True); (d / "save/Player/1/a.sav").write_text("old save"); (d / "profiles").mkdir(); (d / "profiles/Player.cfg").write_text("p")
     return d
 def upgrade(d, only=None):
     for e in ALL:
@@ -53,13 +53,13 @@ d = game10("g10"); before = tree(d); r = run("scan", d); print("   " + r.split("
 os.chmod(d / "client.exe", 0o444)
 r = run("apply", d); check(r.startswith("apply 1") and not good(d), "updated to 1.13 with Ringmaster, one file read-only " + str(good(d)) + r[7:]); check(not (d / "Ringmaster temp").exists(), "nothing temporary left")
 r = run("scan", d); check("state READY steps 0" in r and "build 77" in r and "undo 1" in r, "then there is nothing more to do: " + r.split("\n")[0])
-check(tree(d)["autoexec.cfg"] == before["autoexec.cfg"] and tree(d)["save/paul/1/a.sav"] == before["save/paul/1/a.sav"], "settings and saved games untouched")
+check(tree(d)["autoexec.cfg"] == before["autoexec.cfg"] and tree(d)["save/player/1/a.sav"] == before["save/player/1/a.sav"], "settings and saved games untouched")
 check((d / "interface/crosshairs/Dot/neutral.pcx").exists(), "the crosshairs are there")
 shutil.rmtree(d / "interface/crosshairs/Dot"); (d / "ringmaster.ini").write_text("[Setup]\nBuild=77\n"); check("state READY steps 0" in run("scan", d), "a crosshair thrown out isn't asked for again")
 (d / "ringmaster.ini").write_text("[Setup]\nBuild=76\n"); check("steps 7 " in run("scan", d), "but a newer build brings it"); (d / "ringmaster.ini").unlink(); run("apply", d)
-bk = d / "Ringmaster backups/Before Ringmaster/Settings and saves"; check((bk / "save/Paul/1/a.sav").exists() and (bk / "profiles/Paul.cfg").exists() and (bk / "autoexec.cfg").exists(), "and backed up")
-(d / "save/Paul/1/b.sav").write_text("new save"); (d / "autoexec.cfg").write_text("changed"); (d / "ringmaster_ren.log").write_text("x")
-r = run("undo", d); t = tree(d); t.pop("ringmaster.exe", None); b2 = dict(before); b2["save/paul/1/b.sav"] = hashlib.sha256(b"new save").hexdigest(); check(r.startswith("undo 1") and t == b2, "undone: every file as before, new saved game kept " + str([k for k in set(t) | set(b2) if t.get(k) != b2.get(k)]))
+bk = d / "Ringmaster backups/Before Ringmaster/Settings and saves"; check((bk / "save/Player/1/a.sav").exists() and (bk / "profiles/Player.cfg").exists() and (bk / "autoexec.cfg").exists(), "and backed up")
+(d / "save/Player/1/b.sav").write_text("new save"); (d / "autoexec.cfg").write_text("changed"); (d / "ringmaster_ren.log").write_text("x")
+r = run("undo", d); t = tree(d); t.pop("ringmaster.exe", None); b2 = dict(before); b2["save/player/1/b.sav"] = hashlib.sha256(b"new save").hexdigest(); check(r.startswith("undo 1") and t == b2, "undone: every file as before, new saved game kept " + str([k for k in set(t) | set(b2) if t.get(k) != b2.get(k)]))
 n = game10("neverrun", False); run("apply", n); (n / "autoexec.cfg").write_text("made by setup"); run("undo", n); check(not (n / "autoexec.cfg").exists(), "a game that had never run: no autoexec.cfg afterwards either")
 check("undo 0 There" in run("undo", d), "nothing to undo twice"); r = run("apply", d); check(r.startswith("apply 1") and not good(d), "and it can be installed again")
 
@@ -76,7 +76,7 @@ d = game10("cut"); before = tree(d); run("apply", d); shutil.copy(G10 / "cshell.
 r = run("scan", d); print("   " + r.split("\n")[0]); r = run("apply", d); check(r.startswith("apply 1") and not good(d) and not (d / "Ringmaster temp").exists(), "a stopped update is finished the next time"); run("undo", d); t = tree(d); t.pop("ringmaster.exe"); check(t == before, "and can be undone")
 
 # ---- 1.13, plain; then with a changed default.cfg and another launcher
-d = game10("g113"); upgrade(d); before = tree(d); r = run("scan", d); check("state 113 " in r and "rm 0" in r, "a 1.13 install: " + r.split("\n")[0]); check(sorted(x.split(" ")[1].lower() for x in r.split("\n")[1:]) == sorted(["client.exe", "d3d.ren", "dinput.dll", "dinput_proxy.ini", "ringmaster.exe", "ringmaster_ren.ini"] + CROSS), "only Ringmaster's files and the timing fix"); 
+d = game10("g113"); upgrade(d); before = tree(d); r = run("scan", d); check("state 113 " in r and "rm 0" in r, "a 1.13 install: " + r.split("\n")[0]); check(sorted(x.split(" ")[1].lower() for x in r.split("\n")[1:]) == sorted(["client.exe", "d3d.ren", "dinput.dll", "dinput_proxy.ini", "ringmaster.exe", "ringmaster_licences.txt", "ringmaster_ren.ini"] + CROSS), "only Ringmaster's files and the timing fix"); 
 put(d, "default.cfg", b"mine"); put(d, "psycho.exe", b"fan patch"); r = run("apply", d); check((d / "default.cfg").read_bytes() == b"mine" and [x for x in good(d)] == ["default.cfg", "psycho.exe"], "own default.cfg and launcher kept on 1.13")
 
 # ---- 1.1 or changed programs: unknown files, right data; fan patches beside them

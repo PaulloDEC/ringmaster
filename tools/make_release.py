@@ -3,7 +3,7 @@
 make_release.py - build the Ringmaster.exe players download: launcher, installer and every file it installs.
 
     python tools/make_release.py --official <folder or patch_bundler zip with the 1.13 files> \
-        --out <Ringmaster.exe> [--version 0.2]
+        --out <Ringmaster.exe> [--version 0.9]
 
 Run after `make` in modules/renderer, modules/dinput and modules/launcher. The official files are checked
 against patcher/manifests/us_1.0_to_1.13.json; anything else stops the build. They are never stored in the
@@ -33,6 +33,16 @@ OURS = [("d3d.ren", RINGMASTER, "modules/renderer/build/d3d.ren"), ("dinput.dll"
 # Ringmaster's crosshairs: like the ini files only put there when missing, so a changed picture is kept
 OURS += [("interface/crosshairs/" + p.relative_to(ROOT / "modules/crosshairs").as_posix(), INI, p.relative_to(ROOT).as_posix())
          for p in sorted((ROOT / "modules/crosshairs").rglob("*")) if p.suffix in (".pcx", ".txt")]
+
+
+def licences():
+    """the licence texts that have to travel with the program, in one file in the game folder"""
+    out = ["RINGMASTER: LICENCES", "",
+           "KISS Psycho Circus itself, and the files of its official 1.13 update, belong to their owners and are not covered by these.", ""]
+    for title, p in (("Ringmaster", "LICENSE"), ("Selawik, the launcher's font on Linux", "modules/launcher/font/LICENSE.txt"),
+                     ("FluidR3 GM, four brass and lead instruments of the music player", "modules/music/gm/LICENSE.txt")):
+        out += ["=" * 78, title, "=" * 78, "", (ROOT / p).read_text(encoding="utf-8").strip(), ""]
+    return b"\xef\xbb\xbf" + "\r\n".join("\n".join(out).splitlines()).encode() + b"\r\n"
 
 
 def sha(d): return hashlib.sha256(d).digest()
@@ -71,6 +81,7 @@ def build_pack(official: Path, build: int, version: str, rez_sha=None):
     for path, kind, src in OURS:
         d = (ROOT / src).read_bytes()
         files.append((path, kind, d, sha(d), old.get(path, NONE), alt_ren if path == "d3d.ren" else NONE))
+    d = licences(); files.append(("ringmaster_licences.txt", RINGMASTER, d, sha(d), NONE, NONE))
     changed = {e["path"].lower() for e in upd["modified"]}
     for low, v in ten.items():
         if low in changed: continue
@@ -95,7 +106,7 @@ def attach(exe: bytes, pack: bytes, build: int) -> bytes:
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--official", type=Path, required=True); a.add_argument("--out", type=Path, required=True)
-    a.add_argument("--version", default="0.2"); a.add_argument("--build", type=int); a = a.parse_args()
+    a.add_argument("--version", default="0.9"); a.add_argument("--build", type=int); a = a.parse_args()
     build = a.build or int(subprocess.check_output(["git", "-C", str(ROOT), "rev-list", "--count", "HEAD"]))
     pack = build_pack(a.official, build, a.version)
     exe = attach((ROOT / "modules/launcher/build/Ringmaster.exe").read_bytes(), pack, build)

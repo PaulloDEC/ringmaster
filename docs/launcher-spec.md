@@ -1,6 +1,6 @@
 # Ringmaster.exe launcher: spec (18 Dec 2026)
 
-**For now the launcher is Paul's testing tool** (Paul, 18 Dec): testing and debug settings are shown
+**For now the launcher is PaulloDEC's testing tool** (PaulloDEC, 18 Dec): testing and debug settings are shown
 openly, and defaults favour testing (frame-rate cap off). If the project reaches a releasable
 state, the launcher gets a pass to hide those and set safer player defaults.
 
@@ -86,8 +86,8 @@ Fullscreen always uses the monitor's full resolution; menus are always 4:3 at fu
 
 ### Tab: Bindings (22 Dec)
 
-Default keys and controller layout (a game that never ran, and the two reset buttons) are Paul's own (22 Dec): `k_key_default` and
-`k_pad_default` in bindings.c, checked against his saved file (`test/data/layout_paul.cfg`). Keys not listed there stay as the original's
+Default keys and controller layout (a game that never ran, and the two reset buttons) are PaulloDEC's own (22 Dec): `k_key_default` and
+`k_pad_default` in bindings.c, checked against his saved file (`test/data/layout_default.cfg`). Keys not listed there stay as the original's
 default.cfg has them. The controller has nothing on LT and no button for next / previous item. Existing bindings are never changed.
 
 ### Tab: Game
@@ -143,7 +143,7 @@ The frame monitor and its keys, snapshot, logging (renderer, proxy, error.log), 
 - Multiplayer settings.
 - Translations.
 
-## 5. Review answers (Paul, 18 Dec)
+## 5. Review answers (PaulloDEC, 18 Dec)
 
 1. Tabs: agreed as drafted.
 2. Original effects: a clearly marked group on the Graphics tab, shown openly for now; may be

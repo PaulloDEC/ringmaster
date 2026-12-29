@@ -74,7 +74,7 @@ int main(int argc, char **argv)
     CHECK(res >= 0 && !strcmp(g_settings[res].cur, "1920") && !strcmp(g_settings[res].cur2, "1080"), "resolution read");
     CHECK(fog >= 0 && !strcmp(g_settings[fog].cur, "1"), "Fog read from ringmaster_ren.ini");
 
-    /* 2. checks on Paul's files: the old default.cfg's leftovers, two of his own changes */
+    /* 2. checks on PaulloDEC's files: the old default.cfg's leftovers, two of his own changes */
     CheckRow rows[256];
     int n = checks_run(rows, 256), cfg = 0, changed_sens = 0, changed_res = 0, stale = 0, ren_ok = 0;
     for (int i = 0; i < n; i++) {
@@ -87,7 +87,7 @@ int main(int argc, char **argv)
     }
     CHECK(cfg == 6, "6 default.cfg leftovers expected, got %d", cfg);
     CHECK(changed_sens && changed_res, "mouse sensitivity and resolution should show as changed");
-    CHECK(stale == 0, "Paul's autoexec has no stale or wrong required values, got %d", stale);
+    CHECK(stale == 0, "PaulloDEC's autoexec has no stale or wrong required values, got %d", stale);
     CHECK(ren_ok, "Ringmaster's d3d.ren should be recognised");
 
     /* 3. change two settings, fix all problems, save */
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
         CHECK(probs == 0, "problems fixed");
     }
 
-    /* 5b. MaxFPS: 0 is fine (Paul's default.cfg), a non-zero value is a problem; the client.exe
+    /* 5b. MaxFPS: 0 is fine (PaulloDEC's default.cfg), a non-zero value is a problem; the client.exe
        frame-time patch: original bytes -> problem, fix writes both changes, patched -> no row,
        anything else -> left alone */
     {

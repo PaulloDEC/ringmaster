@@ -1,6 +1,6 @@
 # Ringmaster launcher and patcher: plan (18 Dec 2026)
 
-## Decisions (Paul, 18 Dec)
+## Decisions (PaulloDEC, 18 Dec)
 
 - **One program** for patching and launching (`Ringmaster.exe`): the first run installs or updates
   the game to 1.13 plus Ringmaster; after that it opens as the launcher.
@@ -24,9 +24,9 @@
 ## Order of work
 
 1. **Start the game without psycho.exe**: capture the exact command line the original launcher
-   uses on Paul's PC, then confirm CLIENT.EXE starts the same way when launched directly.
+   uses on PaulloDEC's PC, then confirm CLIENT.EXE starts the same way when launched directly.
 2. **Spec**: the launcher's pages and every control, mapped to the file and value it writes
-   (draft for Paul's review).
+   (draft for PaulloDEC's review).
 3. **Launcher skeleton**: find the game folder, read and show the settings, write them with
    backups, the differs-from-defaults view, reset, and Play.
 4. **Renderer options it exposes**, each a contained renderer change: brightness (Gamma),
@@ -38,7 +38,7 @@
 
 ## Step 1 result (18 Dec): the original launcher's command line
 
-From Paul's ringmaster_ren.log (test 55), with default Advanced options and no display overrides:
+From PaulloDEC's ringmaster_ren.log (test 55), with default Advanced options and no display overrides:
 
 ```
 "<game>\CLIENT.EXE" -windowtitle "The Nightmare Child" -exedir "<game>"
@@ -50,7 +50,7 @@ Resource order: the main archive, the loose files in the game folder, then the 1
 Paths must not end in a backslash inside quotes (Windows command-line parsing would swallow the
 quote). Test: `start_ringmaster.bat` (same command line, no psycho.exe).
 
-Result: start_ringmaster.bat starts the game and it plays normally (Paul, 18 Dec). Windows showed
+Result: start_ringmaster.bat starts the game and it plays normally (PaulloDEC, 18 Dec). Windows showed
 its "downloaded file" security warning first: unblocking clears it; Ringmaster.exe will need code
 signing to avoid SmartScreen warnings for other players. Step 2 draft: docs/launcher-spec.md.
 
@@ -58,6 +58,6 @@ signing to avoid SmartScreen warnings for other players. Step 2 draft: docs/laun
 
 `modules/launcher`: Ringmaster.exe with all the spec's tabs, the Check tab, backups, Play and
 direct start. File handling passes its unit tests (37 checks) on made-up files and on copies of
-Paul's real autoexec.cfg, default.cfg and ini files. The window itself couldn't be run here (Wine
-fails to start in the build workspace), so its first run is Paul's. Not yet: desktop shortcut,
+PaulloDEC's real autoexec.cfg, default.cfg and ini files. The window itself couldn't be run here (Wine
+fails to start in the build workspace), so its first run is PaulloDEC's. Not yet: desktop shortcut,
 Steam entry, the "later" renderer options.

@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer test 117 (less work a frame)"
+#define REN_VERSION "Ringmaster renderer 0.9 (test 118)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -56,13 +56,15 @@ static void exe_dir_file(char *p, const char *name)
 
 static CRITICAL_SECTION g_log_cs;   /* the focus watcher thread logs too */
 static int g_log_cs_ready;
+#include "../logname.h"
 static void logf_(const char *fmt, ...)
 {
     if (!g_log) return;
     if (g_log_cs_ready) EnterCriticalSection(&g_log_cs);
     LARGE_INTEGER n; QueryPerformanceCounter(&n);
     fprintf(g_log, "[%10.2f ms] ", (double)(n.QuadPart - g_q0.QuadPart) * 1000.0 / g_qf.QuadPart);
-    va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
+    char line[4096]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    log_hide_user(line); fputs(line, g_log);
     fputc('\n', g_log);
     fflush(g_log);
     if (g_log_cs_ready) LeaveCriticalSection(&g_log_cs);
@@ -341,7 +343,7 @@ static void place_window(void)
     }
     SetWindowLongA(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     int front = GetForegroundWindow() == g_hwnd;
-    /* [Display] Overscan=1 (default since 18 Dec, confirmed by Paul): one pixel taller than the
+    /* [Display] Overscan=1 (default since 18 Dec, confirmed by PaulloDEC): one pixel taller than the
        monitor, so the driver never puts the window in exclusive fullscreen, which held back
        the activation messages and left the picture on screen at the first alt-tab. */
     char ini[MAX_PATH]; exe_dir_file(ini, "ringmaster_ren.ini");
@@ -499,17 +501,16 @@ static LRESULT CALLBACK ring_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 static HWND g_watch_hwnd;               /* the game window, kept across renderer restarts */
 static HANDLE g_watch_thread;
 
+/* which window is in front, for focus problems. Never its title: it can be a web page or a document of the player's. */
 static void describe_window(HWND w, char *out, size_t n)
 {
-    char cls[64] = "", title[64] = "";
+    char cls[64] = "";
     DWORD pid = 0;
     if (w) {
         GetClassNameA(w, cls, sizeof cls);
         GetWindowThreadProcessId(w, &pid);
-        /* not for the game's own windows: that would wait on the game's thread */
-        if (pid != GetCurrentProcessId()) GetWindowTextA(w, title, sizeof title);
     }
-    snprintf(out, n, "%p class '%s' title '%s' pid %lu%s", (void *)w, cls, title, (unsigned long)pid,
+    snprintf(out, n, "%p class '%s' pid %lu%s", (void *)w, cls, (unsigned long)pid,
              pid == GetCurrentProcessId() ? " (the game)" : "");
 }
 

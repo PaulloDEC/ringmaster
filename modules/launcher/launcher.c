@@ -12,8 +12,9 @@
 #include "../dinput/padlogic.h"
 #include "../dinput/padsrc.h"
 #include "setup.h"
+#include "install.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.1 (test 33)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.9 (test 34)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_ADVANCED, ID_HIDDEN, ID_SETTING0 = 1000 };
@@ -1484,7 +1485,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     RegisterClassA(&wc);
 
     g_testing = has_arg(cmd, "-testing"); g_advanced = self_get_int("ShowAdvanced", 0) != 0;
-    char title[128]; snprintf(title, sizeof title, "%s", RM_LAUNCHER_VERSION);
+    char title[128];                                    /* the release's number; a launcher without its pack is a test build */
+    if (!g_npack) snprintf(title, sizeof title, "%s", RM_LAUNCHER_VERSION);
+    else if (g_testing) snprintf(title, sizeof title, "Ringmaster %s (build %u) - %s", g_pack_version, (unsigned)g_pack_build, RM_LAUNCHER_VERSION);
+    else snprintf(title, sizeof title, "Ringmaster %s", g_pack_version);
     /* Created hidden on the monitor under the mouse pointer (where Ringmaster.exe was just
        opened from), then sized to its content and centred there by fit_window. */
     POINT cur; GetCursorPos(&cur);

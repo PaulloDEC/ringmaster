@@ -15,7 +15,7 @@ client.exe has no relocation table (fixed base).
 
 client.exe carries its own copy of the server engine (`0x1d06360`, same code and "Game time" debug
 text as server.dll's `0x1002a10d`), and that copy is what runs in single player: patching only
-server.dll (server_frame_time.md) changed nothing (Paul, 19 Dec: intro still 1:05 at 120 fps). It
+server.dll (server_frame_time.md) changed nothing (PaulloDEC, 19 Dec: intro still 1:05 at 120 fps). It
 clamps each server frame's delta to 0.01..0.2 s and adds it to the game time, so above 100 fps game
 time runs fast (20% at 120 fps: 1:19 -> 1:05). Animations switching early (the fortune teller's
 "pops") and voice lines cut off by the next one come from this. Same 1 ms floor as the server.dll

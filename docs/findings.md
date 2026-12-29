@@ -62,7 +62,7 @@ rate = (ev.dwData * 10000 + rate) / span;
 - `rangebind` (0x1cbd020) first removes the trigger's record, then makes a new one with scale 1 (0x1cd5550). So an axis line in
   autoexec.cfg undoes the `scale` default.cfg gave it, unless its own `scale` follows; and the engine leaves `scale` out when it saves a 1
   (0x1cd5f40), so the loss is permanent. Without the mouse's 0.04625 everything, the menu cursor too, is 21.6 times too fast. The launcher did
-  this on new installs when the first binding was changed (builds 56-58, Paul 22 Dec); `put_mouse_scale` in bindings.c prevents and repairs it.
+  this on new installs when the first binding was changed (builds 56-58, PaulloDEC 22 Dec); `put_mouse_scale` in bindings.c prevents and repairs it.
 
 ### Problems found and fixed in `modules/dinput`
 
@@ -236,7 +236,7 @@ the primary surface's description and writes dwBackBufferCount (1 fullscreen, 0 
 engine passes it to cshell through ILTClient +0x1b8 (client.exe 0x1cb22b0); cshell 0x200e2770
 prints "BackBufferCount: %i" in error.log and stores count + 1 in its screen-fade state, which
 sizes a loop. Ringmaster only logged the call ("UnknownE4"), so cshell read stack garbage: 0 and
-4 by luck at startup, but 64395512 after Paul's profile switched the resolution mid-game
+4 by luck at startup, but 64395512 after PaulloDEC's profile switched the resolution mid-game
 (launcher test 1 had set autoexec.cfg to 1280 x 720; the profile said 1920 x 1080). cshell then
 created surfaces until it overran memory (crash at cshell+0x23f19). Fixed in renderer test 56.
 Also seen in that run: psycho.exe passes `+DisableJoystick 1` (a registry value left from the
@@ -281,12 +281,12 @@ crash tests); harmless while the proxy hides joysticks.
 
 ## Model lighting in the original: full research (18 Dec 2026, no code changed)
 
-Paul reported test 58's per-vertex lighting looked wrong; this is the complete picture from the
+PaulloDEC reported test 58's per-vertex lighting looked wrong; this is the complete picture from the
 original model draw (d3d.ren 0x1000fae0 onward), checked against d_ren's SceneDesc layout.
 
 SceneDesc fields involved (d_ren names): +0x1c "model add" (RGB, the ModelAdd console command),
 +0x28 "model directional add" (ModelDirAdd), +0x50 global light scale (copied to 0x10166580),
-+0xe8 / +0xec model hook function and user data. In Paul's snapshots (level 1): model add and
++0xe8 / +0xec model hook function and user data. In PaulloDEC's snapshots (level 1): model add and
 directional add 0, light scale 1, no model hook.
 
 Per model, two colours (0..255 per channel):
@@ -320,7 +320,7 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
 
 ## Alt-tab: the engine is never told; launcher group boxes (18 Dec 2026, renderer test 60, launcher test 6)
 
-- Paul's test 59 run (alt-tab tried in-game and from the menus, then Task Manager): the renderer
+- PaulloDEC's test 59 run (alt-tab tried in-game and from the menus, then Task Manager): the renderer
   log has **no WM_ACTIVATEAPP at all**, and the input proxy log shows the keyboard and mouse were
   never taken away by Windows. Even Task Manager coming to the front produced nothing.
 - Why the cursor sits in the middle: the engine's main loop (client.exe 0x1ca6963..0x1ca699f)
@@ -376,7 +376,7 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
 - Only the first start ran bring_to_front, which toggled HWND_TOPMOST on a window covering the
   monitor. Test 62 drops the toggle (AttachThreadInput + SetForegroundWindow remain) and adds
   [Display] Overscan=1 (window one pixel taller than the monitor) as a fallback to try.
-- Paul (18 Dec): test 62 alone did not cure it; Overscan=1 did, and alt-tab now works from the
+- PaulloDEC (18 Dec): test 62 alone did not cure it; Overscan=1 did, and alt-tab now works from the
   menus and in-game. Overscan is now on by default (renderer test 63) and on the launcher's
   Display tab with MinimizeOnSwitch and FocusFallback. Worth watching: a window that is not an
   exact match may be composed by DWM instead of flipped, so check the frame monitor for added
@@ -384,7 +384,7 @@ should be lit from a fixed direction above, in 16 bands, plus the ambient A (oft
 
 ## Water (18 Dec 2026, renderer test 64)
 
-Paul's snapshot looking down at water (R1M1 area, camera (2050, -433, -67)) and screenshots:
+PaulloDEC's snapshot looking down at water (R1M1 area, camera (2050, -433, -67)) and screenshots:
 vanilla shows a textured, see-through surface; underwater a strong blue tint and a slow wavy
 distortion of the world and the weapon. Ringmaster showed no surface and a white wash underwater.
 
@@ -438,12 +438,12 @@ distortion of the world and the weapon. Ringmaster showed no surface and a white
   close (weapon) pass clears depth and reruns phases 2 and 3; see-through world models now
   belong to phase 3, so the water was drawn again over the cleared depth. Test 66 keeps world
   models out of the close pass.
-- Test 66: placement right, but the surface too bright and too opaque. Paul's screenshots (same
+- Test 66: placement right, but the surface too bright and too opaque. PaulloDEC's screenshots (same
   spot): vanilla water RGB mean (11, 59, 51), spread ~11; Ringmaster (18, 95, 82), spread ~31.
   ct_water1.dtx has DTX flags 0x0a (alpha mask): 4-bit alpha averaging 0.755 (5-95% 0.67-0.87).
   Test 67 blends see-through world models by texture alpha x object alpha (unit 0 combine,
   alpha = TEXTURE x CONSTANT), ~0.53 for the water, alpha test off for the draw.
-- Test 67 looked unchanged to Paul: the change in opacity (0.7 -> ~0.53) was small next to the
+- Test 67 looked unchanged to PaulloDEC: the change in opacity (0.7 -> ~0.53) was small next to the
   real difference, brightness. The original's translucent world-model walk (0x10030db0) builds
   each vertex from the polygon's own vertex colour through the light-scale tables
   (0x10166cac/dac/eac = i x light scale, built at 0x1001d847) and alpha 0x101666f0, which is only
@@ -640,7 +640,7 @@ Checked: unit tests, and the real proxy code in a Wine harness that repeats the 
 (`modules/dinput/test/wine`). **Not checked without the game:** the memory addresses above in the
 running 32-bit game, which way is up on the look stick, and real controllers.
 
-### Paul's own config files (22 Dec 2026)
+### PaulloDEC's own config files (22 Dec 2026)
 
 - Player profiles do hold key bindings: `profiles/<name>.cfg` and autoexec.cfg are written with the
   same content. The launcher writes both.
@@ -788,14 +788,14 @@ sideways); not yet seen in the game.
   showing (`0x200a56c0`). On ultrawide it moves at the real edge up to there, then on to its place (proxy v18).
 - A page drawn over a movie frame in the same frame ends the movie view (renderer test 90): the likely cause of the
   one wrongly shaped frame when the last intro movie is skipped.
-- Confirmed by Paul on 3440 x 1440 (22 Dec): HUD, menus, character select, movies, loading, alt-tab.
+- Confirmed by PaulloDEC on 3440 x 1440 (22 Dec): HUD, menus, character select, movies, loading, alt-tab.
 - Known limit: multiplayer's score table (kind 4) still stretches sideways over the game.
 - Checked with the real cshell.dll in Wine (`modules/dinput/test/wine/wideui_test.c`) for seven screen shapes. The
   whole game has not been run here.
 
 ## Level survey (22 Dec 2026)
 
-All 59 levels read from Paul's collection (`tools/collect_levels.py`; the patch's version where both exist): objects,
+All 59 levels read from PaulloDEC's collection (`tools/collect_levels.py`; the patch's version where both exist): objects,
 brush models, 206,606 surfaces, texture headers. Not read: the main geometry of R2M1A (its brush models are).
 
 **Level file (version 127).** Header u32 version, object position, render position. Objects: u32 count, each u16 length,
@@ -831,7 +831,7 @@ bytes per vertex), and further on the points (12 bytes).
 
 ## Mirrors: reflection or sky (22 Dec 2026, renderer test 98)
 
-Paul, with a screenshot of the original: the mirrors that end ordinary levels reflect the room and the player; the one in the
+PaulloDEC, with a screenshot of the original: the mirrors that end ordinary levels reflect the room and the player; the one in the
 fortune teller cutscenes shows the sky. Tests 47 to 97 showed sky in every mirror without an argument. The original has no such
 distinction. What happens:
 
@@ -861,17 +861,17 @@ with the empty stretches skipped (a node without a leaf and with only one side l
 
 ## Dark heads in mirrors: the reflected eye (22 Dec 2026, renderer test 102)
 
-Paul: the player's head in mirrors is much darker than the body. The original replaces the whole view with the reflected
+PaulloDEC: the player's head in mirrors is much darker than the body. The original replaces the whole view with the reflected
 camera for a mirror's scene (0x10011b10 -> 0x10016c90, which writes the eye to 0x1016653c), and the light of the player's body
 parts (flag 0x8, 0x10014a90) stands 128 units from the model towards that eye: on the glass's side. Ringmaster kept the
-player's own eye. In Paul's snapshot that is 14 units above and behind the head, direction (-0.04, 0.77, -0.63), so the face was
+player's own eye. In PaulloDEC's snapshot that is 14 units above and behind the head, direction (-0.04, 0.77, -0.63), so the face was
 lit from behind; from the reflected eye it is (-0.01, 0.19, 0.98). Head, torso and legs from the snapshot drawn with both eyes
 show it. `mirror_eye()` now sets `g_cam_pos` for the reflected scene, which also makes back-face culling of models, ribbons,
 decal facing, chrome panning and blob shadow distance right there (all read 0x1016653c in the original).
 
 ## Characters turning in jumps (22 Dec 2026, input proxy v21)
 
-Paul: cutscene characters turn "in big chunks" while everything else is smooth. An engine fault, in the retail 1.13 files.
+PaulloDEC: cutscene characters turn "in big chunks" while everything else is smooth. An engine fault, in the retail 1.13 files.
 
 - Actors turn on every server frame (object.lto 0x1006c410: yaw rate x time since the last update; next update in 0.001 s, creature
   +0x74), but reach the picture `updaterate` (30) times a second.
@@ -885,7 +885,7 @@ Paul: cutscene characters turn "in big chunks" while everything else is smooth. 
   or the jump is over 45 degrees. World models are left alone: a jump and a smooth turn differ in whether they push the player.
 - Test (`gamefix_test.c`, the real client.exe code at 30 updates and 100 frames a second, 90 degrees a second): before, 3 degrees at a time
   with 98 of 139 frames standing still; after, at most 1 degree and no frame without movement.
-- Proxy v22: Paul found v21 smoother but not at the screen's frame rate. Right: rotations are packed to 6 bytes (0x1cd1e60 / 0x1cd26f0, two axes,
+- Proxy v22: PaulloDEC found v21 smoother but not at the screen's frame rate. Right: rotations are packed to 6 bytes (0x1cd1e60 / 0x1cd26f0, two axes,
   steps of up to a degree), and the engine's 1.1 updates hurry and wait with each one. Measured with the engine's code at 100 fps, an update
   every fourth frame: a 30 degree a second turn ran at 13 to 51 (26% uneven), a 90 degree one 17% uneven. Spread over 3 updates
   (`TURN_UPDATES`): 7% and 2.5%, about 60 ms later on screen. The 45 degree test now compares with the last rotation sent, not the one shown.
@@ -897,14 +897,14 @@ monitor's edge cut it off; with `PictureShape` it showed on the black bar. `pres
 
 ## Decals after loading a save in the same level (22 Dec 2026, renderer test 105)
 
-Paul: blood from before the load stays. On such a load the server keeps the level in memory (client.exe 0x1d07510 with its argument set) and
+PaulloDEC: blood from before the load stays. On such a load the server keeps the level in memory (client.exe 0x1d07510 with its argument set) and
 calls 0x1ca2ec0: it frees every polygon's decal list and calls render table +0xe8, where the original empties its pool (0x1001a6b0 ->
 0x10016170). Ringmaster ignored that call (logged as "UnknownE8") and emptied its pool only when the level's address changed, which it
 doesn't here. Now `w3d_level_reset()`; it also makes the chrome fallback look again, since the game sets its environment map anew.
 
 ## Lightning to the middle of the level (22 Dec 2026, a bug in cshell 1.13)
 
-Paul saw a bolt in R2M1 that vanished when he came near. His snapshot: a line system from (-45, 317, 896), the enemy spawner `Ronkeklut`, to exactly
+PaulloDEC saw a bolt in R2M1 that vanished when he came near. His snapshot: a line system from (-45, 317, 896), the enemy spawner `Ronkeklut`, to exactly
 (0, 0, 0), and a glow sprite at each end. The effect (vtable 0x200fe280) was type 0x19, object to object, `#Base3` to `#Top4`, second object 0.
 
 - An enemy spawner is two models, a base and a top, with arcs between them sent by the server as effect messages: 0x19 object to object,
@@ -918,7 +918,7 @@ real handler before and after, for all three kinds (`gamefix_test.c`).
 
 ## Steam Deck, Wine and Proton: whose dinput.dll (22 Dec 2026, launcher test 24, renderer test 107)
 
-Paul's first run on the Deck (folder copied over, Ringmaster.exe added to Steam): launcher fine, movies fine at a steady 60 fps on Mesa (radeonsi), no
+PaulloDEC's first run on the Deck (folder copied over, Ringmaster.exe added to Steam): launcher fine, movies fine at a steady 60 fps on Mesa (radeonsi), no
 controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a dinput.dll older than Ringmaster v13 (or not Ringmaster's)".
 
 - Wine loads its built-in dinput.dll although ours is in the game folder (GetModuleFileName even names ours, so the path proves nothing;
@@ -926,14 +926,14 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
 - The launcher now writes `HKCU\Software\Wine\AppDefaults\client.exe\DllOverrides`, `dinput` = `native,builtin`, before it starts the game (only
   when ntdll has `wine_get_version`). WINEDLLOVERRIDES in the child's environment would not do: Wine reads it from the Unix side.
   By hand, the same as a Steam launch option: `WINEDLLOVERRIDES="dinput=n,b" %command%`.
-- The crash at the profile screen stays with our file loaded (Paul, 22 Dec, by the launch option; controller fine). So it isn't input. The log ends
+- The crash at the profile screen stays with our file loaded (PaulloDEC, 22 Dec, by the launch option; controller fine). So it isn't input. The log ends
   in ntdll's heap between throwing away the first menu page and drawing the next, where Windows goes on normally.
   Looked for in the real game under Wine 9 (`tools/menu_rig`, `tools/heapguard`): not one access outside a block or after free in the game, our
   DLLs or Wine's DirectMusic up to and on that screen. But there the menu music fails to start (E_FAIL, "Invalid intensity (1)"), and
   Wine's DirectMusic is full of stubs. Proton's is newer and gets further, and the menu music starts at that very screen: first suspect, not proven.
   Renderer test 108 logs who called ("CRASH: called from") and which sound parts are loaded.
 - (23 Dec: "composed while it plays" below is too strong. The files hold finished patterns, picked at random: docs/music-plan.md.)
-- **The music it is** (Paul, 22 Dec: with Music off no crash, and the game plays well). All of the game's music is composed while it plays
+- **The music it is** (PaulloDEC, 22 Dec: with Music off no crash, and the game plays well). All of the game's music is composed while it plays
   (styles, chord maps, templates; cshell creates IDirectMusicComposer for it). Wine's `ComposeSegmentFromTemplate`, in Valve's proton_10.0 and
   proton_11.0 source alike, checks its arguments and returns a copy of the template; chord maps aren't loaded at all. So even without the crash
   there would be no proper music. The exact bad call inside Proton was not found, and not needed.
@@ -954,7 +954,7 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   Number boxes lose their outline, pages and lists their scroll bars. `ui_edge` in launcher.c makes the area itself when the system didn't. Build with `-DTEST_NO_EDGE=2` to see the fault, `=1` the cure, without a Deck.
 
 ## Sky fog and SkyFog; dithering (23 Dec 2026, renderer test 110)
-- **Paul's bug**: Beastmaster's fortune teller intro looks at a green sky, which snapped to dark blue and black after a moment.
+- **PaulloDEC's bug**: Beastmaster's fortune teller intro looks at a green sky, which snapped to dark blue and black after a moment.
 - The original's `DrawSky` (d3d.ren `0x1001eed0`) only swaps the fog distances to SkyFogNearZ / SkyFogFarZ. Whether there is fog is FogEnable's business alone. d3d.ren has no
   `SkyFog` variable at all, and neither has client.exe: it is cshell's own. With SkyFog 0, cshell (`0x200d2aa0`) just doesn't send new sky distances, so the last ones stay.
 - Cutscene scripts change the level's fog with `fog_fade <s> on <near> <far> <r> <g> <b> <sky on|off> [<near> <far>]` (in KPCPatch.rez: `fog_fade 1 on 1 4000 22 99 46 off`, and more with
@@ -966,7 +966,7 @@ controller, then a crash in ntdll's heap as the profile screen appeared. Log: "a
   2 bits of alpha are enough: the original's 16-bit screen had none.
 
 ## Rooftop skylight that looks unfinished (23 Dec 2026, snapshot from a multiplayer map): original behaviour
-Paul: from one angle the flat top of a rooftop skylight is missing, and the far glass can't be seen through the near glass. The skylight is ordinary level geometry
+PaulloDEC: from one angle the flat top of a rooftop skylight is missing, and the far glass can't be seen through the near glass. The skylight is ordinary level geometry
 (surface flags 0x1081) of five surfaces, all facing outwards: two sides of glass (`swwin1`, x -3032..-2972 and -2932..-2872), the top (`swoutwal1`, y 264) and two ends. There are no inner faces.
 Distance of the eye (y 255.3) from each plane: near glass +67.9 (drawn), far glass -104.6, top -8.7 (both seen from behind, so not drawn). The original's test for level surfaces is the
 same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exception for textures with holes. So not a fault; the top appears once the eye is above 264.
@@ -995,14 +995,14 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
   Since proxy v30 `gamefix_triangle` uses our `triangle_neutral.pcx` for that one picture, unless there is a `triangle\neutral.pcx` in the game folder.
 
 ## The screen's clear colour: black sky in a foggy level (26 Dec 2026, renderer test 112)
-- **Paul's bug**: Waste Wharf 1 (the Celestial's first level) is thick grey-white fog in the original, sky included. Ringmaster fogged the level and left the sky black.
+- **PaulloDEC's bug**: Waste Wharf 1 (the Celestial's first level) is thick grey-white fog in the original, sky included. Ringmaster fogged the level and left the sky black.
 - The renderer's Clear (`0x1001bd00`) has a **third argument**: float rgb[3], 0..1, NULL = black. client.exe passes it on (`0x1cac054`). Every frame cshell calls ClearScreen(NULL, 3, camera +0x57c)
   (`0x200e2c30`), and its fog function (`0x200d2aa0`) sets that colour to FogR/G/B / 256, or to 0 0 0 when fog goes off. So wherever no sky is drawn, the fog's colour shows. Ringmaster took two arguments.
 - Now the level's view starts from that colour (`w3d_clear_rgb`), at every 3D resolution. Black with `[Display] Fog=0`. The log has `Clear: colour`.
 - Not seen in the level itself: the level files weren't in the workspace, so that this level draws no sky there is inferred from the black.
 
 ## Whole windows drawn broken: holes in a texture on solid surfaces (26 Dec 2026, renderer test 113)
-- **Paul's bug**: in the flythrough of the first level, two doors with a corridor between them, both with the purple window. The original: near one broken (the camera flies through), far one whole. Ringmaster: both broken.
+- **PaulloDEC's bug**: in the flythrough of the first level, two doors with a corridor between them, both with the purple window. The original: near one broken (the camera flies through), far one whole. Ringmaster: both broken.
 - Snapshot: **one texture** (128 x 64, with holes in its mask) on both. Near: one see-through brush (surface flags 0x1089). Far: the same kind of brush, and right in front of it a solid pane (0x1081, z 1287..1289).
   The level itself has 16 more surfaces with this texture.
 - The original has blending off for the level and for world models whose first polygon lacks flag 0x8, and its alpha test lets everything through (render-state-map.md), so the mask counts for nothing there. Even flag 0x8 on a surface of the
@@ -1012,18 +1012,18 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 - Breaking windows (CWindow, object.lto): one brush, shown or hidden (flags 0x2001): break `0x100483b0`, hide `0x10048620`, reset `0x10048580`, show `0x10048670`; +0x279 broken, +0x154 hidden. Not involved here.
 
 ## Fog on sprites and portal frames; tooltip text (26 Dec 2026, renderer test 114, proxy v31)
-- **Lens flares glowing black in Waste Wharf 1** (Paul): flares are blended normally (flags 0xa3, no 0x10), but Ringmaster fogged every sprite towards black, a habit of its own for added glows. A flare 1219 away in fog 32-1632 was three
-  quarters black. The original has one fog colour for everything (`0x1001f230`; DrawSky changes only the distances), so blended sprites go to the fog's colour, and added ones have that colour added: Paul's screenshot of the
+- **Lens flares glowing black in Waste Wharf 1** (PaulloDEC): flares are blended normally (flags 0xa3, no 0x10), but Ringmaster fogged every sprite towards black, a habit of its own for added glows. A flare 1219 away in fog 32-1632 was three
+  quarters black. The original has one fog colour for everything (`0x1001f230`; DrawSky changes only the distances), so blended sprites go to the fog's colour, and added ones have that colour added: PaulloDEC's screenshot of the
   original shows far flames in the pale fog as pure white. Now the same. Line systems are drawn without fog (`0x10027890`), canvases with flag 0x80 too (as before). All sprite textures in three snapshots have an alpha mask, so no squares show.
   Blending itself was right: 0x10 = source alpha / one, otherwise source alpha / inverse.
-- **Mirror frame not fogged** in the Celestial's fortune teller scene (Paul): the frame round the portal is a see-through world model, drawn after the mirrors, and `draw_mirrors` ends with the fog off (`draw_sky` too). Everything see-through
+- **Mirror frame not fogged** in the Celestial's fortune teller scene (PaulloDEC): the frame round the portal is a see-through world model, drawn after the mirrors, and `draw_mirrors` ends with the fog off (`draw_sky` too). Everything see-through
   and every decal in a view with a mirror was unfogged. Fog goes back on after it.
 - Checked by drawing both snapshots again; `scene_replay.c` takes the fog from a `fog.txt` now.
-- **Tooltip letters run together** (Paul): the engine draws this text with TextOut (Arial 12 x 5, cshell `0x200240ad`) into its own bitmap and paints every pixel that isn't 0 (client.exe `0x1d19be0`). Windows smooths letters today, so their faint
+- **Tooltip letters run together** (PaulloDEC): the engine draws this text with TextOut (Arial 12 x 5, cshell `0x200240ad`) into its own bitmap and paints every pixel that isn't 0 (client.exe `0x1d19be0`). Windows smooths letters today, so their faint
   edges became solid. The proxy catches client.exe's CreateFontA and asks for NONANTIALIASED_QUALITY (`gamefix_font`). The original has the same fault on a modern Windows.
 
 ## Smoothness measured with CapFrameX (26 Dec 2026, build 82)
-Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing, VSync on, first level, about 2 minutes a run. "Layered" = NVIDIA Control Panel, Vulkan/OpenGL present method, Prefer layered on DXGI Swapchain.
+PaulloDEC's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing, VSync on, first level, about 2 minutes a run. "Layered" = NVIDIA Control Panel, Vulkan/OpenGL present method, Prefer layered on DXGI Swapchain.
 
 | Run | frames held for two refreshes, per s | until displayed, median / 95th percentile | presents within 1 ms of the median |
 |---|---|---|---|
@@ -1036,14 +1036,14 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
 - The screen refreshes at about 119.95 Hz, so a cap of 120 slowly fills the queue: the delay climbs to 10 ms and drops back. 117 ends that. Variable refresh looks active in the layered runs (inferred from the timing).
 - 3D time on the processor: 4.8 ms average at 120 (no overscan), 3.5 at 117; part of the first was probably waiting for the full queue.
 - Not measured: the engine's clock is timeGetTime in whole ms (client.exe `0x1cc3db0`), so steps are 8 or 9 ms at 120 fps.
-- **Black flashes with layered** (Paul, in Ringmaster, Invaluable and other community ports, not in commercial games): the bottom half or third black for moments, with a checkerboard of black squares at the edge, a few seconds at a time, minutes
+- **Black flashes with layered** (PaulloDEC, in Ringmaster, Invaluable and other community ports, not in commercial games): the bottom half or third black for moments, with a checkerboard of black squares at the edge, a few seconds at a time, minutes
   apart; not seen with native. The driver goes back to layered after every restart. **A guess, not tested**: the screen shows a frame before the graphics card has finished it. The card draws in square tiles, and `present()` clears the window to
   black right after the swap and fills it only at the very end of the next frame, so an unfinished one would be black with a tiled edge.
 - Since test 115 (`LateClear`): after the swap only the depth is cleared. The window goes black just before the first drawing into it (`os_black_now`), and not at all when the 3D view's own picture covers it (`os_end`), which is the usual case
   (antialiasing, dithering or another 3D resolution). A frame shown early would then hold an older picture. How frames are handed to the driver is unchanged.
 
 ## An active spawner whose top half hasn't risen (26 Dec 2026, R2M2): the game's own behaviour, nothing changed
-- **Paul's report**: a spawner that makes enemies but looks shut. Snapshot: the server's own object is there too, so it isn't the drawing. CSpawner (object.lto, update `0x1009b060`) +0x2b8: 0 dormant, 1 rising, 2 active, 3 dying. This one is 2.
+- **PaulloDEC's report**: a spawner that makes enemies but looks shut. Snapshot: the server's own object is there too, so it isn't the drawing. CSpawner (object.lto, update `0x1009b060`) +0x2b8: 0 dormant, 1 rising, 2 active, 3 dying. This one is 2.
 - Awaken (`0x1009b9f0`) takes gravity (flag 0x20000) off the top and starts it upwards; state 1 (`0x1009b810`) adds 350 a second to its speed until it is 128 above the base **or 3 seconds are up**, then stops it where it is and goes active for good.
   Its top should be at y 374; it is at 273.5 (closed: 255) and 4 units off to the side.
 - The spawner stands on a walkway between two rails 112 apart, and the top is 112 wide. The snapshot's collision data run through the original code (`tools/physics_replay.py`):
@@ -1062,16 +1062,16 @@ Paul's PC: RTX 3080 Ti, Ryzen 5700X, 4K 120 Hz, 3D at 150% with 2x antialiasing,
 ## Less work a frame (28 Dec 2026, renderer test 117)
 From Transfusion (Blood II, whose renderer is a copy of this one), its test 12. `glstate.h` keeps the OpenGL state instead of asking the driver, what is outside the picture is left out (`points_out`, `box_out`, `ball_out`),
 the level's object lists are walked once a view (`objs_list`), and a particle system is one call. In `world3d.c` every change to a tracked state must go through the macros; use `glMultMatrixf`, not `glTranslatef` or `glRotatef`.
-- **Checked on seven of Paul's snapshots**, 73 directions each (24 round, 3 up and down, and his own), old against new: no pixel differs, also with time running (two have mirrors, one with the player in it). A view test narrowed to 0.8 on purpose shows up at once.
+- **Checked on seven of PaulloDEC's snapshots**, 73 directions each (24 round, 3 up and down, and his own), old against new: no pixel differs, also with time running (two have mirrors, one with the player in it). A view test narrowed to 0.8 on purpose shows up at once.
   With `-DGLS_CHECK` the kept state never differs from the driver's. Not covered: water, cutscenes, character select, intermission, canvases.
 - Average a view, before and after: questions to the driver 222 and under 1 (68 to 501 before; most in the end mirror's room of R2M2), models 68 and 18.
-- **Before, on Paul's PC** (build 84, busy fights, layered, cap 117, 71 s): 3D 5.3 ms on average and up to 6.0 in five seconds, 6.7 to 7.4 of the 8.5 ms busy, 18 pictures on screen for more than 12.5 ms, 76% of presents within 1 ms of the median (97% in the first
+- **Before, on PaulloDEC's PC** (build 84, busy fights, layered, cap 117, 71 s): 3D 5.3 ms on average and up to 6.0 in five seconds, 6.7 to 7.4 of the 8.5 ms busy, 18 pictures on screen for more than 12.5 ms, 76% of presents within 1 ms of the median (97% in the first
   level), graphics card busy 3.4 ms. The unevenness goes with the processor's time.
-- **After, on Paul's PC** (build 85, the same fights, 68 s): 3D 4.2 ms on average (5.3 before), 5.5 of 8.5 ms busy (6.7), 1 picture on screen for more than 12.5 ms (18), longest present 13.9 ms (18.6), presents within 1 ms 79% (76%), graphics card 3.4 ms (same).
+- **After, on PaulloDEC's PC** (build 85, the same fights, 68 s): 3D 4.2 ms on average (5.3 before), 5.5 of 8.5 ms busy (6.7), 1 picture on screen for more than 12.5 ms (18), longest present 13.9 ms (18.6), presents within 1 ms 79% (76%), graphics card 3.4 ms (same).
   By part: level 2.7, models 1.0, sprites 0.2, everything else 0.25. The level is a handful of draws from one vertex buffer, so most of its 2.7 ms is probably the driver waiting, not work (not measured).
 
 ## The game's crash on quitting (28 Dec 2026, proxy v32)
-- **Paul's log** (build 85, at the very end): c0000005 at cshell `0x20023e81`, writing 045ba130, just after the level was closed; then once more while the first was being dealt with.
+- **PaulloDEC's log** (build 85, at the very end): c0000005 at cshell `0x20023e81`, writing 045ba130, just after the level was closed; then once more while the first was being dealt with.
 - When the menus are taken down (`0x2002a560`), the object with their cursor and crosshair pictures (0xa4 bytes, interface +0x18) is deleted first, then the open page. Character select's end (`0x200088a0`), always part of it, still clears four fields of that object (`0x20023e70`).
   So the game writes to freed memory whenever it is quit from the menus; it crashes only if Windows has taken that memory back. In the official 1.13 file; not ours. (Leaving a menu during play deletes the page first: no fault.)
 - `gamefix_quit`: the object is closed as before, but its memory isn't given back (164 bytes each time). `gamefix_test.c` runs the game's own function before and after.

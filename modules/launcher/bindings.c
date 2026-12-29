@@ -41,11 +41,11 @@ static const struct { int pb; const char *cmd; } k_pad_default[] = {
     { PB_RT, "Fire" }, { PB_A, "Jump" }, { PB_A, "MoveUp" }, { PB_B, "Duck" }, { PB_X, "Use" }, { PB_Y, "Use_Inventory_Item" },
     { PB_RB, "UseJackInTheBox" }, { PB_LB, "UseRageOrb" }, { PB_LS, "WalkRunToggle" },
     { PB_DLEFT, "PrevWeapon" }, { PB_DRIGHT, "NextWeapon" }, { PB_DUP, "UseHawkEyes" }, { PB_DDOWN, "UseCrystalBall" },
-    { PB_BACK, "Toggle_Clue_Display" },                                    /* LT is free (Paul, 22 Dec) */
+    { PB_BACK, "Toggle_Clue_Display" },                                    /* LT is free (PaulloDEC, 22 Dec) */
 };
 
-/* Ringmaster's keys, on top of default.cfg's (Paul, 22 Dec): WASD instead of the original's ESDF, and what that moves.
-   NULL = the key does nothing. Paul's own layout. */
+/* Ringmaster's keys, on top of default.cfg's (PaulloDEC, 22 Dec): WASD instead of the original's ESDF, and what that moves.
+   NULL = the key does nothing. PaulloDEC's own layout. */
 static const struct { int in; const char *cmd; } k_key_default[] = {
     { 0x11, "Forward" }, { 0x1F, "Backward" }, { 0x1E, "StrafeLeft" }, { 0x20, "StrafeRight" },           /* W S A D */
     { 0x12, "MoveUp" }, { 0x10, "UseHawkEyes" }, { 0x13, "UseRageOrb" }, { 0x22, "UseJackInTheBox" },     /* E Q R G */

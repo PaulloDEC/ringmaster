@@ -144,7 +144,7 @@ int gamefix_charselect(BYTE *cs)
 
 /* ---- crash on quitting. The end of the menus (cshell 0x2002a560) first deletes the object with the menus' cursor and crosshair
  * pictures (0xa4 bytes), then the pages; character select's end (0x200088a0) still clears four fields of that object. Mostly nothing
- * happens; when Windows has taken the memory back, the game crashes at 0x20023e81 (Paul, 28 Dec, on quitting). The object is closed
+ * happens; when Windows has taken the memory back, the game crashes at 0x20023e81 (PaulloDEC, 28 Dec, on quitting). The object is closed
  * as before and only its memory isn't given back: 164 bytes each time the menus close. */
 int gamefix_quit(BYTE *cs)
 {
@@ -155,7 +155,7 @@ int gamefix_quit(BYTE *cs)
 
 /* ---- lightning to nowhere. The server's "lightning from this object to that one" (type 0x19; cshell 0x20060c50) makes
  * the effect even when the second object isn't on this PC, as with an enemy spawner whose top is out of sight: the server
- * hasn't sent it. The far end is then never filled in and the bolt runs to 0, 0, 0, the middle of the level (R2M1, Paul,
+ * hasn't sent it. The far end is then never filled in and the bolt runs to 0, 0, 0, the middle of the level (R2M1, PaulloDEC,
  * 22 Dec). The function checks the first object that way itself; here the same for the second, once the message is read. */
 int gamefix_lightning(BYTE *cs)
 {
@@ -174,7 +174,7 @@ int gamefix_lightning(BYTE *cs)
 
 /* ---- no music under Wine and Proton. All of the game's music is composed while it plays, from styles, chord maps and
  * templates (IDirectMusicComposer::ComposeSegmentFromTemplate). In Wine, up to Proton 11, that call only copies the template,
- * so there is nothing right to hear, and on the Steam Deck starting the menu music crashed the game (Paul, 22 Dec: no crash with
+ * so there is nothing right to hear, and on the Steam Deck starting the menu music crashed the game (PaulloDEC, 22 Dec: no crash with
  * music off). The function that opens DirectMusic (cshell 0x200ce646) reports failure here, and the game goes on without
  * music by its own way for PCs that can't play it. */
 int gamefix_nomusic(BYTE *cs)

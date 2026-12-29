@@ -1,6 +1,6 @@
 # Resolution, supersampling and antialiasing: research (22 Dec 2026)
 
-**Built 22 Dec 2026: part A in renderer test 99/100 (confirmed by Paul), part B in renderer test 101, launcher test 21 (see the end).** Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
+**Built 22 Dec 2026: part A in renderer test 99/100 (confirmed by PaulloDEC), part B in renderer test 101, launcher test 21 (see the end).** Read: ren_main.c (window, present), world3d.c, launcher settings; measured with a throwaway prototype under Wine
 (llvmpipe) and a small numeric test of shrinking filters.
 
 ## How it is now
@@ -57,7 +57,7 @@ leaves the desktop changed after a crash. A borderless window with a scaled pict
 
 ## Windows display scaling
 Neither client.exe (no manifest entry) nor Ringmaster's DLLs declare DPI awareness. By default Windows then reports a scaled-down monitor
-and stretches the window. Paul's log (RTX 3080 Ti, 4K) shows 3840x2160, so something there already makes the game aware; other PCs may
+and stretches the window. PaulloDEC's log (RTX 3080 Ti, 4K) shows 3840x2160, so something there already makes the game aware; other PCs may
 not have that. Fix: declare it in dinput.dll's DllMain (client.exe imports it, so it runs before any window exists, as Microsoft requires).
 SetProcessDpiAwarenessContext, else SetProcessDPIAware; log which.
 
@@ -70,7 +70,7 @@ B. Antialiasing with cut-outs, launcher setting; graphics-card time on the monit
 Tests: extend `test/wine/world_test.c` (same picture at 100%, sizes, mirrors, cut-outs); `wideui_test` unchanged.
 Not measurable here: speed on a real card.
 
-## Decisions (Paul, 22 Dec)
+## Decisions (PaulloDEC, 22 Dec)
 Fullscreen never changes the monitor's mode. Defaults: 100% with 2x antialiasing. Crisp pixels for low 3D resolutions as an option,
 to be removed if it has no good use.
 

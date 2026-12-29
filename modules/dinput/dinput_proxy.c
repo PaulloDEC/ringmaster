@@ -56,12 +56,14 @@ double now_ms(void)
     return (double)(t.QuadPart - g_qpc0.QuadPart) * 1000.0 / (double)g_qpcFreq.QuadPart;
 }
 
+#include "../logname.h"
 void logf_(const char *fmt, ...)
 {
     if (!g_log) return;
     EnterCriticalSection(&g_logLock);
     fprintf(g_log, "[%10.2f ms] ", now_ms());
-    va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
+    char line[4096]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    log_hide_user(line); fputs(line, g_log);
     fputc('\n', g_log);
     fflush(g_log);
     LeaveCriticalSection(&g_logLock);

@@ -43,7 +43,7 @@ Fixes to existing features, to look at before new ones.
 
 ## Testing round, 18 Dec 2026 (to fix after the missing features are in)
 
-7. DONE (confirmed by Paul 19 Dec), binpatches/client_frame_time.md: **Cutscene timing above 60 fps.** At ~110 fps the fortune-teller intro runs 1:11 instead of
+7. DONE (confirmed by PaulloDEC 19 Dec), binpatches/client_frame_time.md: **Cutscene timing above 60 fps.** At ~110 fps the fortune-teller intro runs 1:11 instead of
    1:19; animations and dialogue drift. Suspect: the game mixes clocks. Proxy v12 gives client.exe
    a 1 ms GetTickCount, but other modules (cshell.dll, server.dll) or other timers may still use
    the 15.6 ms one, or the engine rounds each frame's time. First test: same run with
@@ -55,7 +55,7 @@ Fixes to existing features, to look at before new ones.
    weapon's scene may not carry the level context the check looks for.
 9. ~~Sky parallax.~~ Fixed in test 35 (confirmed 18 Dec): the sky camera moves with the player
    as in the original, pieces drawn in the original's order, sharper sky textures (stars).
-10. DONE (confirmed by Paul 19 Dec): **Small animation pops** on the fortune teller: caused by the fast game time (item 7).
+10. DONE (confirmed by PaulloDEC 19 Dec): **Small animation pops** on the fortune teller: caused by the fast game time (item 7).
 11. **Launcher** (psycho.exe, MFC, 1.8 MB): checks the CD (GetDriveType / GetVolumeInformation),
     writes autoexec.cfg and registry settings, and runs
     `CLIENT.EXE -windowtitle "The Nightmare Child" -rez ... ++Renderer ...`.
@@ -99,7 +99,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Animated / panning world textures: done in test 97.
 - Chrome (environment-mapped models, flag 0x20): done in test 53 (confirmed 18 Dec).
 - Blob shadow under flag-0x2 models: done in test 54 (confirmed 18 Dec; size approximate).
-- Mirrors and portals: DONE (confirmed by Paul 19 Dec).
+- Mirrors and portals: DONE (confirmed by PaulloDEC 19 Dec).
 - Model shadows (if KPC uses them).
 - Sprite lighting: done in test 52 (light grid).
 - Dynamic lights: done in test 54 (no issues seen 18 Dec; more play needed). Darkening lights: test 97. Not yet: world
@@ -112,7 +112,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Graphics options for the launcher (settings-audit.md section 10): anti-aliasing, texture filtering
   (trilinear / anisotropic / original), frame rate cap, 3D render scale, aspect choice, monitor
   choice, resizable window.
-- Frame-rate cap: examine the engine's MaxFPS (Felizpe: high frame rates break gates and drowning). Checked 21 Dec by Paul: the whole Starbearer chapter (about a quarter of the game, much water
+- Frame-rate cap: examine the engine's MaxFPS (Felizpe: high frame rates break gates and drowning). Checked 21 Dec by PaulloDEC: the whole Starbearer chapter (about a quarter of the game, much water
   and many doors/gates) at high frame rate with the client.exe frame-time patch: drowning time normal, gates and doors
   behave normally. Marked sorted; reopen if a later chapter shows otherwise.
 - New launcher: write autoexec.cfg directly with a backup, enforce the required values (
@@ -131,7 +131,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Fixed in launcher test 2: scrolling left old text behind; profiles (profiles\<name>.cfg) now
   read and written; Check tab flags autoexec.cfg / profile mismatches.
 - Fixed in renderer test 56: crash after a mid-game resolution change (back-buffer count).
-- Confirmed 18 Dec (Paul): launcher test 2 + renderer test 56 work; Check tab fixed the mismatch,
+- Confirmed 18 Dec (PaulloDEC): launcher test 2 + renderer test 56 work; Check tab fixed the mismatch,
   profile pick no longer crashes.
 
 ## Bugs reported 18 Dec 2026 (evening)
@@ -165,7 +165,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
 - Fixed: renderer stays loaded, focus watcher fallback, one-pixel Overscan (on by default).
   Watch the frame monitor for any pacing/latency change from Overscan (DWM may compose the window).
 
-## Missing chrome on some levels (original data bug; leave as-is for now, Paul 18 Dec 2026)
+## Missing chrome on some levels (original data bug; leave as-is for now, PaulloDEC 18 Dec 2026)
 - Four worlds (incl. R1M1b) set WorldProperties EnvironmentMap = `Textures\Chrome.dtx`, which
   does not exist (only `textures\r1m2\CHROME.DTX`). The engine's EnvMap then stores no texture,
   so weapons have no chrome there, in the original game too. Possible later "original bug fix"
@@ -178,42 +178,42 @@ Still missing or unconfirmed (need a snapshot where each appears):
 
 ## Next session (18 Dec 2026): decompile the original renderer first
 - See docs/decompile-plan.md. Water is parked at renderer test 68 (surface placement, tint and
-  wave fine; Paul reports the surface still looks fully opaque from above and below).
+  wave fine; PaulloDEC reports the surface still looks fully opaque from above and below).
 - 19 Dec: decompilation done (Ghidra 12.2, tools/ghidra), docs/render-state-map.md written. Water:
   the original's blending is texture alpha / SRCALPHA-INVSRCALPHA / no depth writes, as test 68
   intended. Ringmaster's opacity comes from drawing the container's server copy (alpha 255) as a
   solid world model since test 65 (+0x13c marks server copies; the black alpha-255 container is
-  the client's). Renderer test 69: object walk as the original. Needs Paul's in-game check (water
+  the client's). Renderer test 69: object walk as the original. Needs PaulloDEC's in-game check (water
   above/below, pier, fences, doors).
 
-## Paul's list (19 Dec 2026), ranked by how much the d3d.ren decompilation helps
+## PaulloDEC's list (19 Dec 2026), ranked by how much the d3d.ren decompilation helps
 Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, intermission, fortune teller).
 1. (test 70: skybox, confirmed; test 71: see-through heads after the cube) Character select: no backdrop (should be a starry nebula, four coloured sections). Draw mode 2:
    original's path in RenderSceneBody 0x1001c270 (0x1001dc90 / 0x1001e2d0, object handlers, passes).
-2. (test 72: [Display] PortraitZoomOut=110. Test 70: no Hor+ for part-screen views; 2D behind object lists. Backdrop fixed; Paul 19 Dec: still very slightly cut at head and feet. Ringmaster now projects exactly as the original (0x10016b60), so this is the game's framing at 16:9; compare with vanilla, then consider an optional fit) Intermission screen: player model too large (head off the top) and black backdrop instead of
+2. (test 72: [Display] PortraitZoomOut=110. Test 70: no Hor+ for part-screen views; 2D behind object lists. Backdrop fixed; PaulloDEC 19 Dec: still very slightly cut at head and feet. Ringmaster now projects exactly as the original (0x10016b60), so this is the game's framing at 16:9; compare with vanilla, then consider an optional fit) Intermission screen: player model too large (head off the top) and black backdrop instead of
    alpha. Draw mode 2 view rect / FOV (SetupSceneView 0x100198c0) and what the original clears.
 3. (test 72: flag-0x200 lighting as the original; model back faces culled) Fortune teller: gold mirror frame now too dark; crystal ball surface looks wrong. Check model
    lighting (DrawModel 0x1000fae0), chrome (0x1002ac50) and see-through model order against the code.
-4. DONE (test 82, confirmed 19 Dec: camera-facing ribbons). (test 71: line segments drawn, [Display] LineScale. 19 Dec snapshot: the tracers are ribbons with the original's geometry; need Paul's screenshot to see what looks thin) Projectile streaks too thin at high resolution: find the original's primitive/width; add an
+4. DONE (test 82, confirmed 19 Dec: camera-facing ribbons). (test 71: line segments drawn, [Display] LineScale. 19 Dec snapshot: the tracers are ribbons with the original's geometry; need PaulloDEC's screenshot to see what looks thin) Projectile streaks too thin at high resolution: find the original's primitive/width; add an
    option to scale thickness with resolution.
 5. Body parts detaching (player waist, enemy legs mid-animation): items 5/6 above; compare posing
    with 0x10034e90 and client.exe's attachment placement.
 6. Other liquids (poison etc.): surfaces may be fixed by test 69; check. Dive effects are cshell's.
 7. Missing chrome on some levels: optional fallback to Textures\metal2.dtx (no decomp needed).
 8. Frame rate tops out ~115 fps: frame pacing (MaxFPS, engine clock, present); client.exe main loop.
-9. DONE (confirmed by Paul 19 Dec): Cutscene timing above 60 fps (client.exe frame-time patch).
-10. DONE (confirmed by Paul 19 Dec), test 80: Object-list scenes (character select, intermission): the original runs every listed object
+9. DONE (confirmed by PaulloDEC 19 Dec): Cutscene timing above 60 fps (client.exe frame-time patch).
+10. DONE (confirmed by PaulloDEC 19 Dec), test 80: Object-list scenes (character select, intermission): the original runs every listed object
    through its handler and the full pass sequence, so the scene's own lights (intermission: white,
    red, green, blue type-4 lights) colour the models. Ringmaster draws models only, at a fixed light.
 
-## Paul's additions (19 Dec, later)
-11. DONE (confirmed by Paul 19 Dec): Hitch the first time a blood spray appears. Found: the renderer wrote an automatic ~200 MB
+## PaulloDEC's additions (19 Dec, later)
+11. DONE (confirmed by PaulloDEC 19 Dec): Hitch the first time a blood spray appears. Found: the renderer wrote an automatic ~200 MB
     snapshot at the first splat when [Debug] Snapshot=1 (test-48 diagnostic). Removed in test 74
     (built, not packaged). If a smaller hitch remains: first-use texture work (black-keyed canvas
     copies, tex_keyed) is the next suspect.
-12. DONE (confirmed by Paul 19 Dec) (smooth once game time was fixed): Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
+12. DONE (confirmed by PaulloDEC 19 Dec) (smooth once game time was fixed): Cutscene cameras less smooth than mouse look. Mouse smoothness came from the input side (1 ms
     clock, Raw Input); cutscene cameras are moved by game code. Test 74 adds a MOVE line to the F10
-    monitor (camera position updates per second while it travels, STILL %, UNEVEN %). Paul: watch it
+    monitor (camera position updates per second while it travels, STILL %, UNEVEN %). PaulloDEC: watch it
     during a cutscene pan. If updates arrive at a fixed rate below the frame rate (e.g. 30/s), the
     fix is interpolation between updates (todo: "animation smoothing between server updates");
     if every frame moves but unevenly, it's the game's timing (todo 7).
@@ -226,13 +226,13 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
    0x1002ba70). The engine probably moves each splat into its polygon's list and frees the object,
    which would explain the one-frame lifetime Ringmaster sees. Check polygon +0x00 in a snapshot
    taken after shooting a wall; then draw from those lists. Big visible win, renderer-side, code known.
-2. Frame rate tops out ~115 (Paul's list 8): likely the engine's MaxFPS limiter waiting in whole
+2. Frame rate tops out ~115 (PaulloDEC's list 8): likely the engine's MaxFPS limiter waiting in whole
    milliseconds (a 120 cap needs 8.33 ms; whole-ms waits give 111 or 125 fps, averaging between).
    To confirm in client.exe's main loop (decompiled; MaxFPS clamp near the GetTickCount read).
 3. Object-list lighting (todo 10): the intermission's coloured lights, straight from the decomp.
 4. Detaching body parts (todo 5/6): biggest remaining bug; client.exe attachment placement plus the
    original's node matrices (0x10034e90).
-5. Chrome fallback to Textures\metal2.dtx (Paul's list 7): small, optional.
+5. Chrome fallback to Textures\metal2.dtx (PaulloDEC's list 7): small, optional.
 
 ## Camera smoothness and the frame-rate ceiling (19 Dec, from client.exe)
 - Test 77 monitor: CAMERA line = camera updates per second (rotation OR position changed) and
@@ -245,7 +245,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   update, but only when the console variable `Prediction` is non-zero (0x1d4b68c, zero-initialised:
   off unless a config sets it). Server updates arrive `UpdateRate` = 10 times a second (0x1d41adc,
   default 10). So with Prediction off, anything the server moves (cutscene cameras included, if
-  they follow a server object) changes 10 times a second. Next: Paul reads CAMERA during a cutscene
+  they follow a server object) changes 10 times a second. Next: PaulloDEC reads CAMERA during a cutscene
   pan; if ~10/s with STILL high, try `Prediction 1` (autoexec.cfg or console) before writing any
   smoothing of our own.
 - ~115 fps ceiling: the engine's limiter (0x1cb3570, MaxFPS clamped 10..200) waits out the frame's
@@ -263,7 +263,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   lookup 0x1ce2d30 using the engine's own copy of the evaluator, 0x1ce2450). Ringmaster drew at
   +0x40 only. The fortune-teller snapshot has the player body (PABLO) at offset (0, -6, 0); every
   other model 0. A leaping creature likely uses the offset too. Test 78 adds it (draw, light grid,
-  dynamic lights, vertex lighting). Paul to check: player waist in cutscenes, dogs mid-leap.
+  dynamic lights, vertex lighting). PaulloDEC to check: player waist in cutscenes, dogs mid-leap.
 - Fire dogs (STUMP.ABC, 19 Dec snapshot pair): no +0x1a0 offset; the real cause is vertex-animated
   nodes (node flags 0x4). Original: decoded vertices (0x10035430; same animation = raw byte lerp,
   scale/offset then folded into the node matrix; different animations = decoded and lerped) go
@@ -284,7 +284,7 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
   legs; with the new selection every piece gets the white light plus the coloured ones near it
   (the old 3-light cap and r + 64 test would have dropped the white on body and calves).
 - Changed in play too: the flag-0x8 light test (all modes), and the first-person weapon no longer
-  takes the level's light grid (the original lights it from the scene's adds only). Paul to check
+  takes the level's light grid (the original lights it from the scene's adds only). PaulloDEC to check
   weapon brightness against vanilla.
 
 ## Frame cap and cutscene timing (19 Dec)
@@ -297,25 +297,25 @@ Water confirmed fixed by test 69. Snapshots wanted for 1-3 (character select, in
 - Cutscene timing: client game time (0x1cc3db0) = timeGetTime x 0.001 + offset each frame, no
   clamp, so it can't drift. 1:19 -> 1:11 is 10% fast, which is what a 10 ms minimum frame time gives
   at ~110 fps; to look for in server.dll / object.lto (cutscenes run server-side). Not in this
-  workspace: need Paul's copies.
+  workspace: need PaulloDEC's copies.
 - Cutscene timing found (server.dll 0x1002a10d): server frame delta clamped to 0.01..0.2 s and
   summed into game time, so above 100 fps game time runs fast (20% at 120). Binary patch
-  binpatches/server_frame_time.md lowers the floor to 1 ms. Paul to test: intro length (1:19),
+  binpatches/server_frame_time.md lowers the floor to 1 ms. PaulloDEC to test: intro length (1:19),
   dialogue overlap, gates/doors, drowning, physics at 120 fps.
 - Launcher: cover recent settings (FrameCap, LineScale, ModelCulling, PortraitZoomOut, Decals,
   KeyFlatSprites; MaxFPS lives in default.cfg, not autoexec.cfg) and apply binpatches.
 - 19 Dec, later: the server.dll patch changed nothing (intro 1:05 at 120 fps). client.exe has its own
   copy of the server (0x1d06360) with the same clamp, and that's what runs in single player:
-  binpatches/client_frame_time.md. Paul: fortune teller pops and overlapping voice lines are this
+  binpatches/client_frame_time.md. PaulloDEC: fortune teller pops and overlapping voice lines are this
   timing (correct at FrameCap 60).
 
 ## Confirmed 19 Dec (afternoon)
-Paul: cutscenes smooth with the client.exe patch at FrameCap 120. Closed: blood spray hitch, cutscenes
+PaulloDEC: cutscenes smooth with the client.exe patch at FrameCap 120. Closed: blood spray hitch, cutscenes
 fast above 60 fps, fortune teller animation pops, character select / intermission lighting, uneven
 cutscene camera motion, mirrors and portals. Also confirmed earlier today: player torso (test 78),
 fire dogs' legs (test 79), frame cap (test 81).
 
-## Camera-facing ribbons (19 Dec, snapshots: whip, whip trail, shotgun trails): test 82, DONE (confirmed by Paul 19 Dec: trails much more visible, whip fixed; no widening option needed)
+## Camera-facing ribbons (19 Dec, snapshots: whip, whip trail, shotgun trails): test 82, DONE (confirmed by PaulloDEC 19 Dec: trails much more visible, whip fixed; no widening option needed)
 - Line-system segment flags (DrawLineSystemObject 0x100279b0): 0x1 draw as a strip (else a line),
   0x2 camera-facing (each end edge -> midpoint +- half width along normalize(cross(far mid - near
   mid, camera - near mid))), 0x4 triangle, 0x8 object space, 0x10 joined (near edge = previous
@@ -323,9 +323,9 @@ fire dogs' legs (test 79), frame cap (test 81).
   world x (the game gives each edge as two points 1-8 units apart in x) and vanished edge-on.
 - Whip (SCOURGE) rope: line system with object flag 0x43, 13 segments flagged 0x13, 1 unit wide.
   Whip trail: flag 0x13, 2 wide. Shotgun trails: flag 0x3, 8 wide (~180 long) plus 1.5-wide bits.
-  Paul's "thin projectile trails" are probably this; a widening option can still follow if needed.
+  PaulloDEC's "thin projectile trails" are probably this; a widening option can still follow if needed.
 
-## Poison / polygrids (19 Dec, rising-poison snapshot + vanilla screenshot): test 83, DONE with test 84 (confirmed by Paul 19 Dec: poison rises with an undulating surface)
+## Poison / polygrids (19 Dec, rising-poison snapshot + vanilla screenshot): test 83, DONE with test 84 (confirmed by PaulloDEC 19 Dec: poison rises with an undulating surface)
 - Large poison bodies weren't drawn at all. The poison is a container (type 9, flags 0x100: the
   invisible volume that hurts and warps the view) plus a polygrid (type 7) for the surface: at the
   poison's x/z, 4x4 points scaled (184, 0.028, 104) = 690 x 390 units, matching the volume, colour
@@ -368,7 +368,7 @@ fire dogs' legs (test 79), frame cap (test 81).
   z-fought at the rim. Portals on solid geometry were unaffected, which is why they looked fine.
 - Test 86 collects see-through world models' mirrors in phase 1; drawing order unchanged.
 
-## Launcher window rebuild (20 Dec): launcher tests 9-11, DONE (confirmed by Paul 20 Dec)
+## Launcher window rebuild (20 Dec): launcher tests 9-11, DONE (confirmed by PaulloDEC 20 Dec)
 
 - Test 9: window layer rebuilt (no group boxes, clipped pages, ScrollWindowEx scrolling,
   keyboard focus scrolls into view); single Timing group.
@@ -376,7 +376,7 @@ fire dogs' legs (test 79), frame cap (test 81).
   moved in one step (no resize glitch); Check tab buttons wrap.
 - Test 11: red top hat program icon (modules/launcher/icon/), DPI-matched title-bar icons.
 
-## Parked by Paul (20 Dec 2026): do later, not now
+## Parked by PaulloDEC (20 Dec 2026): do later, not now
 
 - Graphics options in the launcher: 3D render scale / resolution, anti-aliasing
   (settings-audit.md section 10, launcher-spec.md). Texture filtering was taken off this list on
@@ -408,30 +408,30 @@ To confirm in the game:
 - bindings survive a new profile and a visit to the game's own controls menu
 
 Later, if wanted:
-- other non-XInput controllers (PS4 / PS5 done in test 90; Paul: those two are enough)
+- other non-XInput controllers (PS4 / PS5 done in test 90; PaulloDEC: those two are enough)
 - horizontal wheel; rumble; button pictures instead of names
 
-## Paul, 22 Dec
+## PaulloDEC, 22 Dec
 - Brightness and monitor choice (renderer test 88, launcher test 14): DONE, confirmed on the two-monitor PC.
 - Native PS4 / PS5 controllers: built (proxy v15, launcher test 16, package test 90), TO BE CONFIRMED on
-  USB and Bluetooth. Paul: PS4 and PS5 are enough, no PS1-PS3.
+  USB and Bluetooth. PaulloDEC: PS4 and PS5 are enough, no PS1-PS3.
 - His cfg files read correctly; profiles do hold bindings.
 
-## Paul, 22 Dec (after test 89)
+## PaulloDEC, 22 Dec (after test 89)
 - Wheel on next / previous weapon: DONE, "worked perfectly". His files after that session keep every binding
   in both autoexec.cfg and the profile.
 
-## Sound (22 Dec, research in findings.md; Paul has no complaints, nothing started)
+## Sound (22 Dec, research in findings.md; PaulloDEC has no complaints, nothing started)
 1. Smoother panning: refresh playing sounds every frame or every 10-20 ms instead of 100 ms.
 2. Music synth at 44.1 kHz instead of the default; read back what Windows gives; needs an A/B by ear.
 3. Test only: music on the Steam Deck; `3DSoundProvider` DirectSound3D software with surround speakers.
 Not recommended: replacing Miles, EAX, headphone 3D, recorded music.
 
 ## Sound fixes (22 Dec): proxy v16, launcher test 17, package test 91, TO BE CONFIRMED
-Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no further sound / music work.
+Smooth panning and 44 kHz music, both switchable on the Sound tab. PaulloDEC: no further sound / music work.
 
-## HUD and menus (built 22 Dec: renderer test 89, proxy v17, launcher test 18; waiting for Paul's test)
-- Confirmed on ultrawide by Paul (test 92): HUD, menus, character select, movies, loading, alt-tab.
+## HUD and menus (built 22 Dec: renderer test 89, proxy v17, launcher test 18; waiting for PaulloDEC's test)
+- Confirmed on ultrawide by PaulloDEC (test 92): HUD, menus, character select, movies, loading, alt-tab.
 - Still to confirm: 4K, intermission portrait framing, target marker with auto-aim; test 93: F1 popup from the real
   edge, no blink at character select, no wrongly shaped frame after skipping the intro;
   captions and thumbnails (test 94) confirmed. Test 95: black backdrop of the crystal ball panel; nothing new or odd on
@@ -441,58 +441,64 @@ Smooth panning and 44 kHz music, both switchable on the Sound tab. Paul: no furt
 ## Level survey: DONE 22 Dec 2026 (findings.md, "Level survey")
 Renderer test 97: moving level surfaces, sprite surfaces, confetti, darkening lights. Tested on a made-up level
 (`modules/renderer/test/wine/world_test.c`), not yet in the game. Left:
-- Paul to look at test 97: R1M3A water, R3M4A steps, R1M4A / R1M4B confetti, R4M3A lava.
-- 22 Dec: Paul saw no new problems with test 98; the intro's sky mirror (Starbearer) and the first level's end mirror are right.
-- mirrors: done in test 98 (findings.md, "Mirrors: reflection or sky"). Paul to check a level-end mirror (R1M1B), the intro's
+- PaulloDEC to look at test 97: R1M3A water, R3M4A steps, R1M4A / R1M4B confetti, R4M3A lava.
+- 22 Dec: PaulloDEC saw no new problems with test 98; the intro's sky mirror (Starbearer) and the first level's end mirror are right.
+- mirrors: done in test 98 (findings.md, "Mirrors: reflection or sky"). PaulloDEC to check a level-end mirror (R1M1B), the intro's
   tent, a rotating one (R2M2C), and that no wall or door is missing now that level surfaces are one-sided;
 - lights on doors and platforms, shadows from dynamic lights (CastShadows).
 
 ## Resolution, supersampling, antialiasing (research done 22 Dec 2026)
-docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling): renderer test 100, confirmed by Paul.
-Part B (antialiasing, default 2x, with cut-out textures): renderer test 101, confirmed by Paul ("Looking great").
-Test 102 (character select below 100%, heads in mirrors): confirmed by Paul.
-Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): confirmed by Paul.
-Fences drawn under what is behind them: fixed in test 106, confirmed by Paul (22 Dec).
-Lightning to the middle of the level: fixed in proxy v23, confirmed by Paul (23 Dec).
-Steam Deck: controller works; playable with the music off (Paul). Proxy v24 leaves the music out there by itself, HUD and launcher (font, outlines, scroll bars) fixed: confirmed by Paul (23 Dec).
-  Music on the Deck: our own player, proxy v25 (docs/music-plan.md). Paul on Windows with it: seemed fine. First comparison (2 pieces) done, player corrected in proxy v26. Full run of all 46 done, level corrected in v27; Deck: music plays (Paul, 23 Dec). Settled unless Paul hears something. No release before this is settled (Paul).
-First public release will be 0.9 (Paul, 22 Dec).
-Installer (docs/installer.md): built 22 Dec, waiting for Paul's test on real Windows. Next: GitHub release, public README, hide test-only options.
-Test 105 (old decals after loading a save in the same level): confirmed by Paul (23 Dec).
+docs/resolution-plan.md. Part A (3D resolution, crisp pixels, display scaling): renderer test 100, confirmed by PaulloDEC.
+Part B (antialiasing, default 2x, with cut-out textures): renderer test 101, confirmed by PaulloDEC ("Looking great").
+Test 102 (character select below 100%, heads in mirrors): confirmed by PaulloDEC.
+Test 103 (smooth turning of characters; `PictureShape` 16:9 / 16:10 / 4:3 with bars): works; test 104 (even turning speed, ball cut off at the bars): confirmed by PaulloDEC.
+Fences drawn under what is behind them: fixed in test 106, confirmed by PaulloDEC (22 Dec).
+Lightning to the middle of the level: fixed in proxy v23, confirmed by PaulloDEC (23 Dec).
+Steam Deck: controller works; playable with the music off (PaulloDEC). Proxy v24 leaves the music out there by itself, HUD and launcher (font, outlines, scroll bars) fixed: confirmed by PaulloDEC (23 Dec).
+  Music on the Deck: our own player, proxy v25 (docs/music-plan.md). PaulloDEC on Windows with it: seemed fine. First comparison (2 pieces) done, player corrected in proxy v26. Full run of all 46 done, level corrected in v27; Deck: music plays (PaulloDEC, 23 Dec). Settled unless PaulloDEC hears something. No release before this is settled (PaulloDEC).
+First public release will be 0.9 (PaulloDEC, 22 Dec).
+Installer (docs/installer.md): built 22 Dec, waiting for PaulloDEC's test on real Windows. Next: GitHub release, public README, hide test-only options.
+Test 105 (old decals after loading a save in the same level): confirmed by PaulloDEC (23 Dec).
 - Rare hang at the start (2 of about 45 automated starts): dinput_proxy.log now says where (`[watch]` lines, watchdog.c). Look there if anyone reports a freeze.
 
-## 23 Dec, build 76 (renderer test 110, proxy v28, launcher test 29), confirmed by Paul
+## 23 Dec, build 76 (renderer test 110, proxy v28, launcher test 29), confirmed by PaulloDEC
 - Sky losing its fog in cutscenes (Beastmaster intro): fixed. Colour steps in dark fog: dithering. Our music player is the default on Windows too. (findings.md, end)
 
-## Launcher clean-up (23 Dec): build 77 (launcher test 30, renderer test 111), waiting for Paul
-Options sorted with Paul (his sheet "Ringmaster launcher options"): 32 core, 47 advanced (shown with "Show advanced options", in their places), 21 on the Testing tab (`-testing` only).
-- Removed, from the renderer too: Invert camera rotation, Mirror models, Mirror weapon (Paul: a left-handed look isn't needed), Opaque sky.
+## Launcher clean-up (23 Dec): build 77 (launcher test 30, renderer test 111), waiting for PaulloDEC
+Options sorted with PaulloDEC (his sheet "Ringmaster launcher options"): 32 core, 47 advanced (shown with "Show advanced options", in their places), 21 on the Testing tab (`-testing` only).
+- Removed, from the renderer too: Invert camera rotation, Mirror models, Mirror weapon (PaulloDEC: a left-handed look isn't needed), Opaque sky.
 - Movies -> "Skip intro movies" (ticked = skip). Damage bars -> a list: all / all but the horde / bosses only / none. Window size greyed out in fullscreen.
 
-## Crosshairs (23 Dec): build 78 (proxy v29, launcher test 31): ours confirmed by Paul (23 Dec)
+## Crosshairs (23 Dec): build 78 (proxy v29, launcher test 31): ours confirmed by PaulloDEC (23 Dec)
 Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corners, Cross, Dot, T-shape. A folder in interface\crosshairs with a neutral.pcx is a crosshair (readme.txt there). Possible later: a picture of the choice in the launcher.
 
 ## 26 Dec, builds 80 and 81 (renderer tests 112, 113)
-- Black sky in Waste Wharf 1's fog, and whole purple windows drawn broken: fixed, confirmed by Paul (26 Dec).
+- Black sky in Waste Wharf 1's fog, and whole purple windows drawn broken: fixed, confirmed by PaulloDEC (26 Dec).
 
-## 26 Dec, build 82 (renderer test 114, proxy v31), confirmed by Paul
+## 26 Dec, build 82 (renderer test 114, proxy v31), confirmed by PaulloDEC
 - Dark lens flares in Waste Wharf 1; far flames in fog are white now, as in the original.
 - The mirror's frame in the Celestial's fortune teller scene is fogged.
 - Tooltip text in the menus: letters no longer run together.
 
 ## 26 Dec, smoothness (findings.md, end)
 - Launcher test 32: the Frame-rate cap's tooltip tells G-Sync/FreeSync users to stay a few frames below the maximum. In build 83.
-- Decided by Paul: no new way of presenting frames (DXGI) for now, nothing risky in the rendering; no automatic cap.
+- Decided by PaulloDEC: no new way of presenting frames (DXGI) for now, nothing risky in the rendering; no automatic cap.
 - Build 83, renderer test 115, TO BE CONFIRMED: the window is cleared late (`[Display] LateClear`, default 1; launcher: Display, "Reduce black flashes", advanced). For the black flashes with NVIDIA's layered method (findings.md).
-  Paul played a whole level without any, before this change, with no other windows open: what sets them off is unknown. If it helps, Invaluable could have the same.
+  PaulloDEC played a whole level without any, before this change, with no other windows open: what sets them off is unknown. If it helps, Invaluable could have the same.
 
-## 27 Dec, build 84 (renderer test 116), TO BE CONFIRMED by Paul
+## 27 Dec, build 84 (renderer test 116), TO BE CONFIRMED by PaulloDEC
 - R2M2, end-of-level mirror: an empty frame until alt-tab. R2M2, a broken picture in front of a glass case. Both redrawn from his snapshots before and after (findings.md, end).
 
-## 28 Dec, build 85 (renderer test 117, launcher test 33), TO BE CONFIRMED by Paul
+## 28 Dec, build 85 (renderer test 117, launcher test 33), TO BE CONFIRMED by PaulloDEC
 - Less work a frame (findings.md, end). To repeat: the busy fights of 28 Dec, layered, cap 117, capture and log; the log's "3D parts" line says what is left. To look at: edges of the picture when turning, water, cutscenes, character select, intermission, turning mirrors.
 - Switch: `[Debug] ViewCulling`, launcher Testing tab.
 
 ## 28 Dec, after build 85
-- Build 85's speed-up confirmed by Paul's second capture; nothing missing at the edges of the picture. Still to be looked at: water, cutscenes, character select, intermission, turning mirrors.
+- Build 85's speed-up confirmed by PaulloDEC's second capture; nothing missing at the edges of the picture. Still to be looked at: water, cutscenes, character select, intermission, turning mirrors.
 - **For build 86** (proxy v32, committed, not sent): the game's crash on quitting (findings.md, end). Not worth a build alone.
+
+## 29 Dec, build 86 (renderer test 118, proxy v32, launcher test 34): release candidate of 0.9
+- Logs, because players post them: `ringmaster_ren.log` no longer names the title of the window in front (only its class), and both logs leave out the user's name in `C:\Users\...` (`modules/logname.h`).
+- The launcher's title is the release's version from the pack ("Ringmaster 0.9"); with `-testing` also the build and the test number.
+- `ringmaster_licences.txt` goes in the game folder (made by tools/make_release.py from the three licence files); "Remove Ringmaster" takes it away.
+- The crash on quitting (proxy v32) is in.

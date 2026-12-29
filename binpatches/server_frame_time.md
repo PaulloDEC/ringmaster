@@ -16,7 +16,7 @@ existing read-only float 0.001. Both operands are in the relocation table.
 The server's frame update (`0x1002a10d`) measures the frame with timeGetTime (`0x1002ee80`), then
 clamps the delta to 0.01..0.2 s and adds it to the game time (`+0x20c`); objects, scripts and
 cutscenes run on that time. Above 100 fps every frame counts 10 ms however short it was, so game
-time runs fast: 10% at 110 fps, 20% at 120 fps. Paul's measurement: the fortune-teller intro took
+time runs fast: 10% at 110 fps, 20% at 120 fps. PaulloDEC's measurement: the fortune-teller intro took
 1:11 instead of 1:19 at ~110 fps, and dialogue overlapped more at 120. With the floor at 1 ms game
 time follows real time up to 1000 fps; the floor stays above 0 because timeGetTime counts whole
 milliseconds (a 0 ms frame is possible). The 0.2 s ceiling is unchanged.

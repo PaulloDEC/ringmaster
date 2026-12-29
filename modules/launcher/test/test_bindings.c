@@ -195,11 +195,11 @@ int main(int argc, char **argv)
     CHECK(!settings_upkeep(), "stable");
     for (int a = 0; a < k_nactions; a++) printf("  %-28s %-14s %-14s %s\n", k_actions[a].label, nm(bindings_get(a, 0)), nm(bindings_get(a, 1)), nm(bindings_get(a, 2)));
     for (int a = 0; a < k_nactions; a++) for (int c = 0; c < 2; c++) for (int a2 = a + 1; a2 < k_nactions; a2++) for (int c2 = 0; c2 < 2; c2++) CHECK(bindings_get(a, c) == IN_NONE || bindings_get(a, c) != bindings_get(a2, c2), "%s does both %s and %s", nm(bindings_get(a, c)), k_actions[a].label, k_actions[a2].label);
-    /* the layout it was made from: Paul's saved file */
-    static char pb[32768]; f = fopen("test/data/layout_paul.cfg", "rb"); CHECK(f, "layout file"); pb[fread(pb, 1, sizeof pb - 1, f)] = 0; fclose(f);
+    /* the layout it was made from: PaulloDEC's saved file */
+    static char pb[32768]; f = fopen("test/data/layout_default.cfg", "rb"); CHECK(f, "layout file"); pb[fread(pb, 1, sizeof pb - 1, f)] = 0; fclose(f);
     fresh(pb, b, NULL, 1);
     for (int a = 0; a < k_nactions; a++) { int p0 = bindings_get(a, 0), p1 = bindings_get(a, 1);
-        CHECK(((got[a][0] == p0 && got[a][1] == p1) || (got[a][0] == p1 && got[a][1] == p0)) && got[a][2] == bindings_get(a, 2), "%s: ours %s, %s, %s; Paul's %s, %s, %s", k_actions[a].label, nm(got[a][0]), nm(got[a][1]), nm(got[a][2]), nm(p0), nm(p1), nm(bindings_get(a, 2))); }
+        CHECK(((got[a][0] == p0 && got[a][1] == p1) || (got[a][0] == p1 && got[a][1] == p0)) && got[a][2] == bindings_get(a, 2), "%s: ours %s, %s, %s; PaulloDEC's %s, %s, %s", k_actions[a].label, nm(got[a][0]), nm(got[a][1]), nm(got[a][2]), nm(p0), nm(p1), nm(bindings_get(a, 2))); }
     } }
     printf("bindings: %d checks, %d failed\n", checks, fails);
     return fails != 0;
