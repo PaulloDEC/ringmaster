@@ -4,6 +4,11 @@
 
 Ringmaster gets **KISS: Psycho Circus: The Nightmare Child** (Third Law Interactive, 2000) running properly on a modern Windows PC. It updates the game to its final official version, fixes the things that stop it starting or playing well today, and adds the options you'd expect from a current game: widescreen, high frame rates, controller support and more.
 
+| | | |
+| :---: | :---: | :---: |
+| <img width="3840" height="2161" alt="1" src="https://github.com/user-attachments/assets/0cdf8043-2a6e-4f02-9203-81ced442b89a" /> | <img width="3840" height="2161" alt="2" src="https://github.com/user-attachments/assets/efe8f24b-477f-47b5-b321-746e1ce5e05d" /> | <img width="3840" height="2161" alt="3" src="https://github.com/user-attachments/assets/94c8b595-9dd1-4569-b809-7e78daddd323" /> |
+| *Unlock arcane magic powers* | *Fight for survival in chaotic combat* | *Explore twisted, gothic worlds* |
+
 It's still the original game underneath. The levels, monsters, weapons and music are untouched.
 
 ## Getting started
@@ -25,6 +30,11 @@ That's it. From then on, Ringmaster is the game's launcher, and you can delete t
 > **Windows might warn you** about an unknown publisher, because the program isn't signed. Choose **More info**, then **Run anyway**.
 
 **Changed your mind?** Open the **Check** tab and choose **Remove Ringmaster...** to put your original files back. Your saved games stay.
+
+| | | |
+| :---: | :---: | :---: |
+| <img width="3840" height="2161" alt="4" src="https://github.com/user-attachments/assets/b7c5b4b7-73b1-49c7-beff-4502484ddece" /> | <img width="3840" height="2161" alt="5" src="https://github.com/user-attachments/assets/25a03af4-4937-499e-a62b-7217a9c5bfeb" /> | <img width="3840" height="2161" alt="6" src="https://github.com/user-attachments/assets/f7e91397-54d0-474e-aafb-e5f0210476e6" /> |
+| *Venture into abandoned ruins* | *Follow a comic-inspired storyline* | *Soak up the twisted fantasy atmosphere* |
 
 ## Features
 
