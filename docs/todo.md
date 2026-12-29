@@ -502,3 +502,4 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 - The launcher's title is the release's version from the pack ("Ringmaster 0.9"); with `-testing` also the build and the test number.
 - `ringmaster_licences.txt` goes in the game folder (made by tools/make_release.py from the three licence files); "Remove Ringmaster" takes it away.
 - The crash on quitting (proxy v32) is in.
+- **Build 86 must not be released**: it crashes at the first lightning bolt between two objects (findings.md, end). **Build 87** (proxy v33) is the release candidate.

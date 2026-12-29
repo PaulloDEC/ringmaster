@@ -153,7 +153,8 @@ static HRESULT WINAPI l_get(Obj *o, DMUS_OBJECTDESC *d, REFIID iid, void **out)
     } else if (IsEqualGUID(&d->guidClass, &CLSID_DirectMusicSegment)) {
         long len; uint8_t *b = slurp(path, &len); MTemplate t; int ok = b && mtemplate_parse(b, len, &t); free(b);
         if (!ok) { say("[music] %s: not readable", path); return DMUS_E_LOADER_FAILEDCREATE; }
-        if (!(n = make(O_TEMPLATE))) return E_OUTOFMEMORY; n->tpl = t;
+        if (!(n = make(O_TEMPLATE))) return E_OUTOFMEMORY;
+        n->tpl = t;
     } else n = make(O_OTHER);                           /* the chord map (always the same) and the bank (comes with its style) */
     if (!n) return E_OUTOFMEMORY;
     *out = n; return S_OK;

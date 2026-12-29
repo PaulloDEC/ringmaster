@@ -95,9 +95,18 @@ int main(int argc, char **argv)
         turns(cl, 2, 3, 4, &m, &s, &e, &u); CHECK(m > 2.4f && e < 1, "doors and fans as before (%.1f)", m);
     } else printf("client.exe not at its own address: turning not run\n");
     if (argc > 3) {                                                          /* the way the game gets it: LoadLibraryA patches by itself */
-        gamefix_install(".\\no.ini"); BYTE *m = (BYTE *)LoadLibraryA(argv[2]);
-        CHECK(m && strstr(logs, "synthesizer request changed"), "patched on loading"); CHECK(m && gamefix_cshell(m, 44100) == 0, "really");
+        gamefix_install(".\\no.ini"); LoadLibraryA("imagehlp.dll"); LoadLibraryA("lz32.dll");      /* two before the game's code, as in the real game */
+        BYTE *m = (BYTE *)LoadLibraryA(argv[2]);
+        CHECK(m && strstr(logs, "own player: in DirectMusic's place"), "patched on loading"); CHECK(m && gamefix_quit(m) == 0, "really");
         CHECK(LoadLibraryA("version.dll") != NULL && GetLastError() != 12345, "other DLLs load as usual");
+        if (m) {        /* build 86: every DLL loaded after the game's code, such as the renderer after alt-tab, sent the next lightning bolt into itself */
+            float e[3]; void *w = NULL; static BYTE x[0x200], y[0x200]; int X = (int)(INT_PTR)x, Y = (int)(INT_PTR)y; const char *p = logs; int n = 0;
+            if (argc > 4) CHECK(LoadLibraryA(argv[4]) != NULL, "the renderer loads after the game's code");
+            while ((p = strstr(p, "lightning to a missing object"))) { n++; p++; }
+            CHECK(n == 1, "the lightning fix ran for the game's code only (%d times)", n);
+            CHECK(lightning(m, 0x19, X, Y, e, &w) == 1 && w == y, "lightning still works after other DLLs were loaded");
+            CHECK(lightning(m, 0x19, X, 0, e, &w) == 0, "and still none to a missing object");
+        }
         printf(fails ? "%d FAILED\n" : "all passed\n", fails); fflush(stdout); ExitProcess(fails);
     }
     CoInitialize(NULL);

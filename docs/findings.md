@@ -1075,3 +1075,10 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - When the menus are taken down (`0x2002a560`), the object with their cursor and crosshair pictures (0xa4 bytes, interface +0x18) is deleted first, then the open page. Character select's end (`0x200088a0`), always part of it, still clears four fields of that object (`0x20023e70`).
   So the game writes to freed memory whenever it is quit from the menus; it crashes only if Windows has taken that memory back. In the official 1.13 file; not ours. (Leaving a menu during play deletes the page first: no fault.)
 - `gamefix_quit`: the object is closed as before, but its memory isn't given back (164 bytes each time). `gamefix_test.c` runs the game's own function before and after.
+
+## Crash at the first lightning bolt in build 86 (29 Dec 2026, proxy v33)
+- **Our own fault, in proxy v32 / build 86 only.** Log: c0000005 at `d3d.ren + 0x60db5`, inside the renderer's colour table (data, not code), called from cshell `0x20080077` (making a special effect). `0x60db5` is where
+  `gamefix_lightning`'s detour returns to in *cshell.dll*.
+- Adding `gamefix_quit` below an `if` without braces left the lightning fix running for every DLL. It changed nothing in them, but rewrote the shared detour before finding that out, so it returned into the last DLL loaded: the renderer, loaded after the game's code at every start.
+- Now: one braced block for the game's code; the detour is only made after the old bytes were found, and every one gets memory of its own. `-Wno-misleading-indentation`, which had hidden the compiler's warning, is gone from the Makefile.
+  `gamefix_test.exe client.exe cshell.dll install d3d.ren` loads DLLs in the game's order and fires a bolt: crashes with v32, passes with v33.

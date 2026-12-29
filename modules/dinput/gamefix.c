@@ -160,10 +160,10 @@ int gamefix_quit(BYTE *cs)
 int gamefix_lightning(BYTE *cs)
 {
     static const BYTE old[] = { 0x8B, 0xE8, 0x8B, 0x11, 0xFF, 0x52, 0x44, 0x88, 0x44, 0x24, 0x10 };   /* 0x20060daa: mov ebp, eax (the second object); read the last byte */
-    static BYTE *code;
-    BYTE *at = cs + 0x60DAA, fix[sizeof old]; LONG rel;
-    if (!code && !(code = VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE))) return 0;
-    BYTE *c = code + (code[0] ? 32 : 0);               /* a second copy of the game code gets its own */
+    BYTE *at = cs + 0x60DAA, fix[sizeof old], now[sizeof old], *c; LONG rel; SIZE_T got = 0;
+    /* only for the game's code, and each copy of it gets a piece of its own that is never written again: it jumps back into that copy */
+    if (!ReadProcessMemory(GetCurrentProcess(), at, now, sizeof now, &got) || got != sizeof now || memcmp(now, old, sizeof old)) return 0;
+    if (!(c = VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE))) return 0;
     memcpy(c, old, sizeof old); c += sizeof old;
     *c++ = 0x85; *c++ = 0xED; *c++ = 0x0F; *c++ = 0x84; rel = (LONG)(cs + 0x61116 - (c + 4)); memcpy(c, &rel, 4); c += 4;      /* none: to the function's end */
     *c++ = 0xE9; rel = (LONG)(cs + 0x60DB5 - (c + 4)); memcpy(c, &rel, 4); c += 4;                                       /* else on as before */
@@ -233,12 +233,10 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
 {
     HMODULE m = g_load(name);
     DWORD err = GetLastError();
-    if (m && is_cshell((const BYTE *)m))
+    if (m && is_cshell((const BYTE *)m)) {
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
-    if (m && is_cshell((const BYTE *)m))
         logf_("[game] crash on quitting: %s", gamefix_quit((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
-    if (m && is_cshell((const BYTE *)m)) {
         char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;
         int own = g_cross[0] && gamefix_crosshair((BYTE *)m, game, g_cross);
         if (g_cross[0]) logf_("[game] crosshair \"%s\": %s", g_cross, own ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");

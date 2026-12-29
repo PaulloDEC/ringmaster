@@ -145,7 +145,8 @@ static double tick(const MPlayer *p) { return p->rate * 60.0 / p->now.s->tempo /
 static void pattern(MPlayer *p)
 {
     MStyle *s = p->now.s; int g = p->grv + p->groove, fit[256], n = 0;
-    if (g < 1) g = 1; if (g > 100) g = 100;
+    if (g < 1) g = 1;
+    if (g > 100) g = 100;
     for (int i = 0; i < s->npat && n < 256; i++) if (g >= s->pat[i].g0 && g <= s->pat[i].g1) fit[n++] = i;
     if (!n) for (int i = 0; i < s->npat && n < 256; i++) if (s->pat[i].g0 != 255) fit[n++] = i;
     trim(p); p->pat0 = p->pos; p->pat1 = p->pos + p->now.t.len; if (!n) return;

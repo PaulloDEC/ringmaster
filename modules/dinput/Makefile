@@ -6,7 +6,7 @@
 
 CROSS   ?= i686-w64-mingw32-gcc
 HOSTCC  ?= gcc
-CFLAGS  := -O2 -Wall -Wextra -Wno-misleading-indentation -std=gnu11
+CFLAGS  := -O2 -Wall -Wextra -std=gnu11
 LDFLAGS := -shared -static-libgcc -s -Wl,--enable-stdcall-fixup
 LIBS    := -luser32 -lwinmm
 
@@ -31,7 +31,7 @@ test: | $(OUT)
 	$(HOSTCC) -O1 -Wall -Wextra -fsanitize=address,undefined -o $(OUT)/test_wheel test/test_wheel.c wheel.c
 	$(HOSTCC) -O1 -Wall -Wextra -fsanitize=address,undefined -o $(OUT)/test_padlogic test/test_padlogic.c padlogic.c -lm
 	$(HOSTCC) -O1 -Wall -Wextra -fsanitize=address,undefined -o $(OUT)/test_dspad test/test_dspad.c dspad.c padlogic.c -lm
-	$(HOSTCC) -O1 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -o $(OUT)/test_player ../music/test/test_player.c ../music/player.c ../music/musicfile.c -lm
+	$(HOSTCC) -O1 -Wall -Wextra -fsanitize=address,undefined -o $(OUT)/test_player ../music/test/test_player.c ../music/player.c ../music/musicfile.c -lm
 	$(OUT)/test_player
 	$(OUT)/test_dspad
 	$(OUT)/test_wheel
