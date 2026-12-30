@@ -1090,3 +1090,11 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
   the texture is loaded, from the black connected to the picture's edge. By name only: CT_PICT4 (a painting) and SBDECAYWAL1 (a wall) are on see-through surfaces without a mask too and are right. `[Display] FixTextures=0` = as the original.
 - A texture's file name: SharedTexture `+0x2c` -> record, `+0x1c` -> "TEXTURES\R3M1\GD_TOPPOINT.DTX".
 - Checked: 511 views of 7 snapshots, only the whip's rope differs (three pixels elsewhere are x87 rounding: none with SSE maths).
+
+## Lens flares through walls (30 Dec 2026, proxy v34)
+- Seen in Waste Wharf 2 (R3M1B): flare at (-569, 52, -1984) through a wall 248 units in front of it. **The original's bug**, in the game code, not the renderer (flares are drawn without the depth test on purpose, flag 0x80).
+- Four times a second a flare (cshell `0x20056010`; the second kind `0x20056f70`) calls IntersectSegment (client table +0x118, `0x1ca8230`) from itself to the camera and fades out unless the first thing hit is the player. The tree walk `0x1cd8af0` only
+  counts a wall on the way from its front to its back, so walls whose back is towards the flare aren't there. Query: from[3], to[3], +0x24 flags (1 objects, 4 polygons), +0x28 filter, +0x2c its data, +0x30 surface mask (0x6003 here; without it nothing is hit).
+- `gamefix_flares` sends both calls through `flare_line`, which also draws the line from the camera, against the level only, and takes a wall there as "blocked" if the flare is more than 64 units behind its plane. Not simply turned round: flares sit
+  4 to 20 units inside their own lamps. Measured over 7 captures, 70 flares from up to 91 places each: the wall in between is 4-20 units or 248 and more in front of the flare, nothing in the middle.
+- Checked with `tools/flare_replay.py` (the game's own code on a snapshot): only the reported flare changes, of 14 in three captures.

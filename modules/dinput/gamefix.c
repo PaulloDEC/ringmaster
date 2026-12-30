@@ -227,6 +227,48 @@ static char g_cross[128];
 
 static int g_nomusic, g_player;
 
+/* ---- lens flares through walls. Four times a second a flare asks the engine for the first thing between it and the camera
+ * (cshell 0x200561ea; the second kind of flare: 0x20057134). The engine only stops at walls that face the line's start, so a
+ * flare on the back of a wall "sees" the camera through it. So the line is also drawn from the camera, against the level alone.
+ * Many flares sit a little inside their own lamp (4 to 20 units in every level measured) and must stay: only a wall
+ * the flare is well behind counts. This can hide a flare the game would show, never the other way round. */
+#define FLARE_IN_LAMP 64.0f
+typedef int (*PFN_Line)(float *query, float *hit);     /* from[3], to[3], ..., [9] flags, filter, its data, surface mask; hit: point[3], plane[4], object... */
+static BYTE *g_flare_cs;
+__attribute__((used, noinline)) static int flare_line(float *q, float *hit)
+{
+    PFN_Line line = *(PFN_Line *)(*(BYTE **)(g_flare_cs + 0x1C8DFC) + 0x118);
+    int r = line(q, hit);
+    const BYTE *shell = *(const BYTE **)(g_flare_cs + 0x1C8DE8);
+    if (!shell) return r;
+    const float *cam = (const float *)(shell + 0x64), *flare;
+    if (q[3] == cam[0] && q[4] == cam[1] && q[5] == cam[2]) flare = q;
+    else if (q[0] == cam[0] && q[1] == cam[1] && q[2] == cam[2]) flare = q + 3;
+    else return r;
+    float back[13], h[10] = { 0 }; DWORD fl;
+    memcpy(back, q, sizeof back); memcpy(back, cam, 12); memcpy(back + 3, flare, 12);
+    memcpy(&fl, &q[9], 4); fl &= ~1u; memcpy(&back[9], &fl, 4);        /* 1 = objects too; not here */
+    if ((line(back, h) & 0xFF) != 1) return r;
+    float deep = h[3] * flare[0] + h[4] * flare[1] + h[5] * flare[2] - h[6];
+    if (deep < 0) deep = -deep;
+    if (deep <= FLARE_IN_LAMP) return r;
+    memcpy(hit, h, sizeof h);
+    return 1;
+}
+int gamefix_flares(BYTE *cs)
+{
+    static const struct { DWORD at; BYTE old[6]; } site[2] = { { 0x561EA, { 0xFF, 0x90, 0x18, 0x01, 0, 0 } }, { 0x57134, { 0xFF, 0x91, 0x18, 0x01, 0, 0 } } };
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        BYTE now[6], fix[6] = { 0xE8, 0, 0, 0, 0, 0x90 }; SIZE_T got = 0;
+        if (!ReadProcessMemory(GetCurrentProcess(), cs + site[i].at, now, 6, &got) || got != 6 || memcmp(now, site[i].old, 6)) return 0;
+        LONG rel = (LONG)((BYTE *)(void *)flare_line - (cs + site[i].at + 5)); memcpy(fix + 1, &rel, 4);
+        g_flare_cs = cs;
+        n += put_code(cs + site[i].at, site[i].old, fix, 6);
+    }
+    return n == 2;
+}
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
@@ -237,6 +279,7 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         logf_("[game] crash on quitting: %s", gamefix_quit((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         logf_("[game] lightning to a missing object: %s", gamefix_lightning((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
+        logf_("[game] lens flares through walls: %s", gamefix_flares((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;
         int own = g_cross[0] && gamefix_crosshair((BYTE *)m, game, g_cross);
         if (g_cross[0]) logf_("[game] crosshair \"%s\": %s", g_cross, own ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");

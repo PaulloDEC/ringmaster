@@ -1,4 +1,4 @@
-# Handover (30 Dec 2026, build 88: 0.9 release candidate)
+# Handover (30 Dec 2026, build 89 = 0.9.1; v0.9 = build 87 is public)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
@@ -6,7 +6,7 @@ Read this first in a new session. Then only what the task needs: `findings.md` (
 ## What it is
 Ringmaster, PaulloDEC's modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
 - `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 119)
-- `modules/dinput`: `dinput.dll` (proxy v33): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
+- `modules/dinput`: `dinput.dll` (proxy v34): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
 - `modules/launcher`: `Ringmaster.exe` (test 34), all settings and bindings, installer, removal
 
 ## Standing rules
@@ -32,8 +32,8 @@ Not reported back yet: music after the end of Boss 1; Remove Ringmaster, after w
    whether Crisp pixels stays.
 
 ## Next: the first public release, 0.9
-Under way since 29 Dec: build 88 is the release candidate (86 crashes at lightning), tag `v0.9`, uploaded by PaulloDEC himself (he asks for a step-by-step walkthrough). Left: his tests of that file, README screenshots, repository to public.
-The repository is about to be public: no first names, no private paths, nothing from players' logs in the files or the commit messages. A freeze report from anyone: look for `[watch]` lines in `dinput_proxy.log`.
+v0.9 (build 87) released 29 Dec; build 89 is meant as v0.9.1, uploaded by PaulloDEC himself (he asks for a step-by-step walkthrough).
+The repository is public: no first names, no private paths, nothing from players' logs in the files or the commit messages.
 
 ## Setting up a workspace
 Nothing outside the repository carries over. PaulloDEC has four files to attach: `ringmaster_workspace_1_code.zip` (game binaries and the full decompilation), `_2_game.zip` (test copy of the game, US 1.0 and
@@ -52,7 +52,7 @@ Nothing outside the repository carries over. PaulloDEC has four files to attach:
   - renderer, in Wine: `modules/renderer/test/wine/world_test.c` (no argument, `x`, `fbo`, `aa`) and `offscreen_test.c`; how to build is at the top of each
   - in the game: `sh modules/music/test/run_game.sh /tmp/dtest.dll`, copy it to `/tmp/wp/drive_c/KPC/dinput.dll`, `bash /tmp/fulltest.sh`: goes through menu, song 2 and boss 1's music. The normal dll stays at the menu.
   - all music: `modules/music/test/render.c`; launcher picture: `/tmp/shot.sh <exe> <png>`; launcher as in the Deck's Game Mode: build with `-DTEST_NO_EDGE=1`
-- Release: `python3 tools/make_release.py --official /home/claude/rel/u113 --out /home/claude/rel/out/Ringmaster.exe --version 0.9 --build N`. N = the last build given to PaulloDEC + 1 (without `--build` it is the commit count, which a partial clone gets wrong). Raise the test number of whatever changed first
+- Release: `python3 tools/make_release.py --official /home/claude/rel/u113 --out /home/claude/rel/out/Ringmaster.exe --version 0.9.x --build N`. N = the last build given to PaulloDEC + 1 (without `--build` it is the commit count, which a partial clone gets wrong). Raise the test number of whatever changed first
   (launcher.c `RM_LAUNCHER_VERSION`, "proxy vNN" in dinput_proxy.c, the renderer's own).
 - If game files changed for the rig: `python3 tools/rig/bundle.py pack <folder>` and give PaulloDEC the new zips.
 - The full game's `psycho.rez` (about 450 MB) was never here; only its levels.

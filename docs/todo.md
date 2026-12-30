@@ -507,3 +507,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 
 ## 30 Dec, build 88 (renderer test 119): release candidate of 0.9
 - The whip's rope takes the light of its handle; the roof ornament in Waste Wharf 1 lost its black square (findings.md, end).
+- **The repository is public and v0.9 is released with build 87** (29 Dec). Downloaded from there on two Windows 11 PCs: no complaint from Defender. The whip and the ornament of build 88: PaulloDEC says good.
+
+## 30 Dec, build 89 = version 0.9.1 (proxy v34, renderer test 119)
+- Lens flares behind a wall no longer show through it (findings.md, end). Also has what 88 had. Released versions get a number of their own from here on.
