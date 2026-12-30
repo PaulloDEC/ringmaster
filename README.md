@@ -16,7 +16,7 @@ It's still the original game underneath. The levels, monsters, weapons and music
 **You'll need:**
 
 - Windows 10 or 11
-- The **US version** of the game, as a full install. It doesn't matter whether it came from the original disc or an already-installed copy, or whether it's version 1.0 or already patched to 1.13. The game itself isn't included.
+- The **US version** of the game, as a **full custom install**. It doesn't matter whether it came from the original disc or an already-installed copy, or whether it's version 1.0 or already patched to 1.13. The game itself isn't included.
 
 **Then:**
 
