@@ -503,3 +503,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 - `ringmaster_licences.txt` goes in the game folder (made by tools/make_release.py from the three licence files); "Remove Ringmaster" takes it away.
 - The crash on quitting (proxy v32) is in.
 - **Build 86 must not be released**: it crashes at the first lightning bolt between two objects (findings.md, end). **Build 87** (proxy v33) is the release candidate.
+- PaulloDEC: build 87 replayed where 86 crashed: no crash. Fresh 1.0 install and "Remove Ringmaster" on a Windows 10 PC: fine. VirusTotal on 87: 3 of 70 (Microsoft's Wacatac.C!ml, a machine-learning guess; no Defender warning on his four PCs).
+
+## 30 Dec, build 88 (renderer test 119): release candidate of 0.9
+- The whip's rope takes the light of its handle; the roof ornament in Waste Wharf 1 lost its black square (findings.md, end).

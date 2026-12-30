@@ -1082,3 +1082,11 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - Adding `gamefix_quit` below an `if` without braces left the lightning fix running for every DLL. It changed nothing in them, but rewrote the shared detour before finding that out, so it returned into the last DLL loaded: the renderer, loaded after the game's code at every start.
 - Now: one braced block for the game's code; the detour is only made after the old bytes were found, and every one gets memory of its own. `-Wno-misleading-indentation`, which had hidden the compiler's warning, is gone from the Makefile.
   `gamefix_test.exe client.exe cshell.dll install d3d.ren` loads DLLs in the game's order and fires a bolt: crashes with v32, passes with v33.
+
+## The whip's rope and the roof ornament (30 Dec 2026, renderer test 119)
+- **Rope of the whip**: the weapon's own line system (object flags 0x43, texture SPRITETEXTURES\WEAPONS\SCOURGEBEAM.DTX). The original's line-system drawer (`0x100279b0`) uses only the vertices' colour, 0.8 everywhere, so the rope is
+  equally bright in the dark. An improvement, not a restoration: it now takes the light of the handle's formula at the same spot (light grid x 0.75 + dynamic lights). `[Display] WhipLighting=0` = as before. Other line systems (trails, tracers) stay unlit.
+- **Ornament on the roofs of Waste Wharf 1 (R3M1A)**: world model with surface flag 0x1088, texture GD_TOPPOINT.DTX, which has no alpha mask (`gd_points.dtx` beside it does), so the original draws a black square. An artwork mistake; its mask is made when
+  the texture is loaded, from the black connected to the picture's edge. By name only: CT_PICT4 (a painting) and SBDECAYWAL1 (a wall) are on see-through surfaces without a mask too and are right. `[Display] FixTextures=0` = as the original.
+- A texture's file name: SharedTexture `+0x2c` -> record, `+0x1c` -> "TEXTURES\R3M1\GD_TOPPOINT.DTX".
+- Checked: 511 views of 7 snapshots, only the whip's rope differs (three pixels elsewhere are x87 rounding: none with SSE maths).

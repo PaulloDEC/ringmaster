@@ -141,6 +141,63 @@ static int ok_ptr(const void *p, size_t n)
     return 1;
 }
 
+/* The engine keeps each texture's file name: SharedTexture +0x2c -> file record, +0x1c = "TEXTURES\\R3M1\\GD_TOPPOINT.DTX" */
+static int tex_is(const void *shared, const char *file)
+{
+    if (!shared || !ok_ptr(shared, 0x30)) return 0;
+    const uint8_t *rec = *(const uint8_t *const *)((const uint8_t *)shared + 0x2c);
+    if (!rec || !ok_ptr(rec, 0x20)) return 0;
+    const char *nm = *(const char *const *)(rec + 0x1c), *base = nm;
+    if (!nm) return 0;
+    for (int i = 0; i < 260; i++) {
+        if (!ok_ptr(nm + i, 1)) return 0;
+        if (!nm[i]) return !_stricmp(base, file);
+        if (nm[i] == '\\' || nm[i] == '/') base = nm + i + 1;
+    }
+    return 0;
+}
+
+/* The ornament on the roofs of Waste Wharf (GD_TOPPOINT.DTX) is on a see-through surface, but its file has no alpha
+   mask, so the original draws a black square round it. Its mask is made here: the black that reaches the picture's
+   edge is see-through, the dark parts inside the outline stay. Only for this file: paintings and walls on such
+   surfaces have no mask either, and are right that way (docs/findings.md, 30 Dec). [Display] FixTextures=0 = as the original.
+   Returns 0, picture untouched, when its corners aren't black (another picture under that name). */
+int g_fix_textures = 1;
+static int key_background(uint8_t *px, int w, int h)
+{
+    enum { DARK = 20 };
+    #define LUM(q) (px[(q) * 4] > px[(q) * 4 + 1] ? (px[(q) * 4] > px[(q) * 4 + 2] ? px[(q) * 4] : px[(q) * 4 + 2]) : (px[(q) * 4 + 1] > px[(q) * 4 + 2] ? px[(q) * 4 + 1] : px[(q) * 4 + 2]))
+    int n = w * h, top = 0; unsigned sum[3] = { 0, 0, 0 }, cnt = 0;
+    if (LUM(0) > DARK || LUM(w - 1) > DARK || LUM(n - w) > DARK || LUM(n - 1) > DARK) return 0;
+    uint8_t *lum = malloc((size_t)n), *out = calloc((size_t)n, 1); int *st = malloc((size_t)n * sizeof *st);
+    if (!lum || !out || !st) { free(lum); free(out); free(st); return 0; }
+    for (int i = 0; i < n; i++) lum[i] = (uint8_t)LUM(i);
+    #undef LUM
+    for (int i = 0; i < n; i++) {
+        int x = i % w, y = i / w;
+        if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && lum[i] <= DARK) { out[i] = 1; st[top++] = i; }
+    }
+    while (top) {
+        int i = st[--top], x = i % w, y = i / w, nb[4] = { x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1 };
+        for (int k = 0; k < 4; k++) if (nb[k] >= 0 && !out[nb[k]] && lum[nb[k]] <= DARK) { out[nb[k]] = 1; st[top++] = nb[k]; }
+    }
+    for (int i = 0; i < n; i++) {
+        if (out[i]) { px[i * 4 + 3] = 0; continue; }
+        int x = i % w, y = i / w, edge = 0, most = lum[i];
+        for (int b = y > 0 ? y - 1 : 0; b <= y + 1 && b < h; b++) for (int a = x > 0 ? x - 1 : 0; a <= x + 1 && a < w; a++) { edge |= out[b * w + a]; if (lum[b * w + a] > most) most = lum[b * w + a]; }
+        if (edge) {                                  /* the outline was drawn onto black: how much of it is outline becomes alpha, at full colour */
+            int al = lum[i] * 255 / most; px[i * 4 + 3] = (uint8_t)al;
+            for (int k = 0; k < 3; k++) { int c = px[i * 4 + k] * 255 / al; px[i * 4 + k] = (uint8_t)(c > 255 ? 255 : c); }
+        }
+        for (int k = 0; k < 3; k++) sum[k] += px[i * 4 + k];
+        cnt++;
+    }
+    /* what is see-through gets the ornament's average colour, so filtering makes no dark rim */
+    for (int i = 0; cnt && i < n; i++) if (out[i]) for (int k = 0; k < 3; k++) px[i * 4 + k] = (uint8_t)(sum[k] / cnt);
+    free(lum); free(out); free(st);
+    return 1;
+}
+
 void w3d_bind_texture(void *shared, int force)
 {
     static int logged;
@@ -181,6 +238,13 @@ void w3d_bind_texture(void *shared, int force)
         uint8_t a = 255;
         if (has_alpha) { uint8_t n = am[i >> 1]; n = (i & 1) ? (n >> 4) : (n & 15); a = (uint8_t)(n * 17); }
         rgba[i * 4 + 3] = a;
+    }
+    if (!has_alpha && g_fix_textures && tex_is(shared, "GD_TOPPOINT.DTX")) {
+        has_alpha = key_background(rgba, w, h);
+        g_log("roof ornament GD_TOPPOINT.DTX: %s", has_alpha ? "missing mask made" : "left as it is (its corners aren't black)");
+    }
+    for (int i = 0; i < w * h; i++) {
+        uint8_t a = rgba[i * 4 + 3];
         cut |= a < 128;                 /* a hole */
         hist[a >> 4]++;
     }
@@ -1922,6 +1986,31 @@ int g_sprite_blend = 0;        /* [Display] SpriteBlend: 0 additive, 1 normal tr
 int g_lines_on = 1;            /* line-system line segments (projectile tracers) */
 int g_line_scale = 1;          /* [Display] LineScale: 1 = widen with the view height, 0 = one pixel */
 static float g_line_px = 1.0f;
+/* The whip's rope (SCOURGEBEAM.DTX, the weapon's own line system) is drawn at full brightness by the original wherever
+   it is, while its handle takes the level's light. Here the rope takes the same light as the handle (draw_model, "Most
+   models": both objects stand at the camera). [Display] WhipLighting=0 = as the original. */
+static int lightgrid_sample(const uint8_t *world, const float *p, float rgb[3]);
+int g_whip_light = 1;
+#define WHIP_LIT 0.75f          /* how much of the light from above falls on a round rope */
+static int whip_light(const uint8_t *o, float l[3])
+{
+    float grid[3], dl[3] = { 0, 0, 0 };
+    if (!g_whip_light || !g_cur_world || (*(const uint32_t *)(o + 40) & 0x52) != 0x42) return 0;
+    const void *const *hold = *(const void *const *const *)(o + 0x23c);
+    if (!hold || !ok_ptr(hold, 4) || !tex_is(*hold, "SCOURGEBEAM.DTX")) return 0;
+    const float *at = (const float *)(o + 64);
+    if (!lightgrid_sample(g_cur_world, at, grid)) return 0;
+    if (g_ndl) dlights_at(at, dl, 40);
+    const float *ls = g_cur_desc ? (const float *)(g_cur_desc + 0x50) : NULL, *madd = g_cur_desc ? (const float *)(g_cur_desc + 0x1c) : NULL,
+                *dadd = g_cur_desc ? (const float *)(g_cur_desc + 0x28) : NULL;
+    for (int k = 0; k < 3; k++) {
+        float sc = ls ? ls[k] : 1.0f, a = ((madd ? madd[k] : 0) + dl[k] * 255.0f) * sc, d = (grid[k] + (dadd ? dadd[k] : 0)) * sc;
+        a = a < 0 ? 0 : a > 255 ? 255 : a; d = d < 0 ? 0 : d > 255 - a ? 255 - a : d;
+        l[k] = (a + d * WHIP_LIT) / 255.0f;
+    }
+    return 1;
+}
+
 static unsigned draw_ribbons(const uint8_t *o)
 {
     if (!ok_ptr(o, 0x1f8)) return 0;
@@ -1930,6 +2019,7 @@ static unsigned draw_ribbons(const uint8_t *o)
     unsigned drawn = 0;
     const void *last_shared = NULL; int first_seg = 1;
     const uint8_t *oc = o + 56;
+    float wl[3] = { 1, 1, 1 }; whip_light(o, wl);
     /* As the original (0x10027890): line systems with object flag 0x10 are added to the scene
        (glow streaks); the rest use normal transparency (debris pieces). */
     if (g_sprite_blend || !(*(const uint32_t *)(o + 40) & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2053,7 +2143,7 @@ static unsigned draw_ribbons(const uint8_t *o)
         glBegin(nvx == 3 ? GL_TRIANGLES : GL_QUADS);
         for (int j = 0; j < nvx; j++) {
             const float *q = v + order[j] * 10;
-            glColor4f(q[6] * oc[0] / 255.0f, q[7] * oc[1] / 255.0f, q[8] * oc[2] / 255.0f, q[9] * oc[3] / 255.0f);
+            glColor4f(q[6] * oc[0] / 255.0f * wl[0], q[7] * oc[1] / 255.0f * wl[1], q[8] * oc[2] / 255.0f * wl[2], q[9] * oc[3] / 255.0f);
             glTexCoord2f(q[3], q[4]);
             glVertex3fv(P[order[j]]);
         }

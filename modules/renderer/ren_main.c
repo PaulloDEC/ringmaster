@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer 0.9 (test 118)"
+#define REN_VERSION "Ringmaster renderer 0.9 (test 119)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1240,6 +1240,8 @@ static int __cdecl r_Init(RenderInit *in)
         g_mirrors_on = (int)GetPrivateProfileIntA("Display", "Mirrors", 1, ini);
         g_flares_on = (int)GetPrivateProfileIntA("Display", "LensFlares", 1, ini);
         { extern int g_sprite_light; g_sprite_light = (int)GetPrivateProfileIntA("Display", "SpriteLighting", 1, ini); }
+        { extern int g_whip_light, g_fix_textures; g_whip_light = (int)GetPrivateProfileIntA("Display", "WhipLighting", 1, ini);
+          g_fix_textures = (int)GetPrivateProfileIntA("Display", "FixTextures", 1, ini); }
         { extern int g_model_grid_light; g_model_grid_light = (int)GetPrivateProfileIntA("Display", "ModelLighting", 1, ini); }
         { extern int g_line_scale; g_line_scale = (int)GetPrivateProfileIntA("Display", "LineScale", 1, ini); }
         { extern int g_model_cull; g_model_cull = (int)GetPrivateProfileIntA("Display", "ModelCulling", 1, ini); }
