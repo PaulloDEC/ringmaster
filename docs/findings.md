@@ -1098,3 +1098,10 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - `gamefix_flares` sends both calls through `flare_line`, which also draws the line from the camera, against the level only, and takes a wall there as "blocked" if the flare is more than 64 units behind its plane. Not simply turned round: flares sit
   4 to 20 units inside their own lamps. Measured over 7 captures, 70 flares from up to 91 places each: the wall in between is 4-20 units or 248 and more in front of the flare, nothing in the middle.
 - Checked with `tools/flare_replay.py` (the game's own code on a snapshot): only the reported flare changes, of 14 in three captures.
+
+## Invisible enemies (31 Dec 2026, renderer test 120)
+- Reported in R3M2A: Headless enemies half see-through, wearing their normal skin. A spawner with `SpawnInvisible` (object.lto `0x10093e90`) gives its creature object flag 0x20 (environment map), flags2 0x60 (0x20 moving, 0x40 environment texture only),
+  `skins/invismap.dtx` as environment texture (object +0x19c) and colour 1 1 1 0.75 (187 on the client). So they are meant to be see-through, but clad in that texture alone.
+- **Our fault**: test 53's chrome had `alpha == 255` as a condition; the original (`0x1000fae0`) has none. Dropped. INVISMAP has an alpha mask; texture alpha x object alpha, as the original's stage 0.
+- Lightning in front of them is the original's: see-through models write no depth, and line systems come after them (`0x1002bdc0`). Overlapping parts and enemies too: list order, no sorting (`0x1002b840`).
+- Checked: 9 snapshots x 73 views, only this scene changes. The real look of INVISMAP can't be seen here (its picture isn't in the snapshot).

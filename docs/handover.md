@@ -1,11 +1,11 @@
-# Handover (30 Dec 2026, build 89 = 0.9.1; v0.9 = build 87 is public)
+# Handover (31 Dec 2026, build 90 = 0.9.2; v0.9.1 = build 89 is public)
 
 Read this first in a new session. Then only what the task needs: `findings.md` (how the game works, with addresses; newest at the end), `todo.md` (history and open items),
 `music-plan.md`, `installer.md`, `settings-audit.md`, `render-state-map.md`, `world-data.md`, `resolution-plan.md`.
 
 ## What it is
 Ringmaster, PaulloDEC's modernisation of KISS Psycho Circus (LithTech 1.5, US). One file, `Ringmaster.exe`: installer (US 1.0 to a fixed 1.13) and launcher. In it:
-- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 119)
+- `modules/renderer`: `d3d.ren`, our OpenGL renderer in place of the original (test 120)
 - `modules/dinput`: `dinput.dll` (proxy v34): mouse, controllers, fixes to the game's code in memory, HUD scaling, the music player (`modules/music`), the freeze logger (`watchdog.c`)
 - `modules/launcher`: `Ringmaster.exe` (test 34), all settings and bindings, installer, removal
 
@@ -32,7 +32,7 @@ Not reported back yet: music after the end of Boss 1; Remove Ringmaster, after w
    whether Crisp pixels stays.
 
 ## Next: the first public release, 0.9
-v0.9 (build 87) released 29 Dec; build 89 is meant as v0.9.1, uploaded by PaulloDEC himself (he asks for a step-by-step walkthrough).
+v0.9 (build 87) released 29 Dec; v0.9.1 (build 89) 30 Dec; build 90 is meant as v0.9.2, uploaded by PaulloDEC himself (he asks for a step-by-step walkthrough).
 The repository is public: no first names, no private paths, nothing from players' logs in the files or the commit messages.
 
 ## Setting up a workspace

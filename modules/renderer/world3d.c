@@ -1705,10 +1705,11 @@ static int draw_model(const uint8_t *o, unsigned *tris)
         cr = cr < 0 ? 0 : cr > 1 ? 1 : cr; cg = cg < 0 ? 0 : cg > 1 ? 1 : cg; cb = cb < 0 ? 0 : cb > 1 ? 1 : cb;
         glColor4f(cr, cg, cb, alpha / 255.0f);
     }
-    /* chrome: decided per model, as the original 0x1000fb0d */
+    /* chrome: decided per model, as the original 0x1000fb0d. See-through models too: enemies from a spawner with
+       SpawnInvisible wear only skins\\invismap.dtx (flags2 0x40), at alpha 191 */
     uint32_t ofl = *(const uint32_t *)(o + 40), ofl2 = *(const uint32_t *)(o + 44);
     Tex *etex = NULL;
-    if (g_chrome_on && g_env_enable && alpha == 255 && ((ofl & 0x20) || g_env_all) && ok_ptr(o, 0x1a0)) {
+    if (g_chrome_on && g_env_enable && ((ofl & 0x20) || g_env_all) && ok_ptr(o, 0x1a0)) {
         void *es = *(void *const *)(o + 0x19c);
         if (!es && g_rs) es = *(void *const *)(g_rs + 0x100);
         if (es && ok_ptr(es, 0x14)) {

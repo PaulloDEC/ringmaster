@@ -511,3 +511,7 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 
 ## 30 Dec, build 89 = version 0.9.1 (proxy v34, renderer test 119)
 - Lens flares behind a wall no longer show through it (findings.md, end). Also has what 88 had. Released versions get a number of their own from here on.
+- v0.9.1 released 30 Dec.
+
+## 31 Dec, build 90 = version 0.9.2 (renderer test 120)
+- Enemies meant to be invisible wear the game's invisibility texture (findings.md, end). To confirm in the game: R3M2A, and that lens flares through walls are gone.
