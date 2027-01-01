@@ -1128,4 +1128,7 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 ## An exit that took 9 seconds (1 Jan 2027, build 91): not explained
 - The player thought the game had crashed on leaving. Renderer log: level closed at 667.46 s, Term at 676.39 s, unloaded normally; in all earlier logs these are about 0.05 s apart. No CRASH line, and no other window came to the front.
 - The focus watcher's line comes every 5.02 s all session, but the last two after 7.4 and 5.4 s: its thread only sleeps and looks, so the whole process (or PC) seems to have been held up. dinput_proxy.log wasn't sent.
+- dinput_proxy.log of that run (its clock is about 0.2 s ahead): no watchdog line (it needed 8 s); "[music] sound device gone: opening it again" at 671.17, 0.05 s after the renderer's watcher came back 2.4 s late. Two threads
+  that have nothing to do with each other, held up until the same moment: the whole process stood still, and the music line is a result of it. The main thread then stayed away until 676.57 (5.4 s more): where is unknown.
+  Either something outside paused the process (Windows' error reporting, a scanner, an overlay) or the PC itself stalled. Next: Windows' Reliability Monitor for that minute.
 - For next time: the recorder takes every error code c....... (it took four kinds), and the watchdog looks after 3 s already (was 8). Ask for dinput_proxy.log of the same run.
