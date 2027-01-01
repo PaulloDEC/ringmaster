@@ -51,7 +51,7 @@ typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
 typedef uint8_t *(__cdecl *PFN_PalColours)(void *pal);
 
 typedef struct { GLuint id; int w, h, alpha; GLuint kid; int cut;      /* kid: black-keyed copy for effects; cut: has holes */
-                 float solid; int no_solid, no_soft; } Tex;            /* see-through world models: alpha above "solid" hides what is behind */
+                 float solid; int no_solid, no_soft, splat; } Tex;           /* see-through world models: alpha above "solid" hides what is behind */
 
 /* [Display] TextureFilter, for game textures only (world, models, sprites, decals, chrome):
    0 nearest, 1 bilinear, 2 trilinear, 3-6 anisotropic 2x / 4x / 8x / 16x (trilinear underneath).
@@ -157,6 +157,17 @@ static int tex_is(const void *shared, const char *file)
     return 0;
 }
 
+/* a blood texture: "SPLAT" in its path (SPRITETEXTURES\SPLATS, GREENSPLAT, GUBSPLAT) */
+static int tex_splat(const void *shared)
+{
+    const uint8_t *rec = *(const uint8_t *const *)((const uint8_t *)shared + 0x2c);
+    if (!rec || !ok_ptr(rec, 0x20)) return 0;
+    const char *nm = *(const char *const *)(rec + 0x1c);
+    for (int i = 0; nm && i < 260 && ok_ptr(nm + i, 1) && nm[i]; i++)
+        for (int k = 0; ok_ptr(nm + i + k, 1) && (nm[i + k] & ~32) == "SPLAT"[k]; k++) if (k == 4) return 1;
+    return 0;
+}
+
 /* The ornament on the roofs of Waste Wharf (GD_TOPPOINT.DTX) is on a see-through surface, but its file has no alpha
    mask, so the original draws a black square round it. Its mask is made here: the black that reaches the picture's
    edge is see-through, the dark parts inside the outline stay. Only for this file: paintings and walls on such
@@ -250,7 +261,7 @@ void w3d_bind_texture(void *shared, int force)
     }
     Tex *t = calloc(1, sizeof *t);
     if (t) {
-        t->w = w; t->h = h; t->alpha = has_alpha; t->cut = cut;
+        t->w = w; t->h = h; t->alpha = has_alpha; t->cut = cut; t->splat = !has_alpha && tex_splat(shared);
         {   /* A cut-out (fence, grate, ladder): real holes, and more solid than soft. Its edge is half way.
                Anything else (water, glass, cobwebs): only what is fully solid, such as the lead in a window. */
             unsigned low = 0, high = 0, all = (unsigned)w * (unsigned)h, over = 0;
@@ -2680,7 +2691,8 @@ static unsigned draw_sprites(void)
         if (!(ofl & 0x8) && cull_now() && ball_out(p, sqrtf(hw * hw + hh * hh))) continue;        /* flat ones may still have to be kept as decals */
         if (g_sprite_blend || !(ofl & 0x10)) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        GLuint sprite_tex = (g_key_flat && (ofl & 0x8) && !t->alpha) ? tex_keyed(shared, t) : t->id;
+        /* no mask: flat ones, and blood in the air (flags 0x3; SPLAT2.DTX, half of the spray of the Celestial's last boss) */
+        GLuint sprite_tex = (g_key_flat && !t->alpha && ((ofl & 0x8) || (t->splat && !(ofl & 0x10)))) ? tex_keyed(shared, t) : t->id;
         glBindTexture(GL_TEXTURE_2D, sprite_tex);
         {   /* As the original: unless flagged 0x200, a sprite's colour is its own colour times
                the scene's light scale (SceneDesc +0x50) plus the level's light at its position */

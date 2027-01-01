@@ -519,3 +519,6 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 ## 1 Jan 2027, build 91 = version 0.9.2, in place of build 90 (proxy v35, renderer test 121)
 - The dark bar in Midway 1's sky and the wildly spinning spawner top (findings.md, end). To confirm in the game: Midway 1's start; and a log with "[game] spawner tops spinning wildly after loading: fixed" once a level is loaded.
 - No level files in the workspace, so neither was played here: the sky was redrawn from a snapshot, the spawner run with the game's own code.
+
+## 1 Jan 2027, build 92 = version 0.9.2, in place of build 91 (proxy v36, renderer test 122)
+- Blood in the air without black cards; more about a bad exit in the logs (findings.md, end). To confirm in the game: the Celestial's last boss. Open: the 9 second exit; needs both logs if it comes back.

@@ -55,8 +55,8 @@ static DWORD WINAPI watch(LPVOID u)
             since = 0; told = 0; continue;
         }
         if (!since) since = t ? t : 1;
-        DWORD s = (GetTickCount() - since) / 1000;                /* a look at 8, 20 and 60 s: the same place each time is a hang, a moving one is work */
-        if ((told == 0 && s >= 8) || (told == 1 && s >= 20) || (told == 2 && s >= 60)) { told++; logf_("[watch] the game hasn't responded for %lu s (%lu s after it started)", (unsigned long)s, (unsigned long)((t - start) / 1000)); report(); }
+        DWORD s = (GetTickCount() - since) / 1000;                /* a look at 3, 8, 20 and 60 s: the same place each time is a hang, a moving one is work */
+        if ((told == 0 && s >= 3) || (told == 1 && s >= 8) || (told == 2 && s >= 20) || (told == 3 && s >= 60)) { told++; logf_("[watch] the game hasn't responded for %lu s (%lu s after it started)", (unsigned long)s, (unsigned long)((t - start) / 1000)); report(); }
     }
     return 0;
 }

@@ -330,6 +330,28 @@ int main(int argc, char **argv)
         g_tex_filter = tf; g_mirrors_on = 1; *(const uint8_t **)(surf[0] + 0x44) = keep; *(uint32_t *)(surf[0] + 0x4c) = 0; *(uint32_t *)(bsp + 0x50) = 4;
         mkpoly(0, 0, 0, 0); lm_free();
     }
+    /* sprites in the air whose texture has no alpha mask, left half black, right half red, on green: blood loses its black (Celestial's last boss, SPLAT2.DTX); other pictures, added ones and [Display] KeyFlatSprites=0 stay as they were */
+    {
+        static uint8_t data[0x100], idx[32 * 32], pal[1024], sh[2][0x40], rec[2][0x20], ob[0x200], sd[0x20], raw[0x40]; static void *fr[1];
+        static const char *const nm[2] = { "SPRITETEXTURES\\SPLATS\\SPLAT2.DTX", "SPRITETEXTURES\\SIGN.DTX" };
+        pal[5] = 200; for (int i = 0; i < 1024; i++) idx[i] = (i & 31) >= 16;
+        *(int *)(data + 0xc8) = *(int *)(data + 0xcc) = 32; *(void **)(data + 0xd4) = idx; *(void **)(data + 0xb8) = pal;
+        *(void **)(rs + 0x04) = (void *)t_get; *(void **)(rs + 0x08) = NULL; *(void **)(rs + 0x10) = (void *)t_pal;
+        *(void **)(ob + 0x140) = sd; *(void **)(sd + 12) = raw; *(void **)(raw + 0x20) = fr; *(uint32_t *)(raw + 0x24) = 1; *(uint32_t *)(ob + 0x154) = 0xffffffffu;
+        ob[118] = 3; ob[56] = ob[57] = ob[58] = ob[59] = 255; *(float *)(ob + 64 + 8) = 100; *(float *)(ob + 76 + 12) = 1; for (int i = 0; i < 3; i++) ((float *)(ob + 92))[i] = 1;
+        int tf = g_tex_filter; g_tex_filter = 0;
+        for (int i = 0; i < 2; i++) { *(void **)(sh[i] + 0xc) = data; *(void **)(sh[i] + 0x2c) = rec[i]; *(const char **)(rec[i] + 0x1c) = nm[i]; }
+        for (int i = 0; i < 4; i++) {
+            static const char *const what[] = { "blood in the air: no black card", "another picture without a mask: whole, as in the original", "added blood: black adds nothing anyway", "blood with KeyFlatSprites=0: the card, as in the original" };
+            fr[0] = sh[i == 1]; *(uint32_t *)(ob + 40) = i == 2 ? 0x211 : 0x203; g_key_flat = i != 3;
+            *(uint32_t *)(bsp + 0x50) = 0; frame(); *(uint32_t *)(bsp + 0x50) = 4;
+            glDisable(GL_TEXTURE_2D); glColor4f(0, 100 / 255.0f, 0, 1); glBegin(GL_QUADS); glVertex3f(-60, -60, 150); glVertex3f(60, -60, 150); glVertex3f(60, 60, 150); glVertex3f(-60, 60, 150); glEnd(); glColor4f(1, 1, 1, 1);
+            g_spr_first = 0; g_sprites[0] = ob; g_nsprites = 1; unsigned n = draw_sprites();
+            at(-8, 0); int l = i == 1 || i == 3 ? is(0, 0, 0) : is(0, 100, 0); at(8, 0); int r = i == 2 ? is(200, 100, 0) : is(200, 0, 0);
+            check(what[i], n == 1 && l && r);
+        }
+        g_key_flat = 1; g_tex_filter = tf; frame();
+    }
     /* a texture with holes on a surface that isn't a see-through world model: opaque, as in the original */
     {
         static uint8_t im[64 * 64 * 4]; for (int q = 0; q < 4096; q++) { im[q * 4] = 40; im[q * 4 + 1] = 0; im[q * 4 + 2] = 160; im[q * 4 + 3] = 0; }

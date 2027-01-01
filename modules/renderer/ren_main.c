@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer 0.9.2 (test 121)"
+#define REN_VERSION "Ringmaster renderer 0.9.2 (test 122)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -749,9 +749,8 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
 {
     static int count;
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
-    /* vectored: sees exceptions the game may handle itself too, so log only real faults, a few times */
-    if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && er->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION &&
-        er->ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO && er->ExceptionCode != EXCEPTION_PRIV_INSTRUCTION)
+    /* vectored: sees exceptions the game may handle itself too, so log only real faults (c.......), a few times; not a closed handle */
+    if ((er->ExceptionCode & 0xF0000000u) != 0xC0000000u || er->ExceptionCode == EXCEPTION_INVALID_HANDLE)
         return EXCEPTION_CONTINUE_SEARCH;
     if (++count > 4) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c = ep->ContextRecord;

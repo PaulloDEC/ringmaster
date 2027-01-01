@@ -1119,3 +1119,13 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
   The code that runs then (`0x1009b017`) sets +0x300 and +0x308 anew but forgets +0x304. A dormant spawner puts it right in its first quiet step; one that wakes before that gets the whole difference. It then needs just as long to recover, here nearly 9 minutes.
 - Fix: `gamefix_spawner` at `0x1009b187`: "then" is never later than "now", and impossible values from a saved game are put right. The first game fix in object.lto; client.exe loads it through the same LoadLibraryA.
 - `gamefix_test.exe client.exe object.lto spawner` runs the real code: unpatched with the clock set back, -2501.24 and 208.44; patched, 0 and 0.001; ordinary steps give the same numbers as before.
+
+## Black cards in the blood of the Celestial's last boss (1 Jan 2027, renderer test 122)
+- Snapshot: 472 blood sprites in the air, flags 0x3 (not lying on a surface), 253 with SPRITETEXTURES\SPLATS\SPLAT1.DTX (has an alpha mask) and 219 with SPLAT2.DTX (has none). It is the texture of test 76, which only keyed flat sprites and decals.
+- The original has no key for either, so by its code these are cards there too (not seen in the original). Now a sprite in the air is keyed when its texture has no mask, has "SPLAT" in its path, and isn't an added one; other mask-less pictures stay whole. Same switch: `[Display] KeyFlatSprites`.
+- `world_test.c`: four checks, the first fails with test 121. `scene_replay.c` can't show it (made-up textures).
+
+## An exit that took 9 seconds (1 Jan 2027, build 91): not explained
+- The player thought the game had crashed on leaving. Renderer log: level closed at 667.46 s, Term at 676.39 s, unloaded normally; in all earlier logs these are about 0.05 s apart. No CRASH line, and no other window came to the front.
+- The focus watcher's line comes every 5.02 s all session, but the last two after 7.4 and 5.4 s: its thread only sleeps and looks, so the whole process (or PC) seems to have been held up. dinput_proxy.log wasn't sent.
+- For next time: the recorder takes every error code c....... (it took four kinds), and the watchdog looks after 3 s already (was 8). Ask for dinput_proxy.log of the same run.
