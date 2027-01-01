@@ -13,6 +13,7 @@ int gamefix_charselect(BYTE *cshell);      /* 1 = character select no longer ski
 int gamefix_fonts(void);                   /* text drawn by Windows without smoothing; 1 = done */
 int gamefix_quit(BYTE *cshell);            /* 1 = closing the menus no longer writes to freed memory */
 int gamefix_flares(BYTE *cshell);          /* 1 = a flare behind a wall no longer shows through it */
+int gamefix_twice(BYTE *client);           /* 1 = the engine no longer stops the program when an object is taken away twice */
 int gamefix_spawner(BYTE *object);         /* 1 = a spawner's top no longer spins wildly after loading a game */
 int gamefix_lightning(BYTE *cshell);       /* 1 = no lightning to the middle of the level when its target is missing */
 int gamefix_crosshair(BYTE *cshell, const char *game, const char *name);   /* pictures of set 2 from interface\crosshairs\<name>; 0 = left as it is */

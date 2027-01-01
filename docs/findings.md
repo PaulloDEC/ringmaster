@@ -1125,10 +1125,15 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - The original has no key for either, so by its code these are cards there too (not seen in the original). Now a sprite in the air is keyed when its texture has no mask, has "SPLAT" in its path, and isn't an added one; other mask-less pictures stay whole. Same switch: `[Display] KeyFlatSprites`.
 - `world_test.c`: four checks, the first fails with test 121. `scene_replay.c` can't show it (made-up textures).
 
-## An exit that took 9 seconds (1 Jan 2027, build 91): not explained
+## An exit that took 9 seconds (1 Jan 2027, build 91): a debugging stop left in the engine, fixed in proxy v37
 - The player thought the game had crashed on leaving. Renderer log: level closed at 667.46 s, Term at 676.39 s, unloaded normally; in all earlier logs these are about 0.05 s apart. No CRASH line, and no other window came to the front.
 - The focus watcher's line comes every 5.02 s all session, but the last two after 7.4 and 5.4 s: its thread only sleeps and looks, so the whole process (or PC) seems to have been held up. dinput_proxy.log wasn't sent.
 - dinput_proxy.log of that run (its clock is about 0.2 s ahead): no watchdog line (it needed 8 s); "[music] sound device gone: opening it again" at 671.17, 0.05 s after the renderer's watcher came back 2.4 s late. Two threads
   that have nothing to do with each other, held up until the same moment: the whole process stood still, and the music line is a result of it. The main thread then stayed away until 676.57 (5.4 s more): where is unknown.
   Either something outside paused the process (Windows' error reporting, a scanner, an overlay) or the PC itself stalled. Next: Windows' Reliability Monitor for that minute.
 - For next time: the recorder takes every error code c....... (it took four kinds), and the watchdog looks after 3 s already (was 8). Ask for dinput_proxy.log of the same run.
+- **Windows' Reliability Monitor had it**: three reports in that minute, the one opened says code 80000003 in CLIENT.EXE + 0x14be1. That is an `int3` in the engine's "take this object out of the world" (`0x1cb4bd0`): it stops when the object
+  is marked as gone already (+0x2c, top bit). Windows writing its reports is what froze the process.
+- Which object, and who asked: unknown (the game's DeleteObject, `0x1cadd1f`, goes there; the game code has 147 calls of it). A game fault or a side effect of ours can't be told apart from this.
+- Fix: `gamefix_twice` at `0x1cb4bd8`: such a call does nothing, and the log says "an object taken away twice (type t), asked by module+offset". Test: `gamefix_test.exe client.exe - twice`, on the real code: unpatched it stops at +0x14be1.
+- The renderer's recorder now takes 80000003 too.

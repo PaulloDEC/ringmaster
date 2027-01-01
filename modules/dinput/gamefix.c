@@ -334,12 +334,34 @@ HFONT WINAPI gamefix_font(int h, int w, int esc, int ori, int wt, DWORD it, DWOR
 }
 int gamefix_fonts(void) { void *was = iat_replace("GDI32.dll", "CreateFontA", (void *)gamefix_font); if (was && was != (void *)gamefix_font) g_font = (PFN_CreateFontA)was; return g_font != NULL; }
 
+/* ---- a debugging stop left in the engine. Its function that takes an object out of the world (client.exe 0x1cb4bd0) marks it
+ * as gone (+0x2c, top bit) and, when it is handed one that is gone already, stops the program with an int3. The game did that while quitting
+ * (1 Jan: Windows reported 80000003 at +0x14be1 three times, 9 s to quit). Now such a call does nothing, and the log says who made it. */
+void __cdecl gone_twice(const DWORD *ebp, const BYTE *obj)
+{
+    static int n; if (++n > 20) return;
+    DWORD by = ebp[1]; if (by == (DWORD)(ULONG_PTR)GetModuleHandleA(NULL) + 0xDD2C) by = ebp[4];      /* through the game's DeleteObject: who called that */
+    char f[MAX_PATH] = "?"; const char *s = f; MEMORY_BASIC_INFORMATION m; DWORD base = 0;
+    if (VirtualQuery((void *)(ULONG_PTR)by, &m, sizeof m) && m.Type == MEM_IMAGE && GetModuleFileNameA((HMODULE)m.AllocationBase, f, sizeof f)) { base = (DWORD)(ULONG_PTR)m.AllocationBase; if ((s = strrchr(f, '\\'))) s++; else s = f; }
+    logf_("[game] an object taken away twice (type %d), asked by %s+%lx: ignored", obj[0x76], s, (unsigned long)(by - base));
+}
+void gone_stub(void);
+__asm__(".text\n.globl _gone_stub\n_gone_stub:\n\tpushal\n\tpushl %esi\n\tpushl %ebp\n\tcall _gone_twice\n\taddl $8, %esp\n\tpopal\n\tpopl %edi\n\txorl %eax, %eax\n\tpopl %esi\n\tpopl %ebp\n\tret\n");
+int gamefix_twice(BYTE *client)
+{
+    static const BYTE old[] = { 0xF7, 0x46, 0x2C, 0, 0, 0, 0x80, 0x74, 0x01, 0xCC };      /* 0x1cb4bd8: test [esi+0x2c], 0x80000000; je +1; int3 */
+    BYTE *at = client + 0x14BD8, fix[sizeof old] = { 0xF6, 0x46, 0x2F, 0x80, 0x0F, 0x85 };        /* test byte [esi+0x2f], 0x80; jne gone_stub */
+    LONG rel = (LONG)((BYTE *)(void *)gone_stub - (at + 10)); memcpy(fix + 6, &rel, 4);
+    return put_code(at, old, fix, sizeof old);
+}
+
 void gamefix_install(const char *ini)
 {
     logf_("[game] text drawn by Windows: %s", gamefix_fonts() ? "hard edges" : "left alone (no such import)");
     BYTE *exe = (BYTE *)GetModuleHandleA(NULL);
     if (GetPrivateProfileIntA("Sound", "SmoothPanning", 1, ini))
         logf_("[sound] smooth panning: %s", gamefix_client(exe) ? "on" : "not applied (other code there)");
+    logf_("[game] engine's stop at an object taken away twice: %s", gamefix_twice(exe) ? "fixed" : "left alone (already done, or other code there)");
     if (GetPrivateProfileIntA("Game", "SmoothTurns", 1, ini))
         logf_("[game] smooth turning of characters: %s", gamefix_turns(exe) ? "on" : "not applied (other code there)");
     GetPrivateProfileStringA("Game", "Crosshair", "", g_cross, sizeof g_cross, ini);

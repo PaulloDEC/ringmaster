@@ -1,4 +1,4 @@
-/* gamefix.c against the real files: gamefix_test.exe <client.exe> <cshell.dll> [install], or <client.exe> <object.lto> spawner (32-bit only;
+/* gamefix.c against the real files: gamefix_test.exe <client.exe> <cshell.dll> [install], or <client.exe> <object.lto> spawner, or <client.exe> - twice (32-bit only;
  * the music part needs a sound device, a PulseAudio null sink will do). */
 #include <windows.h>
 #include <ole2.h>
@@ -101,8 +101,32 @@ static void spawner(BYTE *ob)
     s = w = 0; spawner_step(ob, 570.48f, &s, &w, 2); CHECK(s == 0 && w <= 0.001f, "waking after loading: speed %g, wobble %g", s, w);
     spawner_step(ob, 39.69f, &s2, &w2, 2); spawner_step(ob, 39.69f, &s4, &w4, 3); CHECK(s1 == s2 && w1 == w2 && s3 == s4 && s1 > 1 && s3 < 3, "an ordinary step is as before (speed %g, wobble %g; dying %g)", s2, w2, s4);
 }
+/* the engine's own "take this object away" (0x1cb4bd0) with one that is gone already */
+static volatile int stops; static BYTE *stop_at;
+static __attribute__((naked)) void leave(void) { __asm__("popl %edi\n\tpopl %esi\n\tpopl %ebp\n\tmovl $-1, %eax\n\tret"); }
+static LONG WINAPI on_stop(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT) return EXCEPTION_CONTINUE_SEARCH;
+    stops++; stop_at = (BYTE *)(ULONG_PTR)e->ContextRecord->Eip; if (*stop_at != 0xCC) stop_at--;
+    e->ContextRecord->Eip = (DWORD)(ULONG_PTR)leave; return EXCEPTION_CONTINUE_EXECUTION;
+}
+static int take(BYTE *cl, BYTE *o) { int r, b, s, d; __asm__ volatile("pushl %5\n\tpushl $0\n\tcall *%4\n\taddl $8, %%esp" : "=a"(r), "=b"(b), "=S"(s), "=D"(d) : "c"(cl + 0x14BD0), "d"(o), "b"(0x1111), "S"(0x2222), "D"(0x3333) : "memory", "cc"); return b == 0x1111 && s == 0x2222 && d == 0x3333 ? r : -99; }
+static void twice(BYTE *cl)
+{
+    static BYTE o[0x200], was[0x200]; PVOID h = AddVectoredExceptionHandler(1, on_stop); memset(o, 0, sizeof o); o[0x76] = 3; *(DWORD *)(o + 0x2C) = 0x80000000;
+    take(cl, o); CHECK(stops == 1 && stop_at == cl + 0x14BE1, "an object taken away twice, unpatched: stopped at +%x, as Windows reported", (unsigned)(stop_at - cl));
+    CHECK(gamefix_twice(cl) == 1, "engine changed"); CHECK(gamefix_twice(cl) == 0, "not twice"); memcpy(was, o, sizeof o); stops = 0;
+    int r = take(cl, o); CHECK(r == 0 && !stops && !memcmp(was, o, sizeof o), "now: nothing happens (%d), registers and object untouched", r);
+    CHECK(strstr(logs, "taken away twice (type 3), asked by gft.exe+") != NULL, "the log says who asked");
+    DWORD p; VirtualProtect(cl + 0x14BE2, 1, PAGE_EXECUTE_READWRITE, &p); BYTE k = cl[0x14BE2]; cl[0x14BE2] = 0xCC; *(DWORD *)(o + 0x2C) = 0x7FFFFFFF;       /* one that is still there goes on as before */
+    take(cl, o); CHECK(stops == 1 && stop_at == cl + 0x14BE2, "one that is still there goes the usual way"); cl[0x14BE2] = k; RemoveVectoredExceptionHandler(h);
+}
 int main(int argc, char **argv)
 {
+    if (argc > 3 && !strcmp(argv[3], "twice")) {
+        BYTE *cl = (BYTE *)LoadLibraryA(argv[1]); CHECK(cl != NULL, "client.exe loads"); if (cl) twice(cl);
+        printf(fails ? "%d FAILED\n" : "all passed\n", fails); fflush(stdout); ExitProcess(fails);
+    }
     if (argc > 3 && !strcmp(argv[3], "spawner")) {
         BYTE *ob = (BYTE *)LoadLibraryA(argv[2]); CHECK(ob != NULL, "object.lto loads"); if (ob) spawner(ob);
         printf(fails ? "%d FAILED\n" : "all passed\n", fails); fflush(stdout); ExitProcess(fails);
