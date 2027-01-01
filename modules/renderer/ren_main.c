@@ -39,7 +39,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
-#define REN_VERSION "Ringmaster renderer 0.9.2 (test 120)"
+#define REN_VERSION "Ringmaster renderer 0.9.2 (test 121)"
 
 /* ------------------------------------------------------------------ log */
 static FILE *g_log;
@@ -1143,7 +1143,7 @@ static void present(void)
     perf_frame_done();
 
     os_new_frame();
-    w3d_clear_due = 1;           /* a frame the game doesn't clear keeps the last colour */
+    w3d_clear_due = 1; w3d_clear_asked = 0;
     pm_gpu_begin();
     /* next frame starts black; the 3D view (if any) is drawn into it by RenderScene */
     glViewport(0, 0, ww, wh);
@@ -1337,7 +1337,7 @@ static void __cdecl r_Clear(LTRect *r, uint32_t flags, const float *rgb)     /* 
         if (rgb) for (int k = 0; k < 3; k++) { int v = (int)(rgb[k] * 255.0f); c[k] = (v < 0 ? 0 : v > 255 ? 255 : v) / 255.0f; }
         static int logged;
         if (memcmp(c, w3d_clear_rgb, sizeof c) && logged < 40) { logged++; logf_("Clear: colour %.0f %.0f %.0f", c[0] * 255, c[1] * 255, c[2] * 255); }
-        memcpy(w3d_clear_rgb, c, sizeof c); w3d_clear_due = 1;
+        memcpy(w3d_clear_rgb, c, sizeof c); w3d_clear_due = w3d_clear_asked = 1;
     }
     g_drawn2d = 1;
     int x1 = 0, y1 = 0, x2 = g_w, y2 = g_h;

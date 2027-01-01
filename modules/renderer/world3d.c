@@ -3852,8 +3852,11 @@ static Fog g_fog;
 int g_fog_setting = 1;        /* [Display] Fog */
 /* What a level's view starts as. The game has the screen cleared every frame to a colour it passes along (r_Clear's third
    argument, d3d.ren 0x1001bd00), and cshell makes that the fog's (0x200d2aa0, 0x200e2c30). A level without a sky, or with
-   gaps in it, shows it there. 0..1; once a frame, before the level. */
-float w3d_clear_rgb[3]; int w3d_clear_due;
+   gaps in it, shows it there. 0..1; once a frame, before the level.
+   Most levels aren't cleared at all (cshell 0x200cd910): a gap in the sky, such as the slit round the box of Midway 1,
+   then keeps what the frames before left there, so it goes unseen. Here every frame starts anew, and black would show
+   as a bar. So a frame the game didn't clear starts from the fog's colour, which is what the sky's rim has. */
+float w3d_clear_rgb[3]; int w3d_clear_due, w3d_clear_asked;
 static void fog_apply(int sky, int black)
 {
     if (!g_fog.on) { glDisable(GL_FOG); return; }
@@ -4025,7 +4028,8 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
     glScissor(vx, vy, vw, vh);
     if (w3d_clear_due && g_fog_setting) {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glClearColor(w3d_clear_rgb[0], w3d_clear_rgb[1], w3d_clear_rgb[2], 1);
+        const float *from = !w3d_clear_asked && world && g_fog.on ? g_fog.rgb : w3d_clear_rgb;
+        glClearColor(from[0], from[1], from[2], 1);
         glClear(GL_COLOR_BUFFER_BIT);
         glClearColor(0, 0, 0, 1);
     }

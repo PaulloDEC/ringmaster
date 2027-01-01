@@ -1,4 +1,4 @@
-/* gamefix.c against the real files: gamefix_test.exe <client.exe> <cshell.dll> [install] (32-bit only;
+/* gamefix.c against the real files: gamefix_test.exe <client.exe> <cshell.dll> [install], or <client.exe> <object.lto> spawner (32-bit only;
  * the music part needs a sound device, a PulseAudio null sink will do). */
 #include <windows.h>
 #include <ole2.h>
@@ -75,8 +75,38 @@ static int text_pixels(HFONT f, int *mixed, const char *out)
     SelectObject(dc, of); SelectObject(dc, ob); DeleteObject(bm); DeleteDC(dc); DeleteObject(f); return n;
 }
 
+/* The server's own spawner code with a stand-in for the engine: an awake spawner's step, its clock at 39.7 s. */
+static float __cdecl ob_time(void) { return 39.7f; }
+static void __cdecl ob_any(void) { }
+static void __stdcall ob_vec(void *q, float *a, float *b, float *c) { (void)q; for (int i = 0; i < 3; i++) a[i] = b[i] = c[i] = 0; a[0] = b[1] = c[2] = 1; }
+static void __cdecl ob_rot(void *o, float *q) { (void)o; q[0] = q[1] = q[2] = 0; q[3] = 1; }
+static void spawner_step(BYTE *ob, float then, float *spin, float *wobble, int state)
+{
+    static void *srv[0x100], *vt[0x80]; static BYTE sp[0x400];
+    for (int i = 0; i < 0x100; i++) srv[i] = (void *)ob_any;
+    for (int i = 0; i < 0x80; i++) vt[i] = (void *)ob_any;
+    vt[0xD0 / 4] = (void *)ob_vec; srv[0] = vt; srv[9] = (void *)ob_time; srv[0x1E8 / 4] = (void *)ob_rot;
+    *(void **)(ob + 0x16DE80) = srv; memset(sp, 0, sizeof sp);
+    *(void **)(sp + 0x2FC) = sp; *(int *)(sp + 0x2B8) = state; *(float *)(sp + 0x304) = then; *(float *)(sp + 0x308) = 1e9f; *(float *)(sp + 0x2D4) = *spin; *(float *)(sp + 0x2E4) = *wobble;
+    __asm__ volatile("call *%0" : : "r"(ob + 0x9B060), "c"(sp) : "eax", "edx", "memory", "cc");
+    *spin = *(float *)(sp + 0x2D4); *wobble = *(float *)(sp + 0x2E4);
+}
+static void spawner(BYTE *ob)
+{
+    float s = 0, w = 0, s1 = 1, w1 = 0.5f, s2 = 1, w2 = 0.5f, s3 = 3, w3 = 0, s4 = 3, w4 = 0;
+    spawner_step(ob, 570.48f, &s, &w, 2); CHECK(s < -2400 && w > 200, "spawner waking after loading, unpatched: speed %g, wobble %g: that is the fault", s, w);
+    spawner_step(ob, 39.69f, &s1, &w1, 2); spawner_step(ob, 39.69f, &s3, &w3, 3);
+    CHECK(gamefix_spawner(ob) == 1, "spawner changed"); CHECK(gamefix_spawner(ob) == 0, "not twice");
+    spawner_step(ob, 39.69f, &s, &w, 2); CHECK(s >= 0 && s < 0.1f && w < 0.01f, "one saved while spinning is put right: speed %g, wobble %g", s, w);
+    s = w = 0; spawner_step(ob, 570.48f, &s, &w, 2); CHECK(s == 0 && w <= 0.001f, "waking after loading: speed %g, wobble %g", s, w);
+    spawner_step(ob, 39.69f, &s2, &w2, 2); spawner_step(ob, 39.69f, &s4, &w4, 3); CHECK(s1 == s2 && w1 == w2 && s3 == s4 && s1 > 1 && s3 < 3, "an ordinary step is as before (speed %g, wobble %g; dying %g)", s2, w2, s4);
+}
 int main(int argc, char **argv)
 {
+    if (argc > 3 && !strcmp(argv[3], "spawner")) {
+        BYTE *ob = (BYTE *)LoadLibraryA(argv[2]); CHECK(ob != NULL, "object.lto loads"); if (ob) spawner(ob);
+        printf(fails ? "%d FAILED\n" : "all passed\n", fails); fflush(stdout); ExitProcess(fails);
+    }
     static BYTE me[0x1000]; if (argc < 3) return 2; setvbuf(stdout, NULL, _IONBF, 0);
     BYTE *cl = (BYTE *)LoadLibraryExA(argv[1], NULL, DONT_RESOLVE_DLL_REFERENCES);
     CHECK(cl != NULL, "client.exe mapped at %p", cl);

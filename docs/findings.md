@@ -996,8 +996,8 @@ same (`0x10036df0`: drawn only when more than 0.01 in front), and it has no exce
 
 ## The screen's clear colour: black sky in a foggy level (26 Dec 2026, renderer test 112)
 - **PaulloDEC's bug**: Waste Wharf 1 (the Celestial's first level) is thick grey-white fog in the original, sky included. Ringmaster fogged the level and left the sky black.
-- The renderer's Clear (`0x1001bd00`) has a **third argument**: float rgb[3], 0..1, NULL = black. client.exe passes it on (`0x1cac054`). Every frame cshell calls ClearScreen(NULL, 3, camera +0x57c)
-  (`0x200e2c30`), and its fog function (`0x200d2aa0`) sets that colour to FogR/G/B / 256, or to 0 0 0 when fog goes off. So wherever no sky is drawn, the fog's colour shows. Ringmaster took two arguments.
+- The renderer's Clear (`0x1001bd00`) has a **third argument**: float rgb[3], 0..1, NULL = black. client.exe passes it on (`0x1cac054`). In some levels cshell calls ClearScreen(NULL, 3, camera +0x57c) every frame
+  (`0x200e2c30`; which ones: see "A black bar in Midway 1's sky"), and its fog function (`0x200d2aa0`) sets that colour to FogR/G/B / 256, or to 0 0 0 when fog goes off. So wherever no sky is drawn, the fog's colour shows. Ringmaster took two arguments.
 - Now the level's view starts from that colour (`w3d_clear_rgb`), at every 3D resolution. Black with `[Display] Fog=0`. The log has `Clear: colour`.
 - Not seen in the level itself: the level files weren't in the workspace, so that this level draws no sky there is inferred from the black.
 
@@ -1105,3 +1105,17 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - **Our fault**: test 53's chrome had `alpha == 255` as a condition; the original (`0x1000fae0`) has none. Dropped. INVISMAP has an alpha mask; texture alpha x object alpha, as the original's stage 0.
 - Lightning in front of them is the original's: see-through models write no depth, and line systems come after them (`0x1002bdc0`). Overlapping parts and enemies too: list order, no sorting (`0x1002b840`).
 - Checked: 9 snapshots x 73 views, only this scene changes. The real look of INVISMAP can't be seen here (its picture isn't in the snapshot).
+
+## A black bar in Midway 1's sky (1 Jan 2027, R3M4A, renderer test 121): a gap in the level, now hidden
+- Seen at the start of the level: a long thin dark bar in the sky. The level's sky box has a slit 25 units high: its ceiling ends at z 704, the far wall stands at z 729 (x -5433 to -3015). Redrawn from the snapshot with one sky piece at a time.
+- cshell (`0x200cd910`) clears the picture to the fog's colour only if `0x201d1698` and `0x201d16bc` are both 1 (Waste Wharf) or `c_ClearScreen` is set; otherwise it calls ClearScreen(0, 2, 0), depth only. Midway 1: 1 and 0.
+  So in the original the slit keeps what the frames before left there, fogged sky, and hardly shows. Ringmaster starts every frame from black.
+- Now a frame of a foggy level that the game didn't clear itself starts from the fog's colour (`w3d_clear_asked`). Levels without fog are as before.
+- Compared over 11 snapshots x 73 views: only gaps differ. `dark_lens_flare` differs a lot in the replay, because the game clears that level itself and the replay doesn't know.
+
+## A spawner's top spinning wildly (1 Jan 2027, R3M3, dinput v35): a fault of the game, fixed
+- Seen once in the whole campaign: the top stays in place and flickers through all directions. Snapshot, server's spawner: turning speed (+0x2d4) -2501.27 (normal 0 to 4.71), wobble (+0x2e4) 208.41 (at most 1.18). Both are one step of -530.8 s.
+- CSpawner's update (object.lto `0x1009b060`) steps by now (+0x300) less then (+0x304). The clock starts again when a saved game or stored level is loaded (this one stood at 39.7 s, with times of 73 and 247 s still in the objects).
+  The code that runs then (`0x1009b017`) sets +0x300 and +0x308 anew but forgets +0x304. A dormant spawner puts it right in its first quiet step; one that wakes before that gets the whole difference. It then needs just as long to recover, here nearly 9 minutes.
+- Fix: `gamefix_spawner` at `0x1009b187`: "then" is never later than "now", and impossible values from a saved game are put right. The first game fix in object.lto; client.exe loads it through the same LoadLibraryA.
+- `gamefix_test.exe client.exe object.lto spawner` runs the real code: unpatched with the clock set back, -2501.24 and 208.44; patched, 0 and 0.001; ordinary steps give the same numbers as before.

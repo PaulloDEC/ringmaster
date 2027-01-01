@@ -269,12 +269,35 @@ int gamefix_flares(BYTE *cs)
     return n == 2;
 }
 
+/* ---- a spawner whose top spins wildly (R3M3, 1 Jan). The server's spawner (object.lto 0x1009b060) turns its top by the time since its
+ * last step: now (+0x300) less then (+0x304). The clock starts again when a saved game or a stored level is loaded; the code that runs then
+ * (0x1009b017) sets "now" and "next" anew, but not "then". A spawner that wakes before its first quiet step gets one step of minus
+ * hundreds of seconds: the turning speed (+0x2d4, 0 to 4.7) becomes -2501 and the wobble (+0x2e4, at most 1.18) 208, and both need just as
+ * long to recover. Here time never runs backwards, and a top that is already spinning in a saved game is put right. */
+void __cdecl spawner_times(BYTE *sp)
+{
+    float *now = (float *)(sp + 0x300), *then = (float *)(sp + 0x304), *spin = (float *)(sp + 0x2D4), *wobble = (float *)(sp + 0x2E4);
+    if (*then > *now) *then = *now;
+    if (*spin < 0) *spin = 0;
+    if (*wobble > 2) *wobble = 0.001f;
+}
+void spawner_stub(void);
+__asm__(".text\n.globl _spawner_stub\n_spawner_stub:\n\tpushal\n\tpushl %esi\n\tcall _spawner_times\n\taddl $4, %esp\n\tpopal\n\tmovl 0x2b8(%esi), %eax\n\tret\n");
+int gamefix_spawner(BYTE *ob)
+{
+    static const BYTE old[] = { 0x8B, 0x86, 0xB8, 0x02, 0, 0, 0x83, 0xF8, 0x03, 0x0F, 0x87, 0x7D, 0x01, 0, 0 };     /* 0x1009b187: mov eax, [esi+0x2b8]; cmp eax, 3; ja */
+    BYTE *at = ob + 0x9B187, fix[sizeof old]; memcpy(fix, old, sizeof old);
+    LONG rel = (LONG)((BYTE *)(void *)spawner_stub - (at + 5)); fix[0] = 0xE8; memcpy(fix + 1, &rel, 4); fix[5] = 0x90;
+    return put_code(at, old, fix, sizeof old);
+}
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
 {
     HMODULE m = g_load(name);
     DWORD err = GetLastError();
+    if (m && gamefix_spawner((BYTE *)m)) logf_("[game] spawner tops spinning wildly after loading: fixed");      /* the server's half, object.lto */
     if (m && is_cshell((const BYTE *)m)) {
         logf_("[game] character select blink: %s", gamefix_charselect((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
         logf_("[game] crash on quitting: %s", gamefix_quit((BYTE *)m) ? "fixed" : "left alone (already done, or other code there)");
