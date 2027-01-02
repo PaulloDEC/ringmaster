@@ -1137,3 +1137,18 @@ the level's object lists are walked once a view (`objs_list`), and a particle sy
 - Which object, and who asked: unknown (the game's DeleteObject, `0x1cadd1f`, goes there; the game code has 147 calls of it). A game fault or a side effect of ours can't be told apart from this.
 - Fix: `gamefix_twice` at `0x1cb4bd8`: such a call does nothing, and the log says "an object taken away twice (type t), asked by module+offset". Test: `gamefix_test.exe client.exe - twice`, on the real code: unpatched it stops at +0x14be1.
 - The renderer's recorder now takes 80000003 too.
+
+## The game's own option pages (2 Jan 2027, dinput v38, renderer test 124, launcher test 35)
+Every page opened and changed in the real menus under Wine (`tools/menu_rig/visit.sh`: what each key press changes in autoexec.cfg and the profile). The launcher closes when the game starts, so the two never write at the same time.
+- **Opening a page changes nothing**, except Detail: it stores Particles as 0.75, its "High". The launcher took anything but 1 for off; now a list.
+- **Work, and agree with the launcher**: mouse sensitivity, invert, mouse look, input rate, brightness (live), sound and music, subtitles, speech, hint time, field of view, damage bars, weapon order, blood, limbs, detail switches.
+  Video > Apply and Test restart the renderer safely; the resolution only matters in a window.
+- **Did nothing, or not what they said:**
+  - Unused by Ringmaster: T junctions, triple buffering, multi texturing, optimized surfaces, light maps, texture quality, renderer, video device, bit depth. Now "(unused)".
+  - Draw Mirrors was ignored, and Enable Fog and Environment Mapping were switches of their own, unseen by the launcher. Global Detail Medium turns Environment Mapping off, Low also mirrors. Now there is one switch each:
+    `c_EnableFog`, `c_DrawPortals`, `c_EnableEnvMap`; the launcher shows those, the renderer also follows `DrawPortals`, and an "off" in ringmaster_ren.ini moves over at the launcher's next save.
+  - Crosshair: only None and Default, and a Ringmaster crosshair (type 2) was shown as None. Third entry with its name (`0x20016655`).
+  - Joystick page: its dead zone swallows slow turns of the look stick, and its "button 0" is the controller's first button, so it broke the launcher's layout. Its writes are dropped (`0x20019440`, sliders `0x20019cf0` and `0x20019de0`), and it points to the launcher.
+  - Mouse wheel: changing one direction lost the other, and up and down are the wrong way round. When a page is shown its lists go back to the first entry without showing it (`0x20025fac`, taken out); the wheel's own writer is ours now (`0x20024750`).
+- Texts are exchanged by number in cshell's LoadStringA. Widths were checked with a stand-in font, wider than the game's own is likely to be.
+- Not checked: 3D Sound (needs Windows' sound), the Keys page's list with a real keyboard, a real level with the new mirror switch.

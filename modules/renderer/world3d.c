@@ -45,6 +45,8 @@ static PFN_ActiveTex glBlendEquation_;
 static int g_horPlus;
 static uint8_t *g_rs;          /* engine RenderStruct */
 int g_mirrors_on = 1;                 /* [Display] Mirrors */
+static int g_portals = 1;             /* the game's DrawPortals: "Draw Mirrors" in its own options, Mirrors in the launcher */
+#define MIRRORS_ON (g_mirrors_on && g_portals)
 
 typedef void *(__cdecl *PFN_GetTexture)(void *shared, void *out);
 typedef void  (__cdecl *PFN_FreeTexture)(void *shared);
@@ -695,7 +697,7 @@ static void build_mesh(BspLm *bl, uint8_t **polys, uint32_t npoly, int use_lm)
         uint8_t *surf = *(uint8_t **)(p + 0x14);
         uint32_t sflags = surf ? *(uint32_t *)(surf + 0x4c) : 0;
         if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
-        if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
+        if (MIRRORS_ON && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
         unsigned nv = *(uint16_t *)(p + 0x44);
         if (nv < 3 || nv > 256) continue;
         const LmSlot *ls = use_lm ? &bl->slots[i] : NULL;
@@ -981,7 +983,7 @@ static void draw_bsp_as_is(const uint8_t *world, const uint8_t *bsp, unsigned *d
         uint8_t *surf = *(uint8_t **)(p + 0x14);
         uint32_t sflags = surf ? *(uint32_t *)(surf + 0x4c) : 0;
         if (sflags & (0x4 | 0x10)) continue;            /* invisible, sky */
-        if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
+        if (MIRRORS_ON && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;   /* mirror / portal: drawn by draw_mirrors */
         unsigned nv = *(uint16_t *)(p + 0x44);
         if (nv < 3 || nv > 256) continue;
         if (g_cull_eye) {       /* draw only polygons facing the eye, as the original's sky walk does */
@@ -1363,7 +1365,7 @@ static unsigned dlights_world(const uint8_t *bsp)
             const uint8_t *surf = *(const uint8_t *const *)(p + 0x14);
             uint32_t sflags = surf ? *(const uint32_t *)(surf + 0x4c) : 0;
             if (sflags & (0x4 | 0x10 | 0x20)) continue;        /* invisible, sky, full bright */
-            if (g_mirrors_on && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;
+            if (MIRRORS_ON && surf && (*(const uint16_t *)(surf + 0x58) & 0x7fff) == 0x7ffe) continue;
             void *shared = surf ? *(void *const *)(surf + 0x44) : NULL;
             Tex *t = shared ? *(Tex **)((uint8_t *)shared + 0x10) : NULL;
             if (!t) continue;
@@ -2897,7 +2899,7 @@ static const MirrorCache *mirror_scan(const uint8_t *bsp)
 /* note the mirrors of a BSP drawn this frame; a (object +324, row-major) may be NULL */
 static void mirror_collect(const uint8_t *bsp, const float *a)
 {
-    if (!g_mirrors_on || g_in_mirror) return;
+    if (!MIRRORS_ON || g_in_mirror) return;
     const MirrorCache *c = mirror_scan(bsp);
     if (!c || !c->n) return;
     uint8_t *const *polys = *(uint8_t *const *const *)(bsp + 0x4c);
@@ -4079,6 +4081,7 @@ int w3d_render_scene(const uint8_t *desc, int gw, int gh, int ww, int wh)
             nf.sky_near = CVAR("SkyFogNearZ", 0); nf.sky_far = CVAR("SkyFogFarZ", 2000);
             /* chrome (environment map) variables; the game sets EnvMapEnable 1 */
             g_env_enable = CVAR("EnvMapEnable", 1) >= 0.5f;
+            g_portals = CVAR("DrawPortals", 1) >= 0.5f;
             g_env_all = CVAR("EnvMapAll", 0) >= 0.5f;
             g_env_scale = CVAR("EnvScale", 1.0f);
             g_env_pan = CVAR("EnvPanSpeed", 0.0005f);

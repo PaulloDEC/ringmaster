@@ -69,10 +69,10 @@ int main(int argc, char **argv)
     settings_set_monitor_default(3440, 1440);
     CHECK(settings_load() == 1, "autoexec.cfg should load");
     CHECK(!settings_dirty(), "nothing should be dirty straight after loading");
-    int sens = find("c_MouseSensitivity"), fov = find("c_FOV"), fog = find("Fog"), res = find("ScreenWidth");
+    int sens = find("c_MouseSensitivity"), fov = find("c_FOV"), fog = find("SkySharp"), res = find("ScreenWidth");
     CHECK(sens >= 0 && val_equal(g_settings[sens].cur, "0.966184"), "mouse sensitivity read as %s", sens >= 0 ? g_settings[sens].cur : "?");
     CHECK(res >= 0 && !strcmp(g_settings[res].cur, "1920") && !strcmp(g_settings[res].cur2, "1080"), "resolution read");
-    CHECK(fog >= 0 && !strcmp(g_settings[fog].cur, "1"), "Fog read from ringmaster_ren.ini");
+    CHECK(fog >= 0 && !strcmp(g_settings[fog].cur, "1"), "sharp sky read from ringmaster_ren.ini");
 
     /* 2. checks on PaulloDEC's files: the old default.cfg's leftovers, two of his own changes */
     CheckRow rows[256];
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
     CHECK(strstr(ae, "\"c_FOV\" \"100\"") != NULL, "c_FOV written");
     CHECK(strstr(ae, "rangebind \"##keyboard\" \"W\"") != NULL, "key bindings kept");
     CHECK((strstr(orig_ae, "\r\n") != NULL) == (strstr(ae, "\r\n") != NULL), "line endings kept");
-    CHECK(diff_lines(orig_ren, ren) == 1 && strstr(ren, "Fog=0"), "ringmaster_ren.ini: only Fog changed, comments kept");
+    CHECK(diff_lines(orig_ren, ren) == 1 && strstr(ren, "SkySharp=0"), "ringmaster_ren.ini: only SkySharp changed, comments kept");
     CHECK(diff_lines(orig_dc, dc) == 6, "default.cfg: 6 lines commented out, got %d", diff_lines(orig_dc, dc));
     CHECK(strstr(dc, "// [Ringmaster: removed] \"c_DisableSound\" \"1\"") != NULL, "default.cfg line commented, not deleted");
     char bdir[1024]; snprintf(bdir, sizeof bdir, "%s/Ringmaster backups", work);
@@ -126,11 +126,23 @@ int main(int argc, char **argv)
     for (int i = 0; i < n; i++) if (rows[i].cfg_line >= 0) cfg++;
     CHECK(cfg == 0, "default.cfg leftovers gone");
 
+    /* 4b. fog, mirrors and chrome are the game's own switches now: an "off" in ringmaster_ren.ini (until 0.9.1) moves over, once */
+    {
+        char p[1024], v[8]; snprintf(p, sizeof p, "%s/ringmaster_ren.ini", work);
+        WritePrivateProfileStringA("Display", "Mirrors", "0", p); settings_load(); int m = find("c_DrawPortals");
+        CHECK(settings_dirty() && !strcmp(g_settings[m].cur, "0"), "Mirrors=0 shows as off, to be saved");
+        CHECK(settings_save(err, sizeof err), "save: %s", err); settings_load();
+        GetPrivateProfileStringA("Display", "Mirrors", "", v, sizeof v, p); char *a = slurp(work, "autoexec.cfg");
+        CHECK(!settings_dirty() && !strcmp(v, "1") && strstr(a, "\"c_DrawPortals\" \"0\"") && val_equal(g_settings[m].cur, "0"), "moved: off in autoexec.cfg, 1 in the ini, and stays");
+        snprintf(g_settings[m].cur, RM_VAL, "1"); CHECK(settings_save(err, sizeof err), "save: %s", err); settings_load();
+        CHECK(!settings_dirty() && val_equal(g_settings[m].cur, "1"), "and can be switched on again"); free(a);
+    }
+
     /* 5. a stale old-launcher value and a wrong required value are found and fixed */
     {
         char p[1024]; snprintf(p, sizeof p, "%s/autoexec.cfg", work);
         char *s = slurp(work, "autoexec.cfg");
-        char *at = strstr(s, "\"c_EnableFog\" \"1\""); if (at) at[15] = '0';
+        char *at = strstr(s, "\"c_EnableLines\" \"1\""); if (at) at[17] = '0';
         at = strstr(s, "\"RenderDLL\" \"d3d.ren\""); if (at) memcpy(at + 13, "old.ren", 7);
         FILE *f = fopen(p, "wb"); fputs(s, f); fclose(f); free(s);
         snprintf(p, sizeof p, "%s/dinput_proxy.ini", work);
@@ -138,7 +150,7 @@ int main(int argc, char **argv)
         settings_load();
         n = checks_run(rows, 256); int probs = 0;
         for (int i = 0; i < n; i++) if (rows[i].kind == 1) { probs++; checks_fix(&rows[i]); }
-        CHECK(probs == 3, "3 problems expected (c_EnableFog, RenderDLL, proxy Mode), got %d", probs);
+        CHECK(probs == 3, "3 problems expected (c_EnableLines, RenderDLL, proxy Mode), got %d", probs);
         CHECK(settings_save(err, sizeof err), "save: %s", err);
         settings_load();
         n = checks_run(rows, 256); probs = 0;

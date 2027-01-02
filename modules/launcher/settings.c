@@ -116,9 +116,9 @@ Setting g_settings[] = {
       "Display", "TextureFilter", ST_COMBO, "5",
       "0=Nearest|1=Bilinear (original)|2=Trilinear|3=Anisotropic 2x|4=Anisotropic 4x|5=Anisotropic 8x|6=Anisotropic 16x",
       0, 0, 0),
-    A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The game's overall detail level.",
-      "c_GlobalDetail", ST_COMBO, "2.0", "0.0=Low|1.0=Medium|2.0=High", 0, 0, F_ADVANCED),
-    A(TAB_GRAPHICS, "Detail (the game's own options)", "Particles", NULL, "c_DetailParticles", ST_CHECK, "1.0", ONOFFF, 0, 0, F_ADVANCED),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Global detail", "The level last chosen in the game's own options, which sets the options below there. Here it changes nothing by itself.",
+      "c_GlobalDetail", ST_COMBO, "2.0", "0.0=Low|1.0=Medium|2.0=High|3.0=Custom", 0, 0, F_ADVANCED),
+    A(TAB_GRAPHICS, "Detail (the game's own options)", "Particles", "How many. The game's own options call 0.75 High and keep it there.", "c_DetailParticles", ST_COMBO, "1.0", "0.0=None|0.25=Low|0.5=Medium|0.75=High|1.0=All", 0, 0, F_ADVANCED),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Special effects", NULL, "c_DetailSpecialFX", ST_CHECK, "1.0", ONOFFF, 0, 0, F_ADVANCED),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Weapon effects", "First-person weapon effects.", "c_DetailFirstPersonWeaponFX", ST_CHECK, "1.0", ONOFFF, 0, 0, F_ADVANCED),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Head bobbing", NULL, "c_DetailHeadBob", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
@@ -127,12 +127,12 @@ Setting g_settings[] = {
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Water ripples", "Rippling liquid surfaces (polygrids), such as the rising poison.", "c_DetailPolyGrids", ST_CHECK, "1.0", ONOFFF, 0, 0, F_ADVANCED),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Blood", "Also needed for blood splats.", "c_AllowBlood", ST_CHECK, "1.0", ONOFFF, 0, 0, 0),
     A(TAB_GRAPHICS, "Detail (the game's own options)", "Gib detail", "The game's default is 5; 0 = no gibs.", "GibDetail", ST_NUMBER, "5.0", NULL, 0, 10, F_ADVANCED),
-    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
-      "Fog", "Fog where the level asks for it.", "Display", "Fog", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
-    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
-      "Mirrors and portals", NULL, "Display", "Mirrors", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
-    R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
-      "Chrome", "Moving metal reflection on the sword, black diamonds and other shiny models.", "Display", "Chrome", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
+    A(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Fog", "Fog where the level asks for it. The same switch as Enable Fog in the game's own options.", "c_EnableFog", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
+    A(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Mirrors and portals", "The same switch as Draw Mirrors in the game's own options.", "c_DrawPortals", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
+    A(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
+      "Chrome", "Moving metal reflection on the sword, black diamonds and other shiny models. The same switch as Environment Mapping in the game's own options.", "c_EnableEnvMap", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
     R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
       "Dynamic lights", "Muzzle flashes, fireballs and other moving lights.", "Display", "DynamicLights", ST_CHECK, "1", ONOFF, 0, 0, F_ADVANCED),
     R(TAB_GRAPHICS, "Original effects (Ringmaster; on = as the original game drew it, off = left out, for comparison)",
@@ -264,9 +264,9 @@ Setting g_settings[] = {
     A(TAB_HIDDEN, NULL, "Old launcher: skin fullbrights", "Only the original renderer used it.", "c_EnableModelFB", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
     A(TAB_HIDDEN, NULL, "Old launcher: pixel doubling", "Only the original renderer used it.", "c_EnablePixDub", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
     A(TAB_HIDDEN, NULL, "Old launcher: multitexturing", "Only the original renderer used it.", "c_EnableMultiTex", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
-    A(TAB_HIDDEN, NULL, "Old launcher: fog", "Use Graphics > Fog instead (one switch for one feature).", "c_EnableFog", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
-    A(TAB_HIDDEN, NULL, "Old launcher: environment mapping", "Use Graphics > Chrome instead.", "c_EnableEnvMap", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
-    A(TAB_HIDDEN, NULL, "Old launcher: mirrors", "Use Graphics > Mirrors instead.", "c_DrawPortals", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    R(TAB_HIDDEN, NULL, "Ringmaster's own switch: fog", "Use Graphics > Fog instead: it is the game's own switch, so both menus agree.", "Display", "Fog", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    R(TAB_HIDDEN, NULL, "Ringmaster's own switch: chrome", "Use Graphics > Chrome instead: it is the game's own switch, so both menus agree.", "Display", "Chrome", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
+    R(TAB_HIDDEN, NULL, "Ringmaster's own switch: mirrors and portals", "Use Graphics > Mirrors instead: it is the game's own switch, so both menus agree.", "Display", "Mirrors", ST_CHECK, "1", ONOFF, 0, 0, F_STALE),
     A(TAB_HIDDEN, NULL, "Texture quality", "Only the original renderer used it.", "MaxTextureSize", ST_NUMBER, "16384.0", NULL, 0, 1e9, F_STALE),
 };
 int g_nsettings = sizeof g_settings / sizeof g_settings[0];
@@ -518,6 +518,13 @@ int settings_load(void)
         }
         snprintf(s->cur, RM_VAL, "%s", effective(s));
         if (s->type == ST_RES) snprintf(s->cur2, RM_VAL, "%s", effective2(s));
+    }
+    /* fog, mirrors and chrome were Ringmaster's own switches until 0.9.1; now they are the game's, and an "off" moves over */
+    static const char *const moved[][2] = { { "Fog", "c_EnableFog" }, { "Mirrors", "c_DrawPortals" }, { "Chrome", "c_EnableEnvMap" } };
+    for (unsigned k = 0; k < sizeof moved / sizeof moved[0]; k++) {
+        Setting *from = NULL, *to = NULL;
+        for (int i = 0; i < g_nsettings; i++) { Setting *s = &g_settings[i]; if (s->src == SRC_REN && !strcmp(s->key, moved[k][0])) from = s; if (s->src == SRC_AUTOEXEC && !strcmp(s->key, moved[k][1])) to = s; }
+        if (from && to && !val_equal(from->cur, "1")) { strcpy(from->cur, "1"); strcpy(to->cur, "0"); }
     }
     char pad[1024], p[MAX_PATH]; path_of(p, sizeof p, src_file(SRC_SELF));
     GetPrivateProfileStringA("Controller", "Layout", "", pad, sizeof pad, p);

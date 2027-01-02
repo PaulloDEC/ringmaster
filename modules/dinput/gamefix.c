@@ -291,6 +291,80 @@ int gamefix_spawner(BYTE *ob)
     return put_code(at, old, fix, sizeof old);
 }
 
+/* ---- the game's own option pages (2 Jan: every page opened and changed in the real menus; findings.md). What Ringmaster doesn't use says so, and
+ * what belongs to the launcher points there. All texts come through cshell's LoadStringA (0x200dcca0) by number. */
+static const struct { UINT id; const char *text; } menu_text[] = {
+    { 63, "T Junctions (unused)" }, { 67, "Triple Buffering (unused)" }, { 69, "Multi Texturing (unused)" }, { 71, "Optimized Surfaces (unused)" }, { 73, "Light Maps (unused)" }, { 548, "Textures (unused)" },
+    { 311, "Renderer (see the launcher)" }, { 313, "Video Device (unused)" }, { 315, "Resolution (windowed mode only)" }, { 322, "Bit Depth (unused)" },
+    { 553, "Not used here:" }, { 628, "use the launcher" }, { 559, "Up (unused)" }, { 561, "Down (unused)" }, { 563, "Left (unused)" }, { 565, "Right (unused)" },
+    { 567, "Button 0 (unused)" }, { 569, "Button 1 (unused)" }, { 570, "Button 2 (unused)" }, { 571, "Button 3 (unused)" }, { 572, "Button 4 (unused)" }, { 573, "Button 5 (unused)" },
+    { 574, "Slider 0 (unused)" }, { 576, "Slider 1 (unused)" }, { 578, "POV Up (unused)" }, { 580, "POV Down (unused)" }, { 582, "POV Left (unused)" }, { 584, "POV Right (unused)" },
+};
+static int (WINAPI *g_loadstring)(HINSTANCE, UINT, LPSTR, int);
+static int WINAPI menu_LoadStringA(HINSTANCE inst, UINT id, LPSTR out, int n)
+{
+    for (unsigned i = 0; i < sizeof menu_text / sizeof menu_text[0]; i++)
+        if (menu_text[i].id == id && out && n > 0) { lstrcpynA(out, menu_text[i].text, n); return lstrlenA(out); }
+    return g_loadstring(inst, id, out, n);
+}
+static int menu_texts(BYTE *cs)
+{
+    void **slot = (void **)(cs + 0xFD188); void *real = (void *)GetProcAddress(GetModuleHandleA("user32.dll"), "LoadStringA"), *now = NULL; DWORD prot; SIZE_T got = 0;
+    if (!real || !ReadProcessMemory(GetCurrentProcess(), slot, &now, 4, &got) || got != 4 || now != real || !VirtualProtect(slot, 4, PAGE_READWRITE, &prot)) return 0;
+    g_loadstring = real; *slot = (void *)menu_LoadStringA; VirtualProtect(slot, 4, prot, &prot); return 1;
+}
+/* A list on a page: +0x140 its first text (64 bytes, then the next one), +0x144 how many, +0x148 the one shown. */
+static BYTE *g_menu_cs;
+static const char *list_text(const BYTE *l) { const char *t = *(const char *const *)(l + 0x140); for (int i = *(const int *)(l + 0x148); t && i > 0; i--) t = *(const char *const *)(t + 0x40); return t ? t : "None"; }
+static void menu_console(const char *cmd)
+{
+    void ***con = *(void ****)(g_menu_cs + 0x1C8DE0); typedef void (__attribute__((thiscall)) *Run)(void *, const char *);
+    logf_("[menu] %s", cmd); ((Run)(*con)[0x28 / 4])(con, cmd);
+}
+/* The mouse page's wheel lists (0x20024750). The game has up and down the wrong way round (up = -120..-10). Changing one half also lost the other, because of this:
+ * when a page is shown, its lists go back to their first entry without showing it (0x20025f90), so the first press starts from the wrong place. That one line is taken out. */
+static void __cdecl menu_wheel(void *list)
+{
+    const BYTE *up = *(BYTE **)(g_menu_cs + 0x128578), *down = *(BYTE **)(g_menu_cs + 0x12857C); char b[256] = "rangebind \"##mouse\" \"Wheel\""; (void)list;
+    if (!up || !down) return;
+    const char *u = list_text(up), *d = list_text(down); int n = (int)strlen(b);
+    if (strcmp(u, "None")) n += snprintf(b + n, sizeof b - n, " 10.0 120.0 \"%.60s\"", u);
+    if (strcmp(d, "None")) n += snprintf(b + n, sizeof b - n, " -120.0 -10.0 \"%.60s\"", d);
+    if (!strcmp(u, "None") && !strcmp(d, "None")) snprintf(b + n, sizeof b - n, " 0 0 \"\"");
+    menu_console(b);
+}
+/* What the joystick page sends (0x20019440, used by it and by the wheel): its "button 0" is the controller's first button here, so it would undo the launcher's layout. */
+static void __cdecl menu_joystick(const char *fmt, ...) { (void)fmt; }
+/* The crosshair list has None and Default only, and shows None for c_Crosshair 2. */
+static char g_cross_name[64];
+void __cdecl menu_crosshair(BYTE *list)
+{
+    typedef char *(__attribute__((thiscall)) *Add)(void *, const char *);
+    ((Add)(void *)(g_menu_cs + 0x7BD0))(list + 0x140, g_cross_name); ++*(int *)(list + 0x144);
+}
+void menu_crosshair_stub(void);
+DWORD *g_menu_options;
+__asm__(".text\n.globl _menu_crosshair_stub\n_menu_crosshair_stub:\n\tpushal\n\tpushl %esi\n\tcall _menu_crosshair\n\taddl $4, %esp\n\tpopal\n\tmovl _g_menu_options, %ecx\n\tmovl (%ecx), %ecx\n\tret\n");
+static int put_jump(BYTE *at, const BYTE *old, int n, void *to, BYTE op)
+{
+    BYTE fix[16]; LONG rel = (LONG)((BYTE *)to - (at + 5)); memcpy(fix, old, n); fix[0] = op; memcpy(fix + 1, &rel, 4); if (n > 5) memset(fix + 5, 0x90, n - 5);
+    return put_code(at, old, fix, n);
+}
+/* 1 texts, 2 wheel, 4 joystick page, 8 crosshair list */
+int gamefix_menus(BYTE *cs, const char *cross)
+{
+    int did = 0; g_menu_cs = cs; lstrcpynA(g_cross_name, cross, sizeof g_cross_name); g_menu_options = (DWORD *)(cs + 0x1D30E4);
+    if (menu_texts(cs)) did |= 1;
+    BYTE w[5] = { 0xA1 }; DWORD a = (DWORD)(ULONG_PTR)(cs + 0x128578); memcpy(w + 1, &a, 4);
+    static const BYTE r0[] = { 0x6A, 0, 0x68 }, r1[] = { 0x6A, 1, 0x68 }, j[] = { 0x8B, 0x4C, 0x24, 0x04, 0x8D, 0x44, 0x24, 0x08 }, s[] = { 0x8B, 0x44, 0x24, 0x04, 0x51 }, sr[] = { 0xC3, 0x44, 0x24, 0x04, 0x51 };
+    static const BYTE z[] = { 0x89, 0x86, 0x48, 0x01, 0, 0 }, nop6[] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    if (put_code(cs + 0x25FAC, z, nop6, 6) && put_jump(cs + 0x24750, w, 5, (void *)menu_wheel, 0xE9) && put_code(cs + 0x25629, r0, r1, 3) && put_code(cs + 0x2563C, r1, r0, 3)) did |= 2;
+    if (put_jump(cs + 0x19440, j, 8, (void *)menu_joystick, 0xE9) && put_code(cs + 0x19CF0, s, sr, 5) && put_code(cs + 0x19DE0, s, sr, 5)) did |= 4;
+    BYTE o[6] = { 0x8B, 0x0D }; a = (DWORD)(ULONG_PTR)(cs + 0x1D30E4); memcpy(o + 2, &a, 4);
+    if (put_jump(cs + 0x16655, o, 6, (void *)menu_crosshair_stub, 0xE8)) did |= 8;
+    return did;
+}
+
 /* ---- the game code is a DLL the engine loads with LoadLibraryA, from a copy with a temporary name */
 static HMODULE (WINAPI *g_load)(LPCSTR);
 static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
@@ -306,6 +380,7 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
         char game[MAX_PATH]; GetModuleFileNameA(NULL, game, sizeof game); char *cut = strrchr(game, '\\'); if (cut) *cut = 0;
         int own = g_cross[0] && gamefix_crosshair((BYTE *)m, game, g_cross);
         if (g_cross[0]) logf_("[game] crosshair \"%s\": %s", g_cross, own ? "in the triangle's place" : "not used (no neutral.pcx in its folder, or other code there)");
+        logf_("[menu] the game's option pages: %d of 15", gamefix_menus((BYTE *)m, own ? g_cross : "Triangle"));
         if (!own) logf_("[game] triangle crosshair: %s", gamefix_triangle((BYTE *)m, game) ? "its missing picture filled in" : "left as it is");
     }
     if (m && is_cshell((const BYTE *)m) && g_player) {

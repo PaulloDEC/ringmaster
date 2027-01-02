@@ -14,7 +14,7 @@
 #include "setup.h"
 #include "install.h"
 
-#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.9.2 (test 34)"
+#define RM_LAUNCHER_VERSION "Ringmaster launcher 0.9.2 (test 35)"
 
 enum { ID_TAB = 100, ID_PLAY, ID_SAVE, ID_CLOSE, ID_DIRECT, ID_LIST, ID_FIX_SEL, ID_FIX_ALL, ID_RESET_ALL,
        ID_OPEN_GAME, ID_OPEN_BACKUPS, ID_BLIST, ID_BCHANGE, ID_BCLEAR, ID_BKEYS, ID_BPAD, ID_PADTIMER, ID_REMOVE, ID_ADVANCED, ID_HIDDEN, ID_SETTING0 = 1000 };
@@ -330,7 +330,10 @@ static void fill_combo(int i)
         }
         if (s->flags & F_LATER) sel = 0;
         else if (!any) {   /* a value the list doesn't know: show it as it is */
-            char l[160]; snprintf(l, sizeof l, "%s (set elsewhere)", s->cur);
+            char l[160]; double g = atof(s->cur);
+            if (s->key && !strcmp(s->key, "Gamma") && g > 0) snprintf(l, sizeof l, "%.0f (set in the game)", 100 - g * 50);      /* the slider in the game's options has every step */
+            else if (s->key && !strcmp(s->key, "c_DetailParticles")) snprintf(l, sizeof l, "%.0f%% (set in the game)", g * 100);
+            else snprintf(l, sizeof l, "%s (set elsewhere)", s->cur);
             sel = (int)SendMessageA(c, CB_ADDSTRING, 0, (LPARAM)l);
             SendMessageA(c, CB_SETITEMDATA, sel, (LPARAM)-1);
         }

@@ -193,6 +193,7 @@ int main(int argc, char **argv)
     if (cs) {
         float e[3] = { 9, 9, 9 }; void *w = NULL; static BYTE a[0x200], b[0x200]; int A = (int)(INT_PTR)a, B = (int)(INT_PTR)b;
         int n = lightning(cs, 0x19, A, 0, e, &w), by = g_bytes; CHECK(n == 1 && !w && !e[0] && !e[1] && !e[2], "lightning to a missing object, unpatched: %d bolt, to %g %g %g: that is the fault", n, e[0], e[1], e[2]);
+        CHECK(gamefix_menus(cs, "Triangle") == 15, "option pages: all four parts changed"); CHECK(gamefix_menus(cs, "Triangle") == 0, "not twice");
         CHECK(gamefix_flares(cs) == 1, "flares through walls: changed"); CHECK(gamefix_flares(cs) == 0, "not twice");
         CHECK(gamefix_lightning(cs) == 1, "lightning changed"); CHECK(gamefix_lightning(cs) == 0, "not twice");
         CHECK(lightning(cs, 0x19, A, 0, e, &w) == 0 && g_bytes == by, "now none, and the message is still read to its end (%d bytes)", g_bytes);

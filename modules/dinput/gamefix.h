@@ -18,5 +18,6 @@ int gamefix_spawner(BYTE *object);         /* 1 = a spawner's top no longer spin
 int gamefix_lightning(BYTE *cshell);       /* 1 = no lightning to the middle of the level when its target is missing */
 int gamefix_crosshair(BYTE *cshell, const char *game, const char *name);   /* pictures of set 2 from interface\crosshairs\<name>; 0 = left as it is */
 int gamefix_triangle(BYTE *cshell, const char *game);      /* the triangle's missing picture; 0 = left as it is */
+int gamefix_menus(BYTE *cshell, const char *crosshair);     /* the option pages: 1 texts + 2 mouse wheel + 4 joystick page + 8 crosshair list; 15 = all */
 int gamefix_nomusic(BYTE *cshell);         /* 1 = the game starts without music (Wine, Proton) */
 #endif

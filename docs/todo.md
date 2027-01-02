@@ -119,7 +119,7 @@ Still missing or unconfirmed (need a snapshot where each appears):
   CanvasParticles 1, c_AllowBlood 1, RenderDLL d3d.ren), reset the dead renderer switches, show
   what differs from the defaults, "Reset to Ringmaster defaults".
 - Test on Windows 10/11: Miles 3D sound providers, DirectMusic music.
-- Decide what to do about dead options in the in-game Options menus.
+- Dead options in the in-game Options menus: done 2 Jan, findings.md (end).
 
 ## Alt-tab crash (reported 18 Dec 2026)
 
@@ -526,3 +526,6 @@ Triangle (the game's own, never offered) and six of ours: Chevron, Circle, Corne
 
 ## 1 Jan 2027, build 93 = version 0.9.2, in place of build 92 (proxy v37, renderer test 123)
 - The stop while quitting (findings.md, end). If a log has "an object taken away twice", look up the address after "asked by" and find the real cause.
+
+## 2 Jan 2027, build 94 = version 0.9.2, in place of build 93 (proxy v38, renderer test 124, launcher test 35)
+- The game's own option pages agree with the launcher (findings.md, end). To confirm in the game: how the new labels fit in the real font; Draw Mirrors off and on in a level; the wheel on the Mouse page; 3D Sound settings.
